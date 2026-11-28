@@ -324,7 +324,7 @@ footer{color:var(--faint);font-size:.72rem;text-align:center;padding:4px 0 26px;
 <script type="application/json" id="cycle-spec">
 {
   "_comment": "CANONICAL source of truth for the Discovery Engine cycle map. The interactive map (docs/cycle-map.html) and the PDF map (docs/discovery-engine-cycle-map.tex) render from this; docs/build_cycle_map.py injects it into the HTML as an inline JSON block; tests/test_cycle_spec_drift.py asserts every referenced function/skill/CLI-verb actually exists in the engine. Public six-stage vocabulary per docs/glossary.md. Edit this file, not the embedded copy in the HTML.",
-  "version": "0.7.5",
+  "version": "0.7.6",
   "public_cycle": [
     "Question",
     "Hypothesize",
@@ -533,13 +533,13 @@ footer{color:var(--faint);font-size:.72rem;text-align:center;padding:4px 0 26px;
       "current": "FindingCandidate",
       "public": "Discovery Candidate",
       "keep": false,
-      "note": "Evidence-backed nomination, not yet a promoted discovery."
+      "note": "Evidence-backed nomination, not yet a promoted discovery. A candidate-phase row of the consolidated discovery_ledger[] (slice ②-3)."
     },
     {
       "current": "Discovery",
       "public": "Discovery",
       "keep": true,
-      "note": "A reviewed scientific contribution recorded with provenance."
+      "note": "A reviewed scientific contribution recorded with provenance. A promoted-phase row of discovery_ledger[] (slice ②-3)."
     },
     {
       "current": "DiscoveryDelta",
@@ -1248,6 +1248,10 @@ footer{color:var(--faint);font-size:.72rem;text-align:center;padding:4px 0 26px;
         [
           "assess_model_adequacy",
           "phases/model_adequacy.py"
+        ],
+        [
+          "sync_discovery_ledger",
+          "discover/discovery_ledger.py"
         ]
       ],
       "skills": [],
@@ -1258,7 +1262,7 @@ footer{color:var(--faint);font-size:.72rem;text-align:center;padding:4px 0 26px;
         "investigation"
       ],
       "consumes": "FindingCandidates (fc:…) + a reviewer's assessment",
-      "produces": "discoveries[] (the only writer)",
+      "produces": "discovery_ledger[] — one row per candidate (phase candidate|promoted|held + its discovery + decision); back-compat mirror of the deprecated finding_candidates[] / discoveries[] / review_decisions[]",
       "blurb": "A FindingCandidate is a pending nomination. A Discovery is minted only by a reviewed promotion — discover review-findings --promote, with novelty and counterevidence assessment — the one path that writes discoveries[]. Promotion is gated on model adequacy (assess_model_adequacy, R4): a candidate whose claim declares required mechanisms the model has not established is HELD, never minted — a Discovery can never outrun the mechanism behind it. A candidate diffed against a snapshot from a different grader/resolver VERSION is stale and re-baselined, not mined; a change in measured inputs under the same evaluator is the normal path to a finding, not staleness."
     },
     {
