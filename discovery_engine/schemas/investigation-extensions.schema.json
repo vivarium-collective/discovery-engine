@@ -3,6 +3,38 @@
   "title": "investigation.yaml closed-loop extension blocks",
   "type": "object",
   "properties": {
+    "discovery_ledger": {
+      "description": "Slice ②-3: the unified closed-loop discovery array — one row per candidate id, collapsing finding_candidates + discoveries + review_decisions. A promoted candidate carries its Discovery record (`discovery`) and decision stamp (`decision`) in the same row.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "phase"],
+        "properties": {
+          "id": {"type": "string"},
+          "phase": {"enum": ["candidate", "promoted", "held", null]},
+          "study": {"type": "string"},
+          "assessment": {"type": ["object", "null"]},
+          "discovery_id": {"type": ["string", "null"]},
+          "discovery": {"type": ["object", "null"]},
+          "decision": {"type": ["object", "null"]}
+        }
+      }
+    },
+    "finding_candidates": {
+      "description": "DEPRECATED (slice ②-3): superseded by `discovery_ledger`; retained as a back-compat mirror. TODO(②-3 phase F): remove once all instances are migrated.",
+      "type": "array",
+      "items": {"type": "object"}
+    },
+    "discoveries": {
+      "description": "DEPRECATED (slice ②-3): superseded by `discovery_ledger[].discovery`; retained as a back-compat mirror. TODO(②-3 phase F): remove once all instances are migrated.",
+      "type": "array",
+      "items": {"type": "object"}
+    },
+    "review_decisions": {
+      "description": "DEPRECATED (slice ②-3): superseded by `discovery_ledger[].decision`; retained as a back-compat mirror. TODO(②-3 phase F): remove once all instances are migrated.",
+      "type": "array",
+      "items": {"type": "object"}
+    },
     "model_versions": {
       "type": "array",
       "items": {
