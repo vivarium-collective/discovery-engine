@@ -258,6 +258,41 @@ only gap is UI. Resolution: render pending items as accept/decline cards in the
 | `investigation.yaml` | ~62 | **~38** | prose + argument merge, drop seed blocks, ~19 engine keys → one `engine:` |
 | `study.yaml` | ~55 | **~32** | status-axis collapse, deprecated-duplicate drops, schema-only removals, flat config, deprecate `runs[]` |
 
+## Implementation findings (updated as slices land)
+
+**Shipped (back-compat first, verified):**
+- **Slice 1** `biological_story` → `background` — engine, workbench, viva-template, viva-genesis.
+- **Slice 2** argument containers (`key_claims`, `claims`, `competing_frameworks`, `synthesis`) → `scientific_argument`; `hypotheses` kept top-level (engine-written, loop-central). All three investigations migrated.
+
+**Course-correction — "schema-only" ≠ "unused".** The field map flags a field as
+schema-only when it is *absent from the sampled instances*. That is **not** the
+same as unused: a grep across the engine + workbench shows almost every
+"schema-only" study field is **actively referenced by code** (optional features
+viva-genesis simply doesn't populate):
+
+| field | engine refs | workbench refs |
+|---|---|---|
+| `report` | 13 | 49 |
+| `conclusion_verdicts` | 4 | 24 |
+| `runtime` | 3 | 17 |
+| `model_change` | 11 | 3 |
+| `implementation_requirements` | 2 | 10 |
+| `conclusion_logic` | 8 | 3 |
+| … (most others) | >0 | >0 |
+
+So the **Tier-1 "safe deletions" were over-optimistic** — these can't be dropped
+without removing the code that reads them; they are optional-feature surface, not
+dead weight. The **only** truly-unused study field found is `follow_up_of`
+(0 refs everywhere). Likewise the deprecated-duplicate renames (`objective`,
+`conclusions`, `purpose.question`) have **active workbench write endpoints**
+(e.g. `set_study_objective`), so each is a real migration, not a free rename.
+
+**Revised reduction estimate:** the earlier ~62→~38 / ~55→~32 assumed the
+schema-only fields were deletable. Realistically the durable wins are the
+**structural** slices (status-axis collapse, flat config, `engine:` namespace),
+each a careful multi-repo effort with its own back-compat migration — not a bulk
+delete. Plan each as its own slice; don't batch-delete on the "schema-only" signal.
+
 ## Non-goals
 
 - Not changing the **authored ↔ computed** design (verdict/outcome parallel slots).
