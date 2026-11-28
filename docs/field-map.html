@@ -287,7 +287,7 @@ body.printing #printroot{display:block}
 
 <div class="wrap">
   <header class="hero">
-    <div class="eyebrow">viva-genesis · workbench · discovery-engine</div>
+    <div class="eyebrow">viva-template · workbench · discovery-engine</div>
     <h1>Investigation &amp; Study Field Map</h1>
     <p class="sub">Every field on <code>investigation.yaml</code> and <code>study.yaml</code>, read on three channels: a <b>schema</b> stripe on top (where it's defined), then <span style="color:var(--display);font-weight:600">workbench</span> on the left and <span style="color:var(--write);font-weight:600">discovery&nbsp;engine</span> on the right. Zoom out for the whole landscape; click any field for the full read.</p>
     <div class="verband">
@@ -377,7 +377,7 @@ body.printing #printroot{display:block}
   </div>
 
   <footer>
-    <b>Reading a tile.</b> The stripe on top marks where the field is defined — <span style="color:var(--accent);font-weight:600">core schema</span>, <span style="color:var(--ext);font-weight:600">extension schema</span> (the discovery-engine's <code>investigation-extensions.schema.json</code> closed-loop block), or instance-only (valid under <code>additionalProperties:true</code>). The two-cell bar at the bottom is the field's status in each system — workbench on the left, engine on the right; grey = that system doesn't touch it. Switch the <b>Lens</b> to grey out one side, or filter <b>Schema</b> to isolate a layer. <b>Zoom out</b> (−) to shrink every tile to its stripe + status bar and see the whole file at once. Click a tile for the full read. Scope: <code>origin/main</code> of both repos + canonical schemas + three real investigations and ~40 studies.
+    <b>Reading a tile.</b> The stripe on top marks where the field is defined — <span style="color:var(--accent);font-weight:600">core schema</span>, <span style="color:var(--ext);font-weight:600">extension schema</span> (the discovery-engine's <code>investigation-extensions.schema.json</code> closed-loop block), or instance-only (valid under <code>additionalProperties:true</code>). The two-cell bar at the bottom is the field's status in each system — workbench on the left, engine on the right; grey = that system doesn't touch it. Switch the <b>Lens</b> to grey out one side, or filter <b>Schema</b> to isolate a layer. <b>Zoom out</b> (−) to shrink every tile to its stripe + status bar and see the whole file at once. Click a tile for the full read. <b>This is the generic field contract</b> — the schema is defined in <b>viva-template</b> (core) + the discovery-engine (extension), not in any one science workspace. Scope: <code>origin/main</code> of workbench + discovery-engine and the canonical schemas, with field + instance coverage sampled from one real workspace (viva-genesis: three investigations, ~40 studies) so the instance-only layer reflects fields people actually author.
   </footer>
 
   <details class="obs" style="margin-top:4px">
