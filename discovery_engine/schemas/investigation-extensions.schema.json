@@ -117,6 +117,26 @@
         "evaluation_snapshot": {"type": "object"},
         "model_versions": {"type": "array", "items": {"type": "string"}}
       }
+    },
+    "discovery": {
+      "type": "object",
+      "description": "Engine cycle controls read from investigation.yaml by the discover->investigate loop: goal steers request-ranking + fills (discover/investigate.py), coverage_dimensions feed the coverage-gap frontier (projection/coverage.py), gates thread into generation, skill_map overrides per-workspace skills (phases/generation_emit.py). NOTE: budget is NOT read from here -- the cycle budget is AutonomyPolicy/Budget, a parameter, never this field.",
+      "properties": {
+        "goal": {"type": "string"},
+        "coverage_dimensions": {"type": "array", "items": {"type": "string"}},
+        "gates": {"type": "object"},
+        "skill_map": {"type": "object"}
+      }
+    },
+    "required_mechanisms": {
+      "type": "array",
+      "items": {"type": "string"},
+      "description": "Mechanisms the investigation's claims require. Feeds the capability-gap frontier (feedback/capability_gaps.py) and the model-adequacy closure gate (projection/closure_states.py + model_adequacy.py). Load-bearing for the cycle; previously unschematized."
+    },
+    "established_mechanisms": {
+      "type": "array",
+      "items": {"type": "string"},
+      "description": "Mechanisms treated as established (plus those from verified findings). Read by the model-adequacy closure gate (projection/closure_states.py). Load-bearing for the cycle; previously unschematized."
     }
   }
 }
