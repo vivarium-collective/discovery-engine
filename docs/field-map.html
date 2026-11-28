@@ -284,6 +284,7 @@ body.printing #printroot{display:block}
 </head>
 <body>
 
+
 <div class="wrap">
   <header class="hero">
     <div class="eyebrow">viva-genesis · workbench · discovery-engine</div>
@@ -297,25 +298,8 @@ body.printing #printroot{display:block}
     </div>
   </header>
 
-  <details class="obs">
-    <summary>12 things worth evaluating — seams, orphans &amp; dead weight<span class="chev">›</span></summary>
-    <div class="obsbody">
-      <ul>
-        <li><b>Authored vs computed run on parallel slots.</b> You author <span class="tag">executive.verdict_status</span>; the engine writes <span class="tag">computed_verdict_status</span> + <span class="tag">computed_acceptance</span> beside it and never clobbers yours (per-study: <span class="tag">gate_status</span> vs <span class="tag">pipeline_gate.gate_evaluator</span>).</li>
-        <li><b>Three decision objects, two mechanisms</b> in the Decisions tab: authored <span class="tag">decisions_needed</span>, engine <span class="tag">revision_proposals</span> (approve/reject), engine <span class="tag">reconciliation_log</span> (resolve). All write a human verdict the engine reads next cycle — none mutate the model.</li>
-        <li><b>Orphan write path:</b> <span class="tag">proposed_inputs</span> has an accept/decline endpoint but nothing in the SPA renders it.</li>
-        <li><b>Display dead-ends:</b> <span class="tag">at_a_glance</span>, <span class="tag">object_of_evaluation</span>, <span class="tag">acceptance_criteria</span> ride the payload unrendered (acceptance_criteria still drives the server roll-up).</li>
-        <li><b>The narrative lens is display-only.</b> "Reading for:" reads <span class="tag">narrative.questions</span> and re-scopes client-side; no write-back.</li>
-        <li><b>Claim identity is scope-sensitive &amp; never persisted.</b> <span class="tag">claim_key</span> hashes proposition + <span class="tag">scope</span>; <span class="tag">content_key</span> is in-memory only.</li>
-        <li><b>The knowledge layer is read-only audit.</b> <span class="tag">shared_claims</span>, <span class="tag">knowledge_lift</span>, <span class="tag">workspace_profile</span>, <span class="tag">evidence_routing</span> write nothing — "a human confirms a share."</li>
-        <li><b><span class="tag">decision_log</span> is the engine's one new mainline write</b> — appended once per generation output, comment-preserving.</li>
-        <li><b><span class="tag">discovery.goal</span>/<span class="tag">budget</span> are NOT read from YAML</b> (goal = <code>--goal</code> CLI; budget = AutonomyPolicy). Only coverage_dimensions / gates / skill_map are.</li>
-        <li><b>A big authoring layer is touched by neither system</b> — <span class="tag">transition_barriers</span>, <span class="tag">candidate_composites</span>, <span class="tag">flagship_studies</span>, <span class="tag">synthesis</span>, seed blocks. Filter Schema → Instance to see it.</li>
-        <li><b>Inputs own the broadest free-text surface</b> — <code>/api/prose-edit</code> is whitelisted to exact paths; anything else is rejected server-side.</li>
-        <li><b>Runs are the engine's only study-side write</b> — reads <span class="tag">runs[].outcomes</span>, writes <span class="tag">computed_outcomes</span>, preferred over authored.</li>
-      </ul>
-    </div>
-  </details>
+
+
 
   <div class="deck">
     <div class="deckrow">
@@ -460,7 +444,7 @@ const INV = [
  {g:"Framing & question",p:"lead",t:"string · v2",c:"3–4 sentence front-of-textbook intro.",w:"input",wn:"prose-edit · Background intro.",e:"r",en:"coverage corpus."},
  {g:"Framing & question",p:"description",t:"string · legacy",c:"Legacy markdown narrative (superseded by lead).",w:"input",wn:"prose-edit · Background fallback.",e:"r",en:"coverage corpus."},
 
- {g:"Narrative spine (v2)",p:"biological_story",t:"string · md · v2",c:"Multi-paragraph mechanism narrative.",w:"display",wn:"Background → Biology. No write path.",e:"r",en:"coverage corpus."},
+ {g:"Narrative spine (v2)",p:"background",t:"string · md · v2",c:"Multi-paragraph mechanism narrative. Renamed from biological_story (consolidation slice 1, #218/#1808); old key still read as back-compat.",w:"display",wn:"Background → Mechanism. Resolves background || biological_story.",e:"r",en:"coverage corpus (_corpus adds 'background')."},
  {g:"Narrative spine (v2)",p:"at_a_glance[]",t:"array{study,role} · v2",c:"One-line role per member study.",w:"dead",wn:"In payload; not rendered by walkthrough.",e:"r",en:"coverage corpus (role text)."},
  {g:"Narrative spine (v2)",p:"how_to_read",t:"string | list · v2",c:"Evaluator tips.",w:"display",wn:"Dedicated How-to-read tab.",e:"none",en:""},
  {g:"Narrative spine (v2)",p:"glossary[]",t:"array{term,definition} · v2",c:"Investigation-local term definitions.",w:"display",wn:"Glossary tab (definition list).",e:"none",en:""},
@@ -479,8 +463,8 @@ const INV = [
 
  {g:"Scientific argument",p:"scientific_argument.main_claim",t:"string",c:"Primary claim, one statement.",w:"display",wn:"Background → Hypothesis & evidence. No write path.",e:"r",en:"coverage corpus; reconcile prose scan."},
  {g:"Scientific argument",p:"scientific_argument.evidence_for[] / against[] / caveats[] / key_figures[]",t:"arrays<string>",c:"Supporting / contradicting bullets, caveats, figure anchors.",w:"display",wn:"Background tab.",e:"r",en:"coverage corpus; reconcile scans for refs to removed studies."},
- {g:"Scientific argument",p:"key_claims[]",t:"array{claim,cites} · instance",c:"Cited claim chips (counter-claims amber).",w:"display",wn:"Background evidence list. No write path.",e:"r",en:"coverage corpus."},
- {g:"Scientific argument",p:"competing_frameworks[]",t:"array{name,relation} · instance",c:"Alternative interpretive lenses adjudicated.",w:"display",wn:"Background → Competing frameworks. No write path.",e:"none",en:""},
+ {g:"Scientific argument",p:"scientific_argument.claims[]",t:"array{claim,cites}",c:"Cited claim chips (counter-claims amber). Consolidated under scientific_argument (slice 2, #219/#1809/#241); old top-level key_claims / argument.claims still read as fallback.",w:"display",wn:"Background evidence list · _key_claims() normalizer.",e:"r",en:"coverage corpus; coverage.py reads sa.get('claims')."},
+ {g:"Scientific argument",p:"scientific_argument.competing_frameworks[]",t:"array{name,relation}",c:"Alternative interpretive lenses adjudicated. Nested under scientific_argument (slice 2); old top-level read as fallback.",w:"display",wn:"Background → Competing frameworks.",e:"r",en:"rigor reads sa.competing_frameworks || top-level."},
 
  {g:"Member studies & acceptance",p:"studies[] / members",t:"array<slug>",c:"Ordered member study roster.",w:"display",wn:"Investigation graph + rail.",e:"rw",en:"Every per-study projection reads; seed/reopen append slugs."},
  {g:"Member studies & acceptance",p:"acceptance_criteria[]",t:"array{study,behavior}",c:"Success criteria → a study's behavior name.",w:"dead",wn:"In payload; not rendered in the SPA tab strip — but drives the server roll-up.",e:"rw",en:"status.roll_up_acceptance; engine.opportunities; seed/reopen append."},
@@ -549,7 +533,7 @@ const STUDY = [
  {g:"Graph wiring",p:"parent_relations[]",t:"array{study,relation,rationale}",c:"Legacy typed epistemic edges (back-compat).",w:"display",wn:"Graph edges.",e:"r",en:"relations.study_relations; registry normalize."},
  {g:"Graph wiring",p:"builds_on[]",t:"array<int|string> · instance",c:"Numeric plan-id / slug predecessors.",w:"display",wn:"",e:"r",en:"relations → relation:builds-on (registry alias)."},
  {g:"Graph wiring",p:"upstream_state_consumed[]",t:"array{from,provides} · instance",c:"Computational dataflow this study consumes.",w:"display",wn:"",e:"r",en:"relations → provides (never an argument edge)."},
- {g:"Graph wiring",p:"handoff · plan_id · extends · design_ref",t:"object / int / string · instance",c:"Numeric plan-id dataflow + lineage pointers.",w:"display",wn:"Mostly passthrough.",e:"none",en:""},
+ {g:"Graph wiring",p:"handoff · plan_id · extends · design_ref",t:"object / int / string · instance",c:"plan_id = each study's numeric identity. builds_on / handoff.emits.to / handoff.receives.from target a study BY its plan_id value — a data-level foreign key, NOT a get()-read field, so a code-only audit can't see its use.",w:"display",wn:"Investigation graph edges.",e:"none",en:"Enforced by scripts/lint-workspace.py (dangling-edge-target): dropping a referenced plan_id breaks CI — see #242→#244."},
 
  {g:"Baseline / variants / sims",p:"baseline[]",t:"array{name,composite,params} · required",c:"Named sim configs; composite is a dotted import path.",w:"input",wn:"/api/study-baseline-add · -set · -remove.",e:"r",en:"argument evidence ref; workspace_profile composite count."},
  {g:"Baseline / variants / sims",p:"variants[] / simulation_set",t:"array{name,base,over} | sweep",c:"Parameter perturbations on baseline; concrete run plans.",w:"input",wn:"/api/study-variant-add · -delete · -set-params.",e:"r",en:"run-readiness / simulation_set resolution."},
@@ -1011,5 +995,6 @@ setFile("inv"); setView("map"); zoomBy(0);
 buildPrintView();
 if(location.hash==="#print"){ document.documentElement.setAttribute("data-theme","light"); document.body.classList.add("printing"); }
 </script>
+
 </body>
 </html>
