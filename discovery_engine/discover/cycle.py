@@ -1078,8 +1078,11 @@ def execute_action(ws_root: Path | str, inv_slug: str, *, autonomous: bool = Fal
             rec["outcome"] = {"ok": None, "detail": "reopen — re-run with --autonomous "
                               "(or approve this item in the policy) to apply the feedback"}
         else:
-            fb = next((f for f in inv_spec.get("pending_feedback") or []
-                       if isinstance(f, dict) and f.get("id") == top["source"]), None)
+            # Slice ②-1: find the staged entry via the unified cycle_feedback view (reads the
+            # new cycle_feedback array if present, else the legacy pending_feedback).
+            from discovery_engine.discover.cycle_feedback import cycle_feedback_view
+            fb = next((f for f in cycle_feedback_view(inv_spec)
+                       if f.get("id") == top["source"]), None)
             if fb is None:
                 rec["status"] = "gated"
                 rec["outcome"] = {"ok": None, "detail": "staged feedback not found — run `discover cycle` first"}
@@ -1094,10 +1097,12 @@ def execute_action(ws_root: Path | str, inv_slug: str, *, autonomous: bool = Fal
                         _inv_disk["executive"] = reopened["executive"]
                     if reopened.get("lifecycle_history") is not None:
                         _inv_disk["lifecycle_history"] = reopened["lifecycle_history"]
-                    _applied = [a for a in _inv_disk.get("applied_feedback") or [] if isinstance(a, dict)]
-                    _applied.append({"feedback": top["source"],
-                                     "at": _dt.datetime.now(_dt.timezone.utc).isoformat(timespec="seconds")})
-                    _inv_disk["applied_feedback"] = _applied
+                    # Slice ②-1: mark the feedback applied in BOTH shapes — set `applied` on
+                    # the unified cycle_feedback row AND mirror the legacy applied_feedback
+                    # marker (idempotency; the frontier suppresses an applied id in either).
+                    from discovery_engine.discover.cycle_feedback import mark_applied
+                    mark_applied(_inv_disk, top["source"],
+                                 _dt.datetime.now(_dt.timezone.utc).isoformat(timespec="seconds"))
                     _save_roundtrip(inv_path, _inv_disk)
                     # write any studies the reopen seeded (mirrors ingest_feedback --write)
                     for _slug, _spec in (res.get("new_studies") or {}).items():

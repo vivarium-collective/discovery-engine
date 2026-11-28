@@ -402,15 +402,14 @@ def frontier(cycle_result: dict, inv_spec: dict) -> list[dict]:
 
     # Staged human feedback that would REOPEN the investigation — a first-class loop move.
     # Each entry is a CompiledRequest (compile_feedback) staged on the investigation; once
-    # advance applies it (reconcile_and_reopen) its id is recorded in applied_feedback, so
-    # it drops out here (idempotent — no re-reopen stream).
-    applied_fb = {a.get("feedback") for a in inv_spec.get("applied_feedback") or []
-                  if isinstance(a, dict)}
-    for fb in inv_spec.get("pending_feedback") or []:
-        if not isinstance(fb, dict):
-            continue
+    # advance applies it (reconcile_and_reopen) its row is marked applied, so it drops out
+    # here (idempotent — no re-reopen stream). Slice ②-1: read the unified cycle_feedback
+    # view — pending() is the still-unapplied rows, reading the new cycle_feedback array if
+    # present else the legacy pending_feedback + applied_feedback id-set (identical frontier).
+    from discovery_engine.discover.cycle_feedback import cycle_feedback_view, pending
+    for fb in pending(cycle_feedback_view(inv_spec)):
         fid = fb.get("id")
-        if not fid or fid in applied_fb:
+        if not fid:
             continue
         if any(isinstance(a, dict) and a.get("type") == "reopen" for a in fb.get("actions") or []):
             add("pending_feedback", fid, "staged human feedback would reopen the investigation")
