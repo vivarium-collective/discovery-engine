@@ -35,6 +35,34 @@
       "type": "array",
       "items": {"type": "object"}
     },
+    "cycle_feedback": {
+      "description": "Slice ②-1: the unified staged-feedback queue — one row per feedback id, collapsing pending_feedback + applied_feedback. Each row is a staged CompiledRequest carrying its own `applied` flag ({at} once reconcile_and_reopen applies it, else null).",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id"],
+        "properties": {
+          "id": {"type": "string"},
+          "actions": {"type": "array", "items": {"type": "object"}},
+          "feedback": {"type": ["object", "null"]},
+          "summary": {"type": ["object", "null"]},
+          "applied": {
+            "type": ["object", "null"],
+            "properties": {"at": {"type": "string"}, "feedback": {"type": "string"}}
+          }
+        }
+      }
+    },
+    "pending_feedback": {
+      "description": "DEPRECATED (slice ②-1): superseded by `cycle_feedback` (the still-pending rows); retained as a back-compat mirror. Staged by EXTERNAL tooling, only read in-engine. TODO(②-1 phase F): remove once the external stager and all instances are migrated.",
+      "type": "array",
+      "items": {"type": "object"}
+    },
+    "applied_feedback": {
+      "description": "DEPRECATED (slice ②-1): superseded by `cycle_feedback[].applied`; retained as a back-compat mirror. TODO(②-1 phase F): remove once all instances are migrated.",
+      "type": "array",
+      "items": {"type": "object"}
+    },
     "model_versions": {
       "type": "array",
       "items": {
