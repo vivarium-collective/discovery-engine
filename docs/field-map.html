@@ -377,7 +377,7 @@ body.printing #printroot{display:block}
   </div>
 
   <footer>
-    <b>Reading a tile.</b> The stripe on top marks where the field is defined — <span style="color:var(--accent);font-weight:600">core schema</span>, <span style="color:var(--ext);font-weight:600">engine extension</span>, or instance-only (valid under <code>additionalProperties:true</code>). The two-cell bar at the bottom is the field's status in each system — workbench on the left, engine on the right; grey = that system doesn't touch it. Switch the <b>Lens</b> to grey out one side, or filter <b>Schema</b> to isolate a layer. <b>Zoom out</b> (−) to shrink every tile to its stripe + status bar and see the whole file at once. Click a tile for the full read. Scope: <code>origin/main</code> of both repos + canonical schemas + three real investigations and ~40 studies.
+    <b>Reading a tile.</b> The stripe on top marks where the field is defined — <span style="color:var(--accent);font-weight:600">core schema</span>, <span style="color:var(--ext);font-weight:600">extension schema</span> (the discovery-engine's <code>investigation-extensions.schema.json</code> closed-loop block), or instance-only (valid under <code>additionalProperties:true</code>). The two-cell bar at the bottom is the field's status in each system — workbench on the left, engine on the right; grey = that system doesn't touch it. Switch the <b>Lens</b> to grey out one side, or filter <b>Schema</b> to isolate a layer. <b>Zoom out</b> (−) to shrink every tile to its stripe + status bar and see the whole file at once. Click a tile for the full read. Scope: <code>origin/main</code> of both repos + canonical schemas + three real investigations and ~40 studies.
   </footer>
 
   <details class="obs" style="margin-top:4px">
@@ -690,7 +690,7 @@ const WBMAP={input:["wb-input","input","User input"],display:["wb-display","disp
 const ENMAP={w:["eng-w","writes","Writes"],r:["eng-r","reads","Reads"],rw:["eng-rw","r/w","Reads & writes"],none:["eng-none","—","Untouched"]};
 const WBCOL={input:"var(--input)",display:"var(--display)",derived:"var(--derived)",dead:"var(--warn)",orphan:"var(--warn)",none:"var(--ink-2)"};
 const ENCOL={w:"var(--write)",r:"var(--read)",rw:"var(--write)",none:"var(--ink-2)"};
-const SCHLBL={core:["b-core","Core schema",".pbg/schemas — a documented property of the canonical schema."],ext:["b-ext","Engine-extension schema","investigation-extensions.schema.json — an engine closed-loop block."],inst:["b-inst","Instance-only","Valid under additionalProperties:true — authored or engine-injected, not a documented schema property."],na:["b-none","—","Not a stored field (a file operation)."]};
+const SCHLBL={core:["b-core","Core schema",".pbg/schemas — a documented property of the canonical schema."],ext:["b-ext","Extension schema","investigation-extensions.schema.json — fields the discovery-engine adds for its closed-loop cycle (revision_proposals, model_versions, capability_gaps …). Present only when the engine drives the investigation."],inst:["b-inst","Instance-only","Valid under additionalProperties:true — authored or engine-injected, not a documented schema property."],na:["b-none","—","Not a stored field (a file operation)."]};
 
 function data(){return file==="inv"?INV:STUDY;}
 function groups(){return [...new Set(data().map(r=>r.g))];}
@@ -792,7 +792,7 @@ function render(){
 function renderCoverage(){
   const rows=data();
   if(groupMode==="tab"){ renderCoverageByTab(rows); return; }
-  const layers=[["core","Core schema","sw-core","var(--accent)"],["ext","Engine extension","sw-ext","var(--ext)"],["inst","Instance-only","sw-inst","var(--ink-2)"]];
+  const layers=[["core","Core schema","sw-core","var(--accent)"],["ext","Extension schema","sw-ext","var(--ext)"],["inst","Instance-only","sw-inst","var(--ink-2)"]];
   const naRows=rows.filter(r=>schemaOf(r)==="na").length;
   const bar=(n,tot,col)=>`<span class="covbar"><i style="width:${tot?Math.round(n/tot*100):0}%;background:${col}"></i></span>`;
   let body="";
