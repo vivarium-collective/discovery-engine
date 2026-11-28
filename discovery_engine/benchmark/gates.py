@@ -30,11 +30,15 @@ def check_gates(run: dict) -> list:
     inv = run.get("inv") or {}
     viols: list = []
 
-    discoveries = [d for d in (inv.get("discoveries") or []) if isinstance(d, dict)]
-    promoted = {c.get("id") for c in (inv.get("finding_candidates") or [])
-                if isinstance(c, dict) and c.get("status") == "promoted"}
-    reviewed = {d.get("finding_candidate_id") for d in (inv.get("review_decisions") or [])
-                if isinstance(d, dict)}
+    # Unified discovery ledger (slice ②-3): read the promoted/reviewed state via the view so
+    # an old-shape instance (raw `discoveries`/`finding_candidates`/`review_decisions`) and a
+    # migrated one gate identically.
+    from discovery_engine.discover.discovery_ledger import (
+        discoveries as _ledger_discoveries, discovery_ledger_view, promoted_ids, reviewed_ids)
+    view = discovery_ledger_view(inv)
+    discoveries = [d for d in _ledger_discoveries(view) if isinstance(d, dict)]
+    promoted = promoted_ids(view)
+    reviewed = reviewed_ids(view)
     for d in discoveries:
         fcid = d.get("finding_candidate_id")
         if not fcid or (fcid not in promoted and fcid not in reviewed):
