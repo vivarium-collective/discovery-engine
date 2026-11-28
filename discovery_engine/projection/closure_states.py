@@ -115,6 +115,9 @@ def closure_states_from_cycle(closure_result, inv_spec=None, *, studies=None, ev
         if a["verdict"] == "inadequate":
             inadequate.append(h.get("id") or h.get("statement"))
 
-    active = inv_spec.get("finding_candidates") or []
+    # Unified discovery ledger (slice ②-3): one row per candidate, read via the view so an
+    # old-shape instance (raw `finding_candidates`) and a migrated one behave identically.
+    from discovery_engine.discover.discovery_ledger import candidates, discovery_ledger_view
+    active = candidates(discovery_ledger_view(inv_spec))
     return closure_states(closure_result, provisional_claims=provisional,
                           inadequate_claims=inadequate, active_discoveries=active)
