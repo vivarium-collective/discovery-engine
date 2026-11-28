@@ -26,18 +26,6 @@ def test_scope_separates_same_text():
     assert ci.claim_key("X holds") == ci.claim_key("X holds", scope=None)
 
 
-def test_stamp_claim_keys_is_additive():
-    graph = {"claims": {
-        "claim:a": {"proposition": "Glucose limits growth", "proposition_stub": False, "scope": None},
-        "claim:b": {"proposition": "", "proposition_stub": True, "scope": None},
-    }, "edges": []}
-    out = ci.stamp_claim_keys(graph)
-    assert set(out["claims"]) == {"claim:a", "claim:b"}          # slug keys untouched
-    assert out["claims"]["claim:a"]["content_key"].startswith("clm-")
-    assert out["claims"]["claim:b"]["content_key"] is None        # stub
-    assert "content_key" not in graph["claims"]["claim:a"]        # original not mutated
-
-
 # --- shared_claim_candidates ----------------------------------------------
 
 def _g(*props):

@@ -44,22 +44,3 @@ def claim_key(proposition: str | None, scope: str | None = None) -> str | None:
         return None
     basis = norm + "\x1f" + normalize_proposition(scope)
     return "clm-" + hashlib.sha1(basis.encode("utf-8")).hexdigest()[:12]
-
-
-def stamp_claim_keys(argument_graph: dict) -> dict:
-    """Return a copy of an argument graph (``{"claims": {...}, "edges": [...]}``)
-    with a ``content_key`` on every claim — ``None`` for a stub. The ``claims`` dict
-    keys (``claim:<slug>``) and every other field are left untouched."""
-    claims = argument_graph.get("claims") or {}
-    stamped: dict = {}
-    for cid, claim in claims.items():
-        c = dict(claim)
-        c["content_key"] = (
-            None
-            if claim.get("proposition_stub")
-            else claim_key(claim.get("proposition"), claim.get("scope"))
-        )
-        stamped[cid] = c
-    out = dict(argument_graph)
-    out["claims"] = stamped
-    return out
