@@ -225,6 +225,10 @@ def review_findings(inv_path: Path | str, *, promote=None, hold=None, promote_al
         spec["finding_candidates"] = cands
         spec["discoveries"] = discs
         spec["review_decisions"] = decisions
+        # Slice ②-3: mirror the legacy arrays into the unified `discovery_ledger` so the
+        # promotion / decision / discovery of each candidate lives in one row.
+        from discovery_engine.discover.discovery_ledger import sync_discovery_ledger
+        sync_discovery_ledger(spec)
         save_yaml_atomic(path, spec)
     return out
 

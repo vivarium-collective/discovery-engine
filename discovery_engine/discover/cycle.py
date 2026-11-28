@@ -532,6 +532,10 @@ def persist_cycle(inv_path: Path | str, inv_spec: dict, result: dict, *, studies
                     _have.append(c)
                     _ids.add(c["id"])
             on_disk["finding_candidates"] = _have
+    # Slice ②-3: mirror the legacy discovery arrays into the unified `discovery_ledger`
+    # (the field the readers prefer). No-op when the investigation has no discovery data.
+    from discovery_engine.discover.discovery_ledger import sync_discovery_ledger
+    sync_discovery_ledger(on_disk)
     _validate_extensions({"cycle_state": on_disk["cycle_state"]})
     _save_roundtrip(path, on_disk)
     return on_disk["cycle_state"]
