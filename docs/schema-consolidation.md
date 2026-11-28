@@ -74,16 +74,20 @@ scientific_argument:
   key_figures: []
   claims:                           # merges key_claims[] + claims[] (the cited ledger)
     - {id, statement, cites, status}
-  hypotheses:                       # moved in, unchanged shape
-    - {id, statement, predictions, status, competing_with}
   competing_frameworks:             # moved in
     - {name, relation}
 ```
 
+> **`hypotheses` stays a top-level block** (revised during implementation). Unlike
+> the other containers it is *not* redundant authoring — it is engine-written and
+> loop-central (~8 read sites + 3 write sites across evaluation / experiment-design
+> / cycle / feedback). Folding it would churn the discovery loop's write path for
+> little gain, so it keeps its own top-level `hypotheses:` block.
+
 `synthesis` splits: its prose goes to `background` (below); any structured
 `evidence_chain` folds into `scientific_argument.claims`. Then `synthesis`,
-`key_claims`, `claims`, top-level `hypotheses` and `competing_frameworks` are
-removed.
+`key_claims`, `claims`, and `competing_frameworks` are removed; `hypotheses`
+stays top-level.
 
 ## Target model 2 — one general `background` field (investigation)
 
@@ -150,7 +154,7 @@ everything not listed is **KEEP**.
 | `scientific_argument` | EXPAND | absorbs the containers below (see model 1); `argument` is the derived store, so it stays the authored container | ✅ decided |
 | `key_claims[]` | MERGE→ `scientific_argument.claims` | | ✅ decided |
 | `claims[]` | MERGE→ `scientific_argument.claims` | instance-only ledger | ✅ decided |
-| `hypotheses[]` | MOVE→ `scientific_argument.hypotheses` | | ✅ decided |
+| `hypotheses[]` | KEEP (top-level) | engine-written & loop-central (~8 reads + 3 writes); not redundant — stays its own block | ✅ decided |
 | `competing_frameworks[]` | MOVE→ `scientific_argument.competing_frameworks` | | ✅ decided |
 | `synthesis` | SPLIT→ `background` + `scientific_argument` | then remove | ✅ decided |
 | `executive.computed_verdict_status` + `computed_acceptance` | NAMESPACE→ `executive.computed{}` | one computed block | propose |
