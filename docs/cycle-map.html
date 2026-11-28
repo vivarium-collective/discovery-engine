@@ -324,7 +324,7 @@ footer{color:var(--faint);font-size:.72rem;text-align:center;padding:4px 0 26px;
 <script type="application/json" id="cycle-spec">
 {
   "_comment": "CANONICAL source of truth for the Discovery Engine cycle map. The interactive map (docs/cycle-map.html) and the PDF map (docs/discovery-engine-cycle-map.tex) render from this; docs/build_cycle_map.py injects it into the HTML as an inline JSON block; tests/test_cycle_spec_drift.py asserts every referenced function/skill/CLI-verb actually exists in the engine. Public six-stage vocabulary per docs/glossary.md. Edit this file, not the embedded copy in the HTML.",
-  "version": "0.7.6",
+  "version": "0.7.7",
   "public_cycle": [
     "Question",
     "Hypothesize",
@@ -1354,6 +1354,10 @@ footer{color:var(--faint);font-size:.72rem;text-align:center;padding:4px 0 26px;
         [
           "ingest_feedback",
           "feedback/compiler.py"
+        ],
+        [
+          "mark_applied",
+          "discover/cycle_feedback.py"
         ]
       ],
       "skills": [],
@@ -1363,8 +1367,8 @@ footer{color:var(--faint);font-size:.72rem;text-align:center;padding:4px 0 26px;
       "writes": [
         "investigation"
       ],
-      "consumes": "a compiled scientist request on pending_feedback[]",
-      "produces": "reopened spec + lifecycle_history; applied_feedback[]",
+      "consumes": "a compiled scientist request on cycle_feedback[] (a staged entry whose applied flag is null)",
+      "produces": "reopened spec + lifecycle_history; stamps cycle_feedback[].applied (back-compat mirror of the deprecated applied_feedback[])",
       "blurb": "Staged scientist feedback is a first-class cycle move, not a side channel. It surfaces as a pending_feedback frontier item whose op is reopen; the execute phase applies it under the autonomy policy, re-opening the closed investigation and recording the applied id so it is not re-applied. ingest-feedback compiles a reopening YAML into typed, schema-validated actions — no prose inference."
     }
   ],
