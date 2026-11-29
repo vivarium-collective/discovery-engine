@@ -1,8 +1,8 @@
 """Study-execution trajectory — reconstruct the evidence trajectory of a study-driven run.
 
 An investigation can be driven two ways. The `campaign` path writes a `campaign_ledger.jsonl`
-action spine (see `trials.trajectory`). The `study` path — which the live crossfeeding-butyrate
-investigation used — drives discrete studies (`design`/`build`/`run` + `reconcile-evidence`),
+action spine (see `trials.trajectory`). The `study` path drives discrete studies directly
+(`design`/`build`/`run` + `reconcile-evidence`),
 and the real execution/evidence trajectory lives in each `studies/<slug>/study.yaml`: the runs,
 the graded behavior-tests, the tiered findings with run-linked provenance, and the conclusion
 verdicts. This module reconstructs that, read-only, and rolls it up across the investigation.

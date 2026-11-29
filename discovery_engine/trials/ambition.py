@@ -180,8 +180,8 @@ def assess_ambition(investigation_dir: str | Path) -> AmbitionAssessment:
         ms = struct if run_backed else round(struct * 0.7, 3)   # structural-only = 70% credit
         ms_basis = (f"{len(scales)} coupled scales {scales} — "
                     + ("run-backed" if run_backed else
-                       "STRUCTURAL ONLY: coded + couples (INC-005 verified the flux flows) but no "
-                       "graded run uses it yet → 70% credit until demonstrated"))
+                       "STRUCTURAL ONLY: the scales are coded + coupled but no graded run uses the "
+                       "model yet → 70% credit until demonstrated"))
 
     # explanatory_sophistication: tiers + emergent origin + quantitative claims.
     tier_cov = len({"observation", "mechanism", "interpretation"} & tiers) / 3.0
@@ -196,13 +196,13 @@ def assess_ambition(investigation_dir: str | Path) -> AmbitionAssessment:
                 + ("" if run_backed else " — CAPPED at 0.6: derived mechanism not yet "
                    "demonstrated (findings are still single-scale; multiscale model not run)"))
 
-    # cross_scale_causation — functional coupling verified (INC-005) but not yet run in a study
+    # cross_scale_causation — coupling present in code but not yet exercised by a graded study
     if not is_multiscale:
-        csc, csc_basis = 0.15, "all stated causation is within the single population scale"
+        csc, csc_basis = 0.15, "all stated causation is within the single (population) scale"
     elif run_backed:
         csc, csc_basis = 0.6, "cross-scale causal chain run-backed in a graded study"
     else:
-        csc, csc_basis = 0.4, "cross-scale coupling coded + verified functional (INC-005), not yet run-backed"
+        csc, csc_basis = 0.4, "cross-scale coupling coded + present, not yet run-backed"
 
     dims = {
         "multiscale_depth": {"value": ms, "basis": ms_basis, "target": 0.7},
@@ -213,21 +213,21 @@ def assess_ambition(investigation_dir: str | Path) -> AmbitionAssessment:
 
     gap = []
     if not is_multiscale:
-        gap.append("MULTISCALE: couple a mechanistic lower scale — a hand-specified reaction "
-                   "network (fermentation stoichiometry + Michaelis-Menten uptake/secretion + "
-                   "butyryl-CoA:acetate CoA-transferase kinetics) — to the population dynamics so "
-                   "acetate + butyrate fluxes are SOLVED, not preset, and the two-gate structure "
-                   "emerges from flux feasibility. (An external genome-scale model, e.g. viva-cobra, "
-                   "would be an approved-resources input — register as proposed_input with provenance.)")
-        gap.append("EXPLANATION: replace the lumped 'gate' rate-knobs with mechanism that produces "
-                   "the gates; derive the ~44% acetate contribution (s3) from flux, not an ablation delta.")
-        gap.append("CROSS-SCALE: state and model the molecular→metabolic→population→phenotype chain "
-                   "so causation crosses scales.")
+        gap.append("MULTISCALE: couple a mechanistic lower scale — a reaction network / kinetic or "
+                   "flux-balance module that SOLVES the relevant fluxes — to the higher-scale "
+                   "dynamics, so the key quantities are derived by the model rather than set by tuned "
+                   "parameters, and the regime structure emerges instead of being imposed. (An "
+                   "external model is an approved input — register it as proposed_input with provenance.)")
+        gap.append("EXPLANATION: replace lumped parameter 'knobs' with mechanism that PRODUCES the "
+                   "observed regimes; derive quantitative contributions from flux/mechanism, not from "
+                   "an ablation delta on tuned parameters.")
+        gap.append("CROSS-SCALE: state and model the explicit causal chain across scales "
+                   "(molecular→metabolic→population→phenotype), so causation is cross-scale and model-backed.")
     elif not run_backed:
-        gap.append("RUN IT: the multiscale model is coded + couples (INC-005 verified), but no "
-                   "graded study uses it yet. Run discriminating studies on the multiscale composite "
-                   "so the emergent two-gate + flux-decomposed ~44% are DEMONSTRATED, not just "
-                   "designed. Until then explanatory/cross-scale credit is held back (not run-backed).")
+        gap.append("RUN IT: the multiscale model is coded + coupled, but no graded study uses it yet. "
+                   "Run discriminating studies on the coupled model so the emergent regime structure "
+                   "+ flux-derived quantities are DEMONSTRATED, not just designed. Until then "
+                   "explanatory/cross-scale credit is held back (not run-backed).")
     return AmbitionAssessment(
         version=AMBITION_VERSION, dimensions=dims, total=total, scales_detected=scales,
         is_multiscale=is_multiscale, run_backed=run_backed, status=status, gap=gap,

@@ -45,7 +45,7 @@ def main(argv: list[str] | None = None) -> int:
     p_trk.add_argument("--investigation", required=True)
     p_trk.add_argument("--workspace", default=None)
     p_trk.add_argument("--engine-repo", default=None, help="discovery-engine repo to fold in engine commits")
-    p_trk.add_argument("--engine-since", default="99532ba", help="engine rev range start (…..origin/main)")
+    p_trk.add_argument("--engine-since", default=None, help="engine rev range start (<since>..origin/main); default = recent origin/main")
     p_trk.add_argument("--out", required=True, help="local .html path to write")
     p_trk.add_argument("--refresh", type=int, default=0, help="auto-refresh seconds (0 = off)")
     p_trk.add_argument("--json", action="store_true")

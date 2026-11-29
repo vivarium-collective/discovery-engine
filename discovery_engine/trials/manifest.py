@@ -149,8 +149,8 @@ def audit_engine_runtime(dunder_version: str | None, dist_version: str | None) -
     d, p = _as_str(dunder_version), _as_str(dist_version)
     if d and p and d != p:
         return [f"engine runtime skew: discovery_engine.__version__={d!r} but distribution "
-                f"version is {p!r} — the hardcoded dunder was not bumped with the package "
-                "(see INC-001); a run manifest stamping __version__ will mislabel the engine"]
+                f"version is {p!r} — the hardcoded dunder was not bumped with the package; "
+                "a run manifest stamping __version__ will mislabel the engine"]
     return []
 
 
@@ -178,8 +178,8 @@ def audit_workspace_provenance(
     if plugin and eng and plugin != eng:
         return [f"workspace plugin_version skew: workspace.yaml plugin_version={plugin!r} but "
                 f"engine version is {eng!r} — the workspace was scaffolded via a path that "
-                "bypassed scaffold.py::_plugin_version() (see INC-002); plugin_version is "
-                "contracted to track discovery_engine.__version__"]
+                "bypassed the engine's plugin_version derivation; plugin_version is contracted "
+                "to track discovery_engine.__version__"]
     return []
 
 

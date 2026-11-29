@@ -42,7 +42,7 @@ def _collect_science(investigation_dir) -> dict:
         "decisions": [{"question": x.get("question"), "context": (x.get("context") or "")[:220]}
                       for x in (execu.get("decisions_needed") or [])],
     }
-    arc, evidence, chart, visuals = [], [], [], []
+    arc, evidence, visuals, run_outcomes = [], [], [], []
     seen = set()
     for sdir in sorted((d / "studies").glob("*")) if (d / "studies").is_dir() else []:
         doc = _load_yaml(sdir / "study.yaml") or {}
@@ -65,15 +65,24 @@ def _collect_science(investigation_dir) -> dict:
         for r in (doc.get("runs") or []):
             o = (r or {}).get("outcomes") or {}
             name = (r or {}).get("name")
-            if o.get("final_butyrate_mM") is not None and name not in seen:
+            nums = {k: float(v) for k, v in o.items() if isinstance(v, (int, float))}
+            if nums and name not in seen:
                 seen.add(name)
-                chart.append({"label": name, "butyrate": float(o["final_butyrate_mM"]),
-                              "acetate": float(o.get("final_acetate_mM") or 0.0)})
+                run_outcomes.append((name, nums))
         vz = [v.get("name") if isinstance(v, dict) else v for v in (doc.get("visualizations") or [])]
         if vz:
             visuals.append({"study": doc.get("name"), "charts": vz})
+    # pick a primary numeric observable generically (most frequent across runs) to chart
+    freq: dict = {}
+    for _, nums in run_outcomes:
+        for k in nums:
+            freq[k] = freq.get(k, 0) + 1
+    primary = max(freq, key=lambda k: (freq[k], k)) if freq else None
+    chart = [{"label": name, "value": nums[primary]} for name, nums in run_outcomes
+             if primary in nums] if primary else []
     return {"narrative": narrative, "arc": arc, "evidence": evidence, "chart": chart,
-            "visuals": visuals, "report_html": (d / "reports" / "report.html").exists()}
+            "chart_observable": primary, "visuals": visuals,
+            "report_html": (d / "reports" / "report.html").exists()}
 
 # the paired-trial run schedule (Field Protocol §9); `done`/`active` are inferred from state
 _PHASES = [
@@ -120,10 +129,11 @@ def build_report_data(trial_root, investigation_dir=None, *, engine_repo=None) -
 
     # the evaluator's frozen baseline score, if recorded
     baseline = None
-    bpath = root / "evaluation" / "results" / "baseline-score.99532ba.json"
-    if bpath.exists():
+    bdir = root / "evaluation" / "results"
+    bfiles = sorted(bdir.glob("baseline-score*.json")) if bdir.is_dir() else []
+    if bfiles:
         try:
-            baseline = json.loads(bpath.read_text())
+            baseline = json.loads(bfiles[0].read_text())
         except Exception:  # pragma: no cover
             baseline = None
 
@@ -176,26 +186,26 @@ def _pct(v) -> str:
 
 
 def _svg_bars(chart: list) -> str:
-    """Inline, theme-aware horizontal bar chart of run-backed butyrate (mM) by condition."""
+    """Inline, theme-aware horizontal bar chart of a run-backed observable by run/condition."""
     if not chart:
         return '<div class="sub">no run outcomes yet</div>'
     rows = chart[:12]
-    maxv = max((c["butyrate"] for c in rows), default=1.0) or 1.0
+    maxv = max((abs(c["value"]) for c in rows), default=1.0) or 1.0
     labelw, barw, rowh, pad = 186, 330, 24, 8
     w = labelw + barw + 52
     h = len(rows) * rowh + pad * 2
     parts = [f'<svg viewBox="0 0 {w} {h}" width="100%" role="img" '
-             f'aria-label="Final butyrate by condition" style="max-width:100%">']
+             f'aria-label="observable by condition" style="max-width:100%">']
     for i, c in enumerate(rows):
         y = pad + i * rowh
-        bw = max(1.0, (c["butyrate"] / maxv) * barw)
+        bw = max(1.0, (abs(c["value"]) / maxv) * barw)
         parts.append(
             f'<text x="{labelw-6}" y="{y+rowh/2+4}" text-anchor="end" '
             f'font-size="11" font-family="monospace" fill="var(--muted)">{_esc(c["label"])}</text>'
             f'<rect x="{labelw}" y="{y+4}" width="{bw:.1f}" height="{rowh-10}" rx="2" '
             f'fill="var(--accent)"/>'
             f'<text x="{labelw+bw+6:.1f}" y="{y+rowh/2+4}" font-size="11" '
-            f'font-family="monospace" fill="var(--fg)">{c["butyrate"]:.2f}</text>')
+            f'font-family="monospace" fill="var(--fg)">{c["value"]:.2f}</text>')
     parts.append('</svg>')
     return "".join(parts)
 
@@ -311,6 +321,7 @@ def render_dashboard_html(data: dict) -> str:
                     f'<td class="mono sub">{_esc(runs)}</td></tr>')
     viz_names = ", ".join(v for grp in (science.get("visuals") or []) for v in grp.get("charts", []))
     chart_svg = _svg_bars(science.get("chart") or [])
+    chart_obs = science.get("chart_observable") or "observable"
     ambition_html = _ambition_bars(ambition)
     amb_total = (ambition.get("total") if ambition else None)
     amb_badge = (f'{amb_total:.2f}' if amb_total is not None else '—')
@@ -459,7 +470,7 @@ def render_dashboard_html(data: dict) -> str:
   <h2>Run-backed evidence</h2>
   <div class="cols">
     <div class="panel">
-      <div class="sub" style="margin-bottom:8px">Final butyrate (mM) by condition — from executed runs</div>
+      <div class="sub" style="margin-bottom:8px">{_esc(chart_obs)} by run/condition — from executed runs</div>
       {chart_svg}
     </div>
     <div class="panel scroll">

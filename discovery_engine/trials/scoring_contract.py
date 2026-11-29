@@ -1,7 +1,7 @@
 """Scoring contract — a frozen, mechanical PROCESS/INTEGRITY rubric for fixed-version comparison.
 
 Agent 1 needs a baseline score recorded BEFORE any engine change, so the Phase-4 fixed-version
-comparison (baseline 99532ba vs the Phase-2-improved engine) is apples-to-apples. The contract
+comparison (baseline engine vs an improved engine) is apples-to-apples. The contract
 must therefore be:
 
 - **frozen + hashed** — the rubric (weights + derivation rules + scorer version) is content-hashed

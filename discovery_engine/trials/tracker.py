@@ -63,13 +63,13 @@ _US, _RS = "\x1f", "\x1e"   # field / record separators for robust git parsing
 
 
 def _commits(repo: Path, *, source: str, kind: str, rev_range: str | None = None,
-             pr_in_subject: bool = False) -> list[dict]:
+             pr_in_subject: bool = False, max_count: int | None = None) -> list[dict]:
     """One event per commit, with body + all files. Reused for workspace + engine history."""
     git_dir = repo / ".git"
     if not git_dir.exists():
         return []
     base = ["git", "-C", str(repo), "log", "--no-merges"]
-    rng = [rev_range] if rev_range else []
+    rng = ([rev_range] if rev_range else []) + (["-n", str(max_count)] if max_count else [])
     try:
         meta = subprocess.run(base + rng + ["--date=iso-strict",
                               f"--pretty=format:%H{_US}%aI{_US}%an{_US}%s{_US}%b{_RS}"],
@@ -113,10 +113,12 @@ def _git_events(ws: Path) -> list[dict]:
     return _commits(ws, source="investigator", kind="write")
 
 
-def _engine_events(engine_repo: Path, rev_range: str) -> list[dict]:
-    """Engine-side commits (Agent 1's merged PRs) over a range, e.g. 99532ba..origin/main."""
-    return _commits(engine_repo, source="engine", kind="engine", rev_range=rev_range,
-                    pr_in_subject=True)
+def _engine_events(engine_repo: Path, since: str | None) -> list[dict]:
+    """Engine-side commits over a range. ``since`` → ``<since>..origin/main``; else the most
+    recent commits on origin/main (capped), so this works on any engine repo without a baseline."""
+    rng = f"{since}..origin/main" if since else "origin/main"
+    return _commits(engine_repo, source="engine", kind="engine", rev_range=rng,
+                    pr_in_subject=True, max_count=None if since else 60)
 
 
 def _decision_events(inv: dict) -> list[dict]:
@@ -220,7 +222,7 @@ def _trial_events(trial_root: Path) -> list[dict]:
 
 
 def build_tracker_data(trial_root, investigation_dir, workspace_root=None, *,
-                       engine_repo=None, engine_since="99532ba") -> dict:
+                       engine_repo=None, engine_since=None) -> dict:
     """Assemble the full tracker snapshot (events + accumulation + full fields) from live state.
 
     Folds in BOTH timelines: the investigator workspace (writes/runs/grades/decisions) AND the
@@ -238,8 +240,7 @@ def build_tracker_data(trial_root, investigation_dir, workspace_root=None, *,
     events += _decision_events(inv)
     events += _trial_events(trial_root)
     if engine_repo:
-        rng = f"{engine_since}..origin/main" if engine_since else "origin/main"
-        events += _engine_events(Path(engine_repo), rng)
+        events += _engine_events(Path(engine_repo), engine_since)
     for e in events:                       # normalise every ts to a comparable ISO string
         e["ts"] = _norm_ts(e.get("ts"))
         e.setdefault("source", "investigator")
@@ -478,6 +479,7 @@ def render_tracker_html(data: dict, *, refresh_seconds: int = 0) -> str:
     fw_html = _frameworks(sci)
     arc_html = _arc(sdata)
     chart_svg = _svg_bars(sdata.get("chart") or [])
+    chart_obs = sdata.get("chart_observable") or "observable"
     prov_ok = ovt.get("provenance_ok")
 
     reads = data["reads"]
@@ -633,7 +635,7 @@ def render_tracker_html(data: dict, *, refresh_seconds: int = 0) -> str:
     <div class="panel"><h3>Discovery arc</h3><div class="arc2">{arc_html or '<span class="empty">—</span>'}</div></div>
   </div>
 
-  <h2>Run-backed evidence <span class="meta">final butyrate (mM) by condition</span></h2>
+  <h2>Run-backed evidence <span class="meta">{_esc(chart_obs)} by run/condition</span></h2>
   <div class="panel">{chart_svg}</div>
 
   <h2>Accumulation over time</h2>

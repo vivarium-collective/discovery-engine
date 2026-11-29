@@ -121,9 +121,10 @@ def test_provenance_numeric_version_coerced(tmp_path):
 # --- runtime packaging integrity (INC-001) -----------------------------------
 
 def test_engine_runtime_skew_detected():
-    # the exact INC-001 bug at 99532ba: __version__ 0.7.5 but dist 0.7.6
+    # runtime __version__ 0.7.5 but dist 0.7.6 (the version-skew packaging bug class)
     findings = audit_engine_runtime("0.7.5", "0.7.6")
-    assert findings and "runtime skew" in findings[0] and "INC-001" in findings[0]
+    assert findings and "runtime skew" in findings[0]
+    assert "0.7.5" in findings[0] and "0.7.6" in findings[0]
 
 
 def test_engine_runtime_match_clean():
@@ -146,7 +147,8 @@ def test_workspace_plugin_version_skew_detected(tmp_path):
     (tmp_path / "workspace.yaml").write_text(
         "schema_version: 2\nname: crossfeeding\nplugin_version: 0.4.16\n", encoding="utf-8")
     findings = audit_workspace_provenance(tmp_path, "0.7.5")
-    assert findings and "plugin_version skew" in findings[0] and "INC-002" in findings[0]
+    assert findings and "plugin_version skew" in findings[0]
+    assert "0.4.16" in findings[0] and "0.7.5" in findings[0]
 
 
 def test_workspace_plugin_version_match_clean(tmp_path):
