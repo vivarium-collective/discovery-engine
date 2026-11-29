@@ -98,7 +98,96 @@ def resolve_composite(composite: str, ws_root) -> dict:
     return {"resolves": True, "module": module, "spec_path": getattr(spec, "origin", None)}
 
 
-def build_catalog(studies: dict, ws_root=None) -> list[dict]:
+def _resolve_ecosystem_index(explicit=None):
+    """Locate the viva- ecosystem-index.json (the registry of reusable ecosystem modules):
+    an explicit path, then $VIVA_ECOSYSTEM_INDEX, then the installed viva_marketplace /
+    viva_catalog package data. Returns a Path or None (None → the cycle behaves as before)."""
+    import os
+    from pathlib import Path
+    cands = []
+    if explicit:
+        cands.append(Path(explicit))
+    env = os.environ.get("VIVA_ECOSYSTEM_INDEX")
+    if env:
+        cands.append(Path(env))
+    for pkg in ("viva_marketplace", "viva_catalog"):
+        try:
+            import importlib.resources as _ir
+            p = _ir.files(pkg) / "ecosystem-index.json"
+            if p.is_file():
+                cands.append(Path(str(p)))
+        except Exception:  # noqa: BLE001 — package absent / no such resource
+            pass
+    for c in cands:
+        try:
+            if c and c.is_file():
+                return c
+        except Exception:  # noqa: BLE001
+            continue
+    return None
+
+
+def ecosystem_catalog(index_path=None) -> list[dict]:
+    """Reusable components from the viva- ECOSYSTEM, in the same shape as the campaign
+    catalog so ``search_components`` / ``choose_acquisition_route`` treat an ecosystem module
+    as a first-class reuse/wrap candidate (not just the campaign's own composites). Each
+    exported process / step / composite becomes one component whose capability tokens come
+    from its own + its package's name and description. Returns ``[]`` when no index resolves
+    (graceful — sourcing then considers only local components, as before)."""
+    path = _resolve_ecosystem_index(index_path)
+    if path is None:
+        return []
+    try:
+        data = json.loads(path.read_text())
+    except Exception:  # noqa: BLE001 — unreadable/not JSON → behave as if absent
+        return []
+    repos = data.get("repos") if isinstance(data, dict) else (data if isinstance(data, list) else [])
+    out: list[dict] = []
+    for repo in repos or []:
+        if not isinstance(repo, dict):
+            continue
+        pkg = str(repo.get("name") or repo.get("repo") or "")
+        if not pkg:
+            continue
+        pkg_tokens = _tokens(pkg) | _tokens(repo.get("description"))
+        for kind in ("processes", "steps", "composites"):
+            for comp in _as_list(repo.get(kind)):
+                name = comp.get("name") if isinstance(comp, dict) else str(comp)
+                if not name:
+                    continue
+                desc = comp.get("description") if isinstance(comp, dict) else ""
+                out.append({
+                    "id": name, "composite": f"{pkg}::{name}", "source": "ecosystem",
+                    "package": pkg, "kind": kind[:-1],
+                    "capability": sorted(pkg_tokens | _tokens(name) | _tokens(desc)),
+                    "observables": [], "fidelity": None, "fidelities": [],
+                    "builds": [], "studies": [], "study": None, "resolves": False,
+                    "install_hint": pkg,
+                })
+    return out
+
+
+def reuse_candidates(mechanism: str, catalog: list[dict]) -> list[dict]:
+    """Ecosystem components that could provide ``mechanism`` — ANY capability-token overlap,
+    ranked by overlap size. Weaker than ``_provides`` (whose threshold routes strong matches
+    to reuse/wrap first); this catches the near-misses so a BUILD route can surface "reuse X
+    before building new" (the reuse-preference gate)."""
+    mt = _tokens(mechanism)
+    if not mt:
+        return []
+    scored = []
+    for c in catalog:
+        if c.get("source") != "ecosystem":
+            continue
+        overlap = mt & set(c.get("capability", []))
+        if overlap:
+            scored.append((len(overlap), c))
+    scored.sort(key=lambda x: (-x[0], x[1].get("id", "")))
+    return [c for _, c in scored]
+
+
+def build_catalog(studies: dict, ws_root=None, *, include_ecosystem: bool = True,
+                  ecosystem_index=None) -> list[dict]:
     """Derive a capability catalog from the campaign's study arms. One component per
     (study, composite): its capability signature is the composite-name tokens plus
     the study's topic/concept/title tokens plus its declared observables."""
@@ -140,6 +229,10 @@ def build_catalog(studies: dict, ws_root=None) -> list[dict]:
         })
         if ws_root is not None:
             catalog[-1].update(resolve_composite(comp, ws_root))
+    if include_ecosystem:
+        # Make reuse of EXISTING ecosystem modules first-class in sourcing: the router then
+        # routes a strong ecosystem match to reuse/wrap instead of defaulting to build.
+        catalog += ecosystem_catalog(ecosystem_index)
     return catalog
 
 
@@ -209,9 +302,26 @@ def choose_acquisition_route(request: dict, catalog: list[dict]) -> dict:
                             "rationale": f"partial match ({c['id']}); wrap behind a shared "
                                          "observables/ports contract"}
         else:
-            routes[mech] = {"route": BUILD, "component": None,
-                            "rationale": "no catalog component provides this mechanism; "
-                                         "draft a mathematical spec + implement + validate"}
+            # Reuse-preference GATE: before sanctioning a build-new, surface ecosystem modules
+            # whose capability overlaps the mechanism (near-misses the reuse/wrap threshold
+            # didn't catch). Building new past an available module requires explicit justification.
+            cands = reuse_candidates(mech, catalog)
+            if cands:
+                routes[mech] = {
+                    "route": BUILD, "component": None, "gate": "reuse_preference",
+                    "reuse_candidates": [
+                        {"id": c["id"], "package": c["package"], "kind": c["kind"]}
+                        for c in cands[:5]],
+                    "rationale": (
+                        "no LOCAL component provides this, but ecosystem modules may — "
+                        + ", ".join(f"{c['package']}:{c['id']}" for c in cands[:3])
+                        + ". REUSE or WRAP one, or record an explicit justification before "
+                          "building new."),
+                }
+            else:
+                routes[mech] = {"route": BUILD, "component": None,
+                                "rationale": "no catalog component provides this mechanism; "
+                                             "draft a mathematical spec + implement + validate"}
     return routes
 
 
