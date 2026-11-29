@@ -111,10 +111,22 @@ def _model_source(investigation_dir: Path) -> str:
         if pkg.is_dir():
             for py in pkg.rglob("*.py"):
                 try:
-                    srcs.append(py.read_text(encoding="utf-8", errors="ignore"))
+                    srcs.append(_strip_comments(py.read_text(encoding="utf-8", errors="ignore")))
                 except OSError:
                     pass
     return "\n".join(srcs)
+
+
+def _strip_comments(src: str) -> str:
+    """Remove docstrings + comments so scale detection reads CODE, not prose.
+
+    A model whose COMMENT mentions 'stoichiometry' or 'michaelis-menten' is not multiscale; one
+    whose CODE computes it is. Stripping prose prevents vocabulary false-positives.
+    """
+    src = re.sub(r'"""(?:.|\n)*?"""', "", src)
+    src = re.sub(r"'''(?:.|\n)*?'''", "", src)
+    src = re.sub(r"#.*", "", src)
+    return src
 
 
 def assess_ambition(investigation_dir: str | Path) -> AmbitionAssessment:

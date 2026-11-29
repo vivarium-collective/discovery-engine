@@ -48,6 +48,20 @@ def test_single_scale_ode_scores_low_even_with_molecular_prose(tmp_path):
     assert any("MULTISCALE" in g for g in a.gap)
 
 
+def test_comments_do_not_inflate_scale(tmp_path):
+    # the exact regression: a COMMENT mentioning stoichiometry/michaelis-menten on a lumped ODE
+    # must NOT register metabolic/molecular scales — only CODE counts
+    inv = _workspace(
+        tmp_path,
+        model_src=('from scipy.integrate import solve_ivp\n'
+                   '# biochemical stoichiometry and michaelis-menten kinetics (described, not coded)\n'
+                   '"""This model could use flux_balance / cobra but does not."""\n'
+                   'mu_bado = 0.2\ndef dydt(t, y): return y\n'))
+    a = assess_ambition(inv)
+    assert a.scales_detected == ["population"]
+    assert a.is_multiscale is False
+
+
 def test_coupled_metabolic_population_scores_multiscale(tmp_path):
     inv = _workspace(
         tmp_path,
