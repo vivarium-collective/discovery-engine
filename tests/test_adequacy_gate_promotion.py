@@ -4,8 +4,17 @@ Opt-in: fires only for candidates whose claim declares `requires`."""
 from __future__ import annotations
 
 from discovery_engine.discover.actions import review_findings
+from discovery_engine.discover.discovery_ledger import _split_legacy
 from discovery_engine.phases.discovery_record import build_finding_candidate
 from discovery_engine.study.io import load_yaml, save_yaml_atomic
+
+
+def _fc(disk):  # finding_candidates reconstructed from the authoritative discovery_ledger container
+    return _split_legacy(disk.get("discovery_ledger") or [])[0]
+
+
+def _discs(disk):  # discoveries reconstructed from the container
+    return _split_legacy(disk.get("discovery_ledger") or [])[1]
 
 
 def _candidate(requires=None):
@@ -40,8 +49,8 @@ def test_overreaching_candidate_is_held_not_promoted(tmp_path):
 
     assert c["id"] in out["held"] and c["id"] not in out["promoted"]
     spec = load_yaml(ip)
-    assert not spec.get("discoveries")                # NO Discovery minted for the overreach
-    held = spec["finding_candidates"][0]
+    assert not _discs(spec)                            # NO Discovery minted for the overreach
+    held = _fc(spec)[0]
     assert held["assessment"]["review_decision"] == "held_inadequate"
     assert held["assessment"]["adequacy"]["missing_mechanisms"] == ["m2"]
 
@@ -51,7 +60,7 @@ def test_adequate_candidate_is_promoted(tmp_path):
     ip = _ws(tmp_path, c, established=["m1", "m2"])    # m1 established
     out = review_findings(ip, promote=[c["id"]])
     assert c["id"] in out["promoted"]
-    assert load_yaml(ip).get("discoveries")           # Discovery minted
+    assert _discs(load_yaml(ip))                       # Discovery minted
 
 
 def test_candidate_without_requires_promotes_as_before(tmp_path):
@@ -59,4 +68,4 @@ def test_candidate_without_requires_promotes_as_before(tmp_path):
     ip = _ws(tmp_path, c)
     out = review_findings(ip, promote=[c["id"]])
     assert c["id"] in out["promoted"]
-    assert load_yaml(ip).get("discoveries")
+    assert _discs(load_yaml(ip))

@@ -12,11 +12,24 @@ from pathlib import Path
 import yaml
 
 from discovery_engine.discover.cycle import persist_cycle, run_cycle
+from discovery_engine.discover.discovery_ledger import _split_legacy
 from discovery_engine.phases.discovery_record import (
     build_discovery,
     build_finding_candidate,
     detect_discoveries,
 )
+
+
+def _fc(disk):  # finding_candidates reconstructed from the authoritative discovery_ledger container
+    return _split_legacy(disk.get("discovery_ledger") or [])[0]
+
+
+def _discs(disk):  # discoveries reconstructed from the container
+    return _split_legacy(disk.get("discovery_ledger") or [])[1]
+
+
+def _decs(disk):  # review_decisions reconstructed from the container
+    return _split_legacy(disk.get("discovery_ledger") or [])[2]
 
 
 def _snap(by_study: dict, fingerprint: str = "fp") -> dict:
@@ -96,16 +109,16 @@ def test_persist_writes_finding_candidate_not_discovery_on_flip(tmp_path):
 
     disk = yaml.safe_load(inv_path.read_text())
     # the flip is recorded as a FindingCandidate, NOT an (unreviewed) Discovery
-    assert not (disk.get("discoveries") or []), "a flip must not auto-write a Discovery"
-    cands = [c for c in disk.get("finding_candidates") or [] if c["study"] == "s2"]
-    assert cands, f"expected a FindingCandidate for s2's flip; got {disk.get('finding_candidates')}"
+    assert not _discs(disk), "a flip must not auto-write a Discovery"
+    cands = [c for c in _fc(disk) if c["study"] == "s2"]
+    assert cands, f"expected a FindingCandidate for s2's flip; got {_fc(disk)}"
     assert cands[0]["status"] == "candidate"
     assert cands[0]["from_verdict"] == "unresolved" and cands[0]["to_verdict"] == "supported"
 
     # idempotent: re-persisting the same state adds no duplicate candidate
     persist_cycle(inv_path, inv, result, studies=studies, evidence_state=ev)
     disk2 = yaml.safe_load(inv_path.read_text())
-    assert len([c for c in disk2.get("finding_candidates") or [] if c["study"] == "s2"]) == 1
+    assert len([c for c in _fc(disk2) if c["study"] == "s2"]) == 1
 
 
 def test_persist_writes_no_candidate_without_a_flip(tmp_path):
@@ -132,24 +145,24 @@ def test_review_promotes_candidate_to_discovery(tmp_path):
     result = run_cycle(inv, studies, evidence_state=ev)
     persist_cycle(inv_path, inv, result, studies=studies, evidence_state=ev)
 
-    fc_id = yaml.safe_load(inv_path.read_text())["finding_candidates"][0]["id"]
+    fc_id = _fc(yaml.safe_load(inv_path.read_text()))[0]["id"]
     rep = review_findings(inv_path, promote=[fc_id])          # explicit human review
     assert rep["promoted"] == [fc_id]
 
     disk = yaml.safe_load(inv_path.read_text())
-    discs = disk["discoveries"]
+    discs = _discs(disk)
     assert len(discs) == 1 and discs[0]["study"] == "s2"
     assert discs[0]["finding_candidate_id"] == fc_id
     assert discs[0]["assessment"]["review_decision"] == "promote"
     assert discs[0]["assessment"]["novelty"] == "established"
     # the candidate is marked promoted + linked; a provenance record is written
-    assert disk["finding_candidates"][0]["status"] == "promoted"
-    assert disk["finding_candidates"][0]["discovery_id"] == discs[0]["id"]
-    assert disk["review_decisions"][0]["consequence"] == "discovery"
+    assert _fc(disk)[0]["status"] == "promoted"
+    assert _fc(disk)[0]["discovery_id"] == discs[0]["id"]
+    assert _decs(disk)[0]["consequence"] == "discovery"
 
     # idempotent: re-promoting does not duplicate the Discovery
     review_findings(inv_path, promote=[fc_id])
-    assert len(yaml.safe_load(inv_path.read_text())["discoveries"]) == 1
+    assert len(_discs(yaml.safe_load(inv_path.read_text()))) == 1
 
 
 def test_review_holds_redundant_candidate(tmp_path):
@@ -164,8 +177,8 @@ def test_review_holds_redundant_candidate(tmp_path):
     rep = review_findings(inv_path, promote=[cand["id"]])
     assert rep["held"] == [cand["id"]] and rep["promoted"] == []
     disk = yaml.safe_load(inv_path.read_text())
-    assert len(disk["discoveries"]) == 1                      # no duplicate minted
-    assert disk["finding_candidates"][0]["status"] == "held"
+    assert len(_discs(disk)) == 1                             # no duplicate minted
+    assert _fc(disk)[0]["status"] == "held"
 
 
 def test_hitl_all_promotes_nothing_unapproved(tmp_path):

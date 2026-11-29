@@ -8,22 +8,19 @@ Three arrays used to carry one verdict-flip lifecycle, joined on the candidate i
 
 This module collapses them into one ``discovery_ledger[]`` — **one row per candidate id**.
 
-**Phase F — ``discovery_ledger`` is the AUTHORITATIVE representation the readers consume.**
-:func:`discovery_ledger_view` reads the ``discovery_ledger`` container as the source of truth when
-present; the three legacy arrays are now a **migration fallback only** — an old-shape
-``investigation.yaml`` that still has them (and no container yet) is joined on the candidate id on
-the fly so it behaves identically, and :func:`sync_discovery_ledger` performs the one-time
-legacy→container upgrade on load. The in-engine writers (``discover.cycle`` finding-candidate
-append, ``discover.actions`` review-findings promotion) edit the legacy-shaped rows through a
-hydrate/finalize pair (:func:`hydrate_discovery_ledger` / :func:`finalize_discovery_ledger`) that
-keeps the container the authority a reader sees. The small accessors below are what the readers
-(``projection.closure_states``, ``benchmark.gates``) consume.
+**``discovery_ledger`` is the SOLE source of truth.** :func:`discovery_ledger_view` reads the
+``discovery_ledger`` container; every reader consumes it (or the small accessors below). The three
+legacy arrays (``finding_candidates`` / ``discoveries`` / ``review_decisions``) are **no longer
+written** — :func:`finalize_discovery_ledger` drops them, so the on-disk shadow is gone.
 
-The three legacy arrays are **deprecated** (so marked in the schema) but are still RETAINED on disk
-as a derived shadow: ``discover.cli`` review-findings list mode and ~existing tests still read the
-raw arrays. Fully DROPPING them (and migrating those remaining readers + tests + cross-workspace
-on-disk instances) is the deferred step; until then the shadow is kept and rebuilt from the
-candidate rows on every persist.
+The legacy arrays survive ONLY as a **one-time load-migration input**: :func:`sync_discovery_ledger`
+/ :func:`hydrate_discovery_ledger` still READ them → container, so an un-migrated old instance (and
+a one-off human hand-edit that re-authors a legacy array) is picked up once and upgraded on the next
+persist, then the arrays are dropped. The in-engine writers (``discover.cycle`` finding-candidate
+append, ``discover.actions`` review-findings promotion) edit the legacy-shaped rows that
+:func:`hydrate_discovery_ledger` projects from the container; :func:`finalize_discovery_ledger`
+folds them back into the container and drops the legacy keys. The small accessors below are what the
+readers (``projection.closure_states``, ``benchmark.gates``, ``discover.cli`` list mode) consume.
 
 A ledger row:
 
@@ -231,13 +228,18 @@ def hydrate_discovery_ledger(spec: dict) -> None:
 
 
 def finalize_discovery_ledger(spec: dict) -> list[dict] | None:
-    """Phase-F persist step: rebuild the ``discovery_ledger`` container (the representation the
-    readers — closure states, release gates — consume) from the (edited) legacy working arrays, so
-    a reader always sees the current rows. The three legacy arrays are RETAINED on disk as a
-    **schema-deprecated shadow** for the remaining un-migrated readers (dropping them is the
-    deferred migration). A spec with no discovery data stays clean. Mutates ``spec``; returns the
-    rows (or ``None``)."""
-    if any(spec.get(k) for k in _LEGACY3) or isinstance(spec.get("discovery_ledger"), list):
-        spec["discovery_ledger"] = _join_legacy(spec)
-        return spec["discovery_ledger"]
+    """Persist step: rebuild the ``discovery_ledger`` container (the representation every reader
+    consumes) from the edited legacy-shaped working arrays, then DROP the three legacy arrays so the
+    container is the SOLE on-disk shape (no shadow). An old instance or a one-off human hand-edit to
+    a legacy array is migrated here (its data is folded into the container before the keys are
+    dropped). A spec with no discovery data stays clean. Mutates ``spec``; returns the rows
+    (or ``None``)."""
+    had = any(spec.get(k) for k in _LEGACY3) or isinstance(spec.get("discovery_ledger"), list)
+    rows = _join_legacy(spec)
+    for k in _LEGACY3:
+        spec.pop(k, None)
+    if had:
+        spec["discovery_ledger"] = rows
+        return rows
+    spec.pop("discovery_ledger", None)
     return None

@@ -1162,9 +1162,11 @@ def main(argv: list[str] | None = None) -> int:
         from discovery_engine.discover._policy import AutonomyPolicy, AUTONOMOUS
         if not (args.promote or args.hold or args.all):          # list mode (read-only)
             spec = load_yaml_mapping(inv_path)
-            discs = spec.get("discoveries") or []
-            pending = [c for c in spec.get("finding_candidates") or []
-                       if isinstance(c, dict) and c.get("status") == CANDIDATE]
+            from discovery_engine.discover.discovery_ledger import (
+                discovery_ledger_view, candidates as _ledger_candidates, discoveries as _ledger_discoveries)
+            _view = discovery_ledger_view(spec)
+            discs = _ledger_discoveries(_view)
+            pending = [c for c in _ledger_candidates(_view) if c.get("phase") == CANDIDATE]
             rows = [{"id": c["id"], "study": c.get("study"), "to_verdict": c.get("to_verdict"),
                      "assessment": assess_finding_candidate(c, discs)} for c in pending]
             if args.json:
