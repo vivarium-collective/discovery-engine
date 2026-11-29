@@ -260,13 +260,13 @@ def frontier(cycle_result: dict, inv_spec: dict) -> list[dict]:
     #    A raw anomaly / model_disagreement is emitted only when no proposal (of ANY status,
     #    so a rejected one is not re-raised forever) already covers its study+observable.
     #
-    #    Slice ②-2: the four review-tier proposal arrays are read through the unified
-    #    `cycle_proposals` view (the new `cycle_proposals[]` if present, else the four legacy
-    #    arrays `viz_proposals`/`capability_gaps`/`model_acquisition_proposals`/
-    #    `revision_proposals` tagged by kind). The `_disk_*` dicts carry the human-set on-disk
-    #    status that WINS over the freshly-derived copy; the single emission loop (step 8)
-    #    below branches on kind. TODO(②-2 phase F): make `cycle_proposals` authoritative +
-    #    drop the legacy arrays (the mirror keeps them populated for the un-migrated readers).
+    #    Slice ②-2 (phase F): the review-tier proposals are read through the unified
+    #    `cycle_proposals` view — now the AUTHORITATIVE `cycle_proposals[]` when present, else the
+    #    four legacy arrays `viz_proposals`/`capability_gaps`/`model_acquisition_proposals`/
+    #    `revision_proposals` tagged by kind (the migration fallback for an un-migrated instance).
+    #    The `_disk_*` dicts carry the on-disk status that WINS over the freshly-derived copy; the
+    #    single emission loop (step 8) below branches on kind. (The legacy arrays are kept on disk
+    #    as a deprecated shadow for the remaining un-migrated readers; their full drop is deferred.)
     from discovery_engine.discover.cycle_proposals import cycle_proposals_view, by_kind
     _cp_view = cycle_proposals_view(inv_spec)
     _disk_rev = {p.get("id"): p for p in by_kind(_cp_view, "revision")}

@@ -39,13 +39,22 @@ from discovery_engine.discover._common import (
 )
 
 
+def _hydrate_proposals(spec: dict) -> None:
+    """Slice ②-2 phase F: project the authoritative ``cycle_proposals`` container into the
+    four legacy-shaped working arrays, so the per-kind edit below (append / status flip) sees the
+    CURRENT rows. No-op for an old-shape instance (its legacy arrays already are the working
+    arrays). Paired with :func:`_mirror_proposals`, which rebuilds the container and drops the
+    legacy arrays before save."""
+    from discovery_engine.discover.cycle_proposals import hydrate_cycle_proposals
+    hydrate_cycle_proposals(spec)
+
+
 def _mirror_proposals(spec: dict) -> None:
-    """Slice ②-2: re-sync the unified ``cycle_proposals`` mirror after a legacy proposal-array
-    write (append or status change), so a reader preferring ``cycle_proposals`` never sees a
-    stale status. No-op when the investigation has no proposal data.
-    TODO(②-2 phase F): drop once ``cycle_proposals`` is authoritative (see the module)."""
-    from discovery_engine.discover.cycle_proposals import sync_cycle_proposals
-    sync_cycle_proposals(spec)
+    """Slice ②-2 phase F: rebuild the authoritative ``cycle_proposals`` container from the edited
+    legacy working arrays and DROP the legacy arrays, so only the container persists (the legacy
+    mirror-on-write is gone). No-op when the investigation has no proposal data."""
+    from discovery_engine.discover.cycle_proposals import finalize_cycle_proposals
+    finalize_cycle_proposals(spec)
 
 
 def _set_relation_inplace(spec, upstream: str, relation: str) -> bool:
@@ -182,6 +191,10 @@ def review_findings(inv_path: Path | str, *, promote=None, hold=None, promote_al
     pol = AutonomyPolicy.resolve(policy)
     path = Path(inv_path)
     spec = load_yaml_mapping(path)
+    # Phase F (②-3): hydrate the legacy-shaped working arrays from the authoritative
+    # `discovery_ledger` container; `finalize_discovery_ledger` rebuilds it + drops them below.
+    from discovery_engine.discover.discovery_ledger import hydrate_discovery_ledger
+    hydrate_discovery_ledger(spec)
     cands = [c for c in spec.get("finding_candidates") or [] if isinstance(c, dict)]
     discs = [d for d in spec.get("discoveries") or [] if isinstance(d, dict)]
     disc_ids = {d.get("id") for d in discs}
@@ -234,10 +247,10 @@ def review_findings(inv_path: Path | str, *, promote=None, hold=None, promote_al
         spec["finding_candidates"] = cands
         spec["discoveries"] = discs
         spec["review_decisions"] = decisions
-        # Slice ②-3: mirror the legacy arrays into the unified `discovery_ledger` so the
-        # promotion / decision / discovery of each candidate lives in one row.
-        from discovery_engine.discover.discovery_ledger import sync_discovery_ledger
-        sync_discovery_ledger(spec)
+        # Phase F (②-3): rebuild the authoritative `discovery_ledger` from the edited working
+        # arrays and DROP the legacy arrays, so only the container persists.
+        from discovery_engine.discover.discovery_ledger import finalize_discovery_ledger
+        finalize_discovery_ledger(spec)
         save_yaml_atomic(path, spec)
     return out
 
@@ -268,6 +281,7 @@ def record_model_acquisition_proposal(inv_path: Path | str, proposal: dict) -> d
     proposal = coerce_model_acquisition_proposal(proposal)   # validate + assign id/status/at
     path = Path(inv_path)
     spec = load_yaml_mapping(path)
+    _hydrate_proposals(spec)
     have = [p for p in spec.get("model_acquisition_proposals") or [] if isinstance(p, dict)]
     ids = {p.get("id") for p in have}
     if proposal["id"] not in ids:
@@ -487,6 +501,7 @@ def accept_viz_proposal(ws_root: Path | str, inv_slug: str, vp: str, *, address:
         raise ValueError("a rationale is required — accepting a proposal edits an authored list")
     inv_path = investigations_dir(Path(ws_root)) / inv_slug / "investigation.yaml"
     spec = load_yaml_mapping(inv_path)
+    _hydrate_proposals(spec)
     prop = _viz_prop(spec, vp)
     sug = prop.get("suggested") or {}
     address = address or sug.get("address")
@@ -563,6 +578,7 @@ def reject_viz_proposal(ws_root: Path | str, inv_slug: str, vp: str, *, rational
         raise ValueError("a rationale is required — a decision on a proposal documents why")
     inv_path = investigations_dir(Path(ws_root)) / inv_slug / "investigation.yaml"
     spec = load_yaml_mapping(inv_path)
+    _hydrate_proposals(spec)
     prop = _viz_prop(spec, vp)
     prop["status"] = "rejected"
     prop["history"] = [*(prop.get("history") or []),
@@ -574,6 +590,7 @@ def reject_viz_proposal(ws_root: Path | str, inv_slug: str, vp: str, *, rational
 def _cap_gap_load(ws_root, inv_slug: str, cg: str) -> tuple[Path, dict, dict]:
     inv_path = investigations_dir(Path(ws_root)) / inv_slug / "investigation.yaml"
     spec = load_yaml_mapping(inv_path)
+    _hydrate_proposals(spec)
     gap = next((g for g in spec.get("capability_gaps") or [] if isinstance(g, dict) and g.get("id") == cg), None)
     if gap is None:
         raise ValueError(f"unknown capability gap {cg!r} — run `discover cycle` to persist gaps first")
@@ -605,6 +622,7 @@ def _ma_load(ws_root: Path | str, inv_slug: str, ma_id: str, rationale: str):
         raise ValueError("a non-empty rationale is required")
     inv_path = investigations_dir(Path(ws_root)) / inv_slug / "investigation.yaml"
     spec = load_yaml_mapping(inv_path)
+    _hydrate_proposals(spec)
     prop = next((p for p in spec.get("model_acquisition_proposals") or []
                  if isinstance(p, dict) and p.get("id") == ma_id), None)
     if prop is None:
@@ -713,6 +731,7 @@ def review_revision(inv_path: Path | str, proposal_id: str, event: str, rational
         raise ValueError("a rationale is required — a decision on a revision documents why")
     path = Path(inv_path)
     spec = load_yaml_mapping(path)
+    _hydrate_proposals(spec)
     props = spec.get("revision_proposals") or []
     prop = next((p for p in props if isinstance(p, dict) and p.get("id") == proposal_id), None)
     if prop is None:
@@ -859,6 +878,7 @@ def apply_revision(ws_root: Path | str, inv_slug: str, proposal_id: str,
 
     path = _write_seeded_study(ws, inv_slug, new_slug, child)
     doc = load_yaml_mapping(inv_path)  # plain dicts, as review_revision does (atomic safe dump)
+    _hydrate_proposals(doc)
     if hyps:
         if not isinstance(doc.get("hypotheses"), list):
             doc["hypotheses"] = []
