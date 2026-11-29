@@ -324,7 +324,7 @@ footer{color:var(--faint);font-size:.72rem;text-align:center;padding:4px 0 26px;
 <script type="application/json" id="cycle-spec">
 {
   "_comment": "CANONICAL source of truth for the Discovery Engine cycle map. The interactive map (docs/cycle-map.html) and the PDF map (docs/discovery-engine-cycle-map.tex) render from this; docs/build_cycle_map.py injects it into the HTML as an inline JSON block; tests/test_cycle_spec_drift.py asserts every referenced function/skill/CLI-verb actually exists in the engine. Public six-stage vocabulary per docs/glossary.md. Edit this file, not the embedded copy in the HTML.",
-  "version": "0.7.9",
+  "version": "0.8.0",
   "public_cycle": [
     "Question",
     "Hypothesize",
@@ -685,7 +685,7 @@ footer{color:var(--faint);font-size:.72rem;text-align:center;padding:4px 0 26px;
       ],
       "writes": [],
       "consumes": "authored knowledge/argument (H/AI) merged over derived (D); runs[].outcomes; behavior_tests; relation edges",
-      "produces": "the bundle: knowledge, argument, narrative, audit, gates, open_calls, validations, suggestions, signals, cycle_proposals[]{kind: viz|capability|model_acquisition|revision} (back-compat mirror of the deprecated per-kind arrays)",
+      "produces": "the bundle: knowledge, argument, narrative, audit, gates, open_calls, validations, suggestions, signals, cycle_proposals[]{kind: viz|capability|model_acquisition|revision} (the sole on-disk store that replaced viz_proposals[] / capability_gaps[] / model_acquisition_proposals[] / revision_proposals[])",
       "blurb": "The pure core. Projects one full cycle under the merge rule — authored wins, derived fills. The validators leave scientific_judgment null: the engine asserts no scientific truth, only consistency. For an evidence-complete study the coded roll-up leaves unassessed, the knowledge projection attaches a derived candidate verdict (candidate_source: derived) from gate_status + findings — a proposal surfaced in status, never the authored verdict and never closing a criterion; a human promotes it with set-verdict."
     },
     {
@@ -1262,8 +1262,8 @@ footer{color:var(--faint);font-size:.72rem;text-align:center;padding:4px 0 26px;
         "investigation"
       ],
       "consumes": "FindingCandidates (fc:…) + a reviewer's assessment",
-      "produces": "discovery_ledger[] — one row per candidate (phase candidate|promoted|held + its discovery + decision); back-compat mirror of the deprecated finding_candidates[] / discoveries[] / review_decisions[]",
-      "blurb": "A FindingCandidate is a pending nomination. A Discovery is minted only by a reviewed promotion — discover review-findings --promote, with novelty and counterevidence assessment — the one path that writes discoveries[]. Promotion is gated on model adequacy (assess_model_adequacy, R4): a candidate whose claim declares required mechanisms the model has not established is HELD, never minted — a Discovery can never outrun the mechanism behind it. A candidate diffed against a snapshot from a different grader/resolver VERSION is stale and re-baselined, not mined; a change in measured inputs under the same evaluator is the normal path to a finding, not staleness."
+      "produces": "discovery_ledger[] — one row per candidate (phase candidate|promoted|held + its discovery + decision); the sole on-disk store that replaced finding_candidates[] / discoveries[] / review_decisions[]",
+      "blurb": "A FindingCandidate is a pending nomination. A Discovery is minted only by a reviewed promotion — discover review-findings --promote, with novelty and counterevidence assessment — the one path that promotes a ledger row to phase promoted in discovery_ledger[]. Promotion is gated on model adequacy (assess_model_adequacy, R4): a candidate whose claim declares required mechanisms the model has not established is HELD, never minted — a Discovery can never outrun the mechanism behind it. A candidate diffed against a snapshot from a different grader/resolver VERSION is stale and re-baselined, not mined; a change in measured inputs under the same evaluator is the normal path to a finding, not staleness."
     },
     {
       "id": "upgrade",
@@ -1368,7 +1368,7 @@ footer{color:var(--faint);font-size:.72rem;text-align:center;padding:4px 0 26px;
         "investigation"
       ],
       "consumes": "a compiled scientist request on cycle_feedback[] (a staged entry whose applied flag is null)",
-      "produces": "reopened spec + lifecycle_history; stamps cycle_feedback[].applied (back-compat mirror of the deprecated applied_feedback[])",
+      "produces": "reopened spec + lifecycle_history; stamps cycle_feedback[].applied (the sole on-disk store that replaced pending_feedback[] / applied_feedback[])",
       "blurb": "Staged scientist feedback is a first-class cycle move, not a side channel. It surfaces as a pending_feedback frontier item whose op is reopen; the execute phase applies it under the autonomy policy, re-opening the closed investigation and recording the applied id so it is not re-applied. ingest-feedback compiles a reopening YAML into typed, schema-validated actions — no prose inference."
     }
   ],
@@ -1627,19 +1627,19 @@ const IO = {
  design:{r:{inv:["hypotheses[].predictions[].{observable,expected,when}"],study:["baseline[].params (only with --materialize)"]},w:{inv:["experiment_designs[] (materialize)","studies[] (materialize)"],study:["new child study.yaml: variants[], hypotheses[], design, model_change (materialize)"]}},
  build:{r:{inv:["model_versions[] (prior rows)"],study:["baseline[]/variants[].{composite,params}","observables[], model_observable","seeded_from / refined_from / model_change.ref","fidelity, builds"]},w:{inv:["model_versions[].{id,composite,params,parent_ids,origin,bound_to,resolves}"]}},
  grade:{r:{study:["behavior_tests[].{measure,pass_if}","runs[].{name,store}"],runs:["runs.db + the run store (measured series)"]},w:{study:["runs[].computed_outcomes.{result,measured_value,evaluated_by,_grader}"]}},
- evaluate:{r:{inv:["hypotheses[].predictions[]","cycle_state.evaluation_snapshot (prev)"],study:["findings[].evidence.observed","behavior_tests[]","runs[].computed_outcomes","discovery_implications.alternate_hypotheses[]"]},w:{inv:["— persisted by persist_cycle: cycle_state.evaluation_snapshot","— persisted by persist_cycle: finding_candidates[]"]}},
- gate:{r:{inv:["resolutions[]","acceptance_criteria[].{study,behavior}","pending_feedback[]","revision_proposals[]","critique_reports[].target","model_acquisition_proposals[]","capability_gaps[]","viz_proposals[]","applied_feedback[]","cycle_flags.viz_untied"],study:["— verdicts/behaviors arrive via the cycle bundle"]},w:{}},
+ evaluate:{r:{inv:["hypotheses[].predictions[]","cycle_state.evaluation_snapshot (prev)"],study:["findings[].evidence.observed","behavior_tests[]","runs[].computed_outcomes","discovery_implications.alternate_hypotheses[]"]},w:{inv:["— persisted by persist_cycle: cycle_state.evaluation_snapshot","— persisted by persist_cycle: discovery_ledger[] (candidate rows)"]}},
+ gate:{r:{inv:["resolutions[]","acceptance_criteria[].{study,behavior}","cycle_feedback[]","cycle_proposals[] (all kinds)","critique_reports[].target","cycle_flags.viz_untied"],study:["— verdicts/behaviors arrive via the cycle bundle"]},w:{}},
  emit:{r:{inv:["discovery.skill_map (per-workspace override)","discrepancies (→ each hypothesize request's context)"],study:["— opportunities come from the cycle bundle"]},w:{}},
  fill:{r:{inv:["— a GenerationRequest JSON on stdin (no YAML)"]},w:{inv:["— a GenerationResult JSON on stdout (no YAML)"]}},
- apply:{r:{study:["findings[].{id,name} (match)","behavior_tests[].name (dedup)"]},w:{study:["findings[].{statement,explanation,status}  ← interpret_finding","findings[].explanation  ← explain","behavior_tests[] (append)  ← author_tests"],inv:["resolutions[]  ← resolve_decision","hypothesis_proposals[] (status: proposed)  ← hypothesize","critique_reports[] (status: proposed)  ← critique","model_acquisition_proposals[] (status: proposed)  ← acquire_model"]}},
+ apply:{r:{study:["findings[].{id,name} (match)","behavior_tests[].name (dedup)"]},w:{study:["findings[].{statement,explanation,status}  ← interpret_finding","findings[].explanation  ← explain","behavior_tests[] (append)  ← author_tests"],inv:["resolutions[]  ← resolve_decision","hypothesis_proposals[] (status: proposed)  ← hypothesize","critique_reports[] (status: proposed)  ← critique","cycle_proposals[]{model_acquisition} (status: proposed)  ← acquire_model"]}},
  propose:{r:{inv:["studies[]","executive.decisions_needed[].question"],study:["followup_proposals[].{id,title,motivation,status}","findings[].{status,next_action,statement}","seeded_from.{proposal_id,finding}"]},w:{}},
  select:{r:{inv:["— suggestion dicts: awaiting_expert, status, id (no YAML)"]},w:{}},
  seed:{r:{study:["parent baseline[].{composite,params}","parent observables[], behavior_tests[]","parent findings[].{id,statement,next_action,evidence}"]},w:{study:["new child study.yaml: baseline[], behavior_tests[], purpose, seeded_from","parent findings[].seeded_study","parent followup_proposals[].{status,seeded_study}"]}},
  refine:{r:{study:["robustness.{n_replicates,seeds,parameter_sweep}","baseline[].params, variants[].name"]},w:{study:["robustness.{n_replicates,seeds}","variants[] (append sweep arms)","baseline[0].{composite,note}","refined_from.{study,changes}"]}},
- execute:{r:{inv:["execute_plan + run_readiness"]},w:{inv:["studies[] / members[]  (promote-seed)","model_versions[] + revision_proposals[].status  (apply-revision)","status, executive, lifecycle_history, applied_feedback[]  (reopen)","resolutions[]  (steer)","executed_actions[]  (every action)","decision_log[]  (bounded run: every gated action)"],study:["runs[].{computed_outcomes,model_version}","verdict, verdict_rationale  (set-verdict)"],runs:["runs.db — runs_meta rows (register_run)"]}},
- discovery:{r:{inv:["finding_candidates[].{id,status}","cycle_state.evaluation_snapshot"],study:["findings[].{status,evidence.observed}","runs[].computed_outcomes"]},w:{inv:["discoveries[].{scope,novelty,counterevidence,evidence_refs,fingerprint,…}","finding_candidates[].{status,assessment,discovery_id}","review_decisions[]"]}},
- upgrade:{r:{inv:["upgrade_candidates[].{requires,contradicted_if}","findings[] / finding_candidates[]  (the evidence ledger)"],study:["findings[].evidence.observed","runs[].computed_outcomes"],runs:["runs.db — registered runs (VERIFIED requires a graded run)"]},w:{inv:["upgrade_decision[].{candidate,decision,evidence_signature}  (--record)","resolutions[]  (open_decision per decided candidate, --record)"]}},
- reopen:{r:{inv:["pending_feedback[]","status, executive.verdict_status","hypotheses[], required_mechanisms[]","studies[], acceptance_criteria[]"]},w:{inv:["status, executive.verdict_status","lifecycle_history[]","applied_feedback[]","studies[], acceptance_criteria[], hypotheses[]"],study:["new studies' study.yaml (ingest-feedback)"]}},
+ execute:{r:{inv:["execute_plan + run_readiness"]},w:{inv:["studies[] / members[]  (promote-seed)","model_versions[] + cycle_proposals[]{revision}.status  (apply-revision)","status, executive, lifecycle_history, cycle_feedback[].applied  (reopen)","resolutions[]  (steer)","executed_actions[]  (every action)","decision_log[]  (bounded run: every gated action)"],study:["runs[].{computed_outcomes,model_version}","verdict, verdict_rationale  (set-verdict)"],runs:["runs.db — runs_meta rows (register_run)"]}},
+ discovery:{r:{inv:["discovery_ledger[] (candidate rows: {id,phase})","cycle_state.evaluation_snapshot"],study:["findings[].{status,evidence.observed}","runs[].computed_outcomes"]},w:{inv:["discovery_ledger[] — promoted row: phase (candidate→promoted), discovery.{scope,novelty,counterevidence,evidence_refs,fingerprint,…}, discovery_id, nested decision"]}},
+ upgrade:{r:{inv:["upgrade_candidates[].{requires,contradicted_if}","findings[] / discovery_ledger[]  (the evidence ledger)"],study:["findings[].evidence.observed","runs[].computed_outcomes"],runs:["runs.db — registered runs (VERIFIED requires a graded run)"]},w:{inv:["upgrade_decision[].{candidate,decision,evidence_signature}  (--record)","resolutions[]  (open_decision per decided candidate, --record)"]}},
+ reopen:{r:{inv:["cycle_feedback[] (pending rows)","status, executive.verdict_status","hypotheses[], required_mechanisms[]","studies[], acceptance_criteria[]"]},w:{inv:["status, executive.verdict_status","lifecycle_history[]","cycle_feedback[].applied","studies[], acceptance_criteria[], hypotheses[]"],study:["new studies' study.yaml (ingest-feedback)"]}},
 };
 function ioHTML(id){
   const io=IO[id]; if(!io)return "";
