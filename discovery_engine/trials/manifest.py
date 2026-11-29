@@ -140,11 +140,27 @@ def _git_version_at_commit(repo_dir: str | Path, commit: str) -> str | None:
     return m.group(1) if m else None
 
 
+def audit_engine_runtime(dunder_version: str | None, dist_version: str | None) -> list[str]:
+    """Check that the installed engine's ``discovery_engine.__version__`` matches its
+    distribution version. A mismatch is a packaging bug (INC-001): the runtime self-reports a
+    different version than the package, so any run manifest stamping ``__version__`` mislabels
+    the engine. Pure (both values injected) for testability.
+    """
+    d, p = _as_str(dunder_version), _as_str(dist_version)
+    if d and p and d != p:
+        return [f"engine runtime skew: discovery_engine.__version__={d!r} but distribution "
+                f"version is {p!r} — the hardcoded dunder was not bumped with the package "
+                "(see INC-001); a run manifest stamping __version__ will mislabel the engine"]
+    return []
+
+
 def audit_provenance(
     manifest: TrialManifest,
     repo_dir: str | Path,
     *,
     version_at_commit: Callable[[str | Path, str], str | None] = _git_version_at_commit,
+    dunder_version: str | None = None,
+    dist_version: str | None = None,
 ) -> ProvenanceAudit:
     """Verify the manifest's recorded engine_pkg_version matches the pinned commit.
 
@@ -174,6 +190,9 @@ def audit_provenance(
             f"version mismatch: manifest records engine_pkg_version={recorded!r} but commit "
             f"{commit[:12]} is {actual!r} — the recorded version likely came from a stale "
             "checkout, not the pinned commit (see TRACE-001)")
+
+    # runtime packaging integrity (INC-001): installed __version__ vs distribution version
+    findings += audit_engine_runtime(dunder_version, dist_version)
 
     return ProvenanceAudit(
         ok=not findings, findings=findings,

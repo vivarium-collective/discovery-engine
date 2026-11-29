@@ -8,6 +8,7 @@ import pytest
 
 from discovery_engine.trials.manifest import (
     TrialManifest,
+    audit_engine_runtime,
     audit_provenance,
     load_trial_manifest,
 )
@@ -114,3 +115,24 @@ def test_provenance_numeric_version_coerced(tmp_path):
     m = _manifest(engine_pkg_version=0.76)
     a = audit_provenance(m, ".", version_at_commit=lambda r, c: "0.76")
     assert a.ok
+
+
+# --- runtime packaging integrity (INC-001) -----------------------------------
+
+def test_engine_runtime_skew_detected():
+    # the exact INC-001 bug at 99532ba: __version__ 0.7.5 but dist 0.7.6
+    findings = audit_engine_runtime("0.7.5", "0.7.6")
+    assert findings and "runtime skew" in findings[0] and "INC-001" in findings[0]
+
+
+def test_engine_runtime_match_clean():
+    assert audit_engine_runtime("0.7.6", "0.7.6") == []
+    assert audit_engine_runtime(None, "0.7.6") == []   # missing → not asserted
+
+
+def test_provenance_includes_runtime_skew():
+    a = audit_provenance(
+        _manifest(), ".", version_at_commit=lambda r, c: "0.7.6",
+        dunder_version="0.7.5", dist_version="0.7.6")
+    assert not a.ok
+    assert any("runtime skew" in f for f in a.findings)
