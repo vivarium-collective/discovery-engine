@@ -58,7 +58,7 @@ the stages, the functions, the skills, and the flow into investigations, studies
 \vspace{1.1em}
 {\large\color{ink}\textbf{Question \,$\rightarrow$\, Hypothesize \,$\rightarrow$\, Model \,$\rightarrow$\, Experiment \,$\rightarrow$\, Evaluate \,$\rightarrow$\, Synthesize}\par}
 \vspace{2.4cm}
-{\large discovery-engine \textbf{0.7.9} \; (\code{main})\par}
+{\large discovery-engine \textbf{0.8.0} \; (\code{main})\par}
 \vspace{0.4em}
 {\color{muted} 2026-11-27\par}
 \vspace{2cm}
@@ -226,8 +226,7 @@ authored substrate: content-addressed \textbf{claim identity} (\code{clm-} keys,
 a canonical \textbf{relation registry} (\code{builds-on}, \code{tests}, \code{refutes}, \code{motivates},
 \code{alternative-to}, grouped into semantic families, with a drift guard); \textbf{shared-claim}
 detection \emph{across} investigations (\code{shared\_claims}; \code{discover profile} reports
-membership vs.\ independent overlap); a read-only \textbf{lift} that proves record-to-argument parity
-before any migration (\code{knowledge\_lift}, the WP1 gate). The cycle's own branch-points
+membership vs.\ independent overlap). The cycle's own branch-points
 --- model-revision proposals and open reconciliation items --- are surfaced (via vivarium-workbench) for
 a one-click \emph{approve / reject / resolve}, with the candidate change, the inadequacy, and the
 discriminating test shown inline; approving a revision is a \emph{signal} the engine applies on its next
@@ -333,10 +332,10 @@ The cycle operates on a \textbf{workspace} directory whose layout is resolved fr
 \code{audience}, \code{studies[]}, \code{hypotheses[]}, \code{acceptance\_criteria[]},
 \code{plan\_gates[]}, \code{required\_mechanisms[]}, \code{cycle\_flags}, \code{decisions\_needed},
 epistemic \code{relation} tags on edges. \textbf{Cycle-written caches:} \code{resolutions[]},
-\code{discoveries[]}, \code{hypothesis\_proposals[]}, \code{critique\_reports[]},
-\code{model\_acquisition\_proposals[]}, \code{model\_versions[]}, \code{applied\_feedback[]},
-\code{pending\_feedback[]}, \code{lifecycle\_history}, \code{decision\_log[]}, \code{cycle\_state} (with
-\code{evaluation\_snapshot}), viz/proposal caches. The projection also derives (not persisted)
+\code{discovery\_ledger[]}, \code{cycle\_feedback[]}, \code{cycle\_proposals[]\{kind\}},
+\code{hypothesis\_proposals[]}, \code{critique\_reports[]}, \code{model\_versions[]},
+\code{lifecycle\_history}, \code{decision\_log[]}, \code{cycle\_state} (with
+\code{evaluation\_snapshot}). The projection also derives (not persisted)
 \code{discrepancies} --- the typed, sourced anomaly / model-disagreement triggers a
 \code{hypothesize} act must explain (\S\ref{sec:eval}).
 \item \code{study.yaml} --- one per member. \textbf{Authored:} \code{claim}, \code{title},
@@ -388,15 +387,15 @@ D Build & \textit{inv:} \code{model\_versions[]} (prior); \textit{st:} \code{bas
 \addlinespace[2pt]
 Grading & \textit{st:} \code{behavior\_tests[].measure}, \code{.pass\_if}, \code{runs[]}; \textit{db:} the run store series & \textit{st:} \code{runs[].computed\_outcomes} (result, measured\_value, evaluated\_by, \_grader)\\
 \addlinespace[2pt]
-F Evaluate & \textit{inv:} \code{hypotheses[].predictions[]}, \code{cycle\_state.evaluation\_snapshot} (prev); \textit{st:} \code{findings[].evidence.observed}, \code{runs[].computed\_outcomes}, \code{discovery\_implications.alternate\_hypotheses[]} & \textit{via persist\_cycle, inv:} \code{cycle\_state.evaluation\_snapshot}, \code{finding\_candidates[]}\\
+F Evaluate & \textit{inv:} \code{hypotheses[].predictions[]}, \code{cycle\_state.evaluation\_snapshot} (prev); \textit{st:} \code{findings[].evidence.observed}, \code{runs[].computed\_outcomes}, \code{discovery\_implications.alternate\_hypotheses[]} & \textit{via persist\_cycle, inv:} \code{cycle\_state.evaluation\_snapshot}, \code{discovery\_ledger[]} (candidate rows)\\
 \addlinespace[2pt]
-Gate & \textit{inv:} \code{resolutions[]}, \code{acceptance\_criteria[]}, \code{pending\_feedback[]}, \code{revision\_proposals[]}, \code{critique\_reports[]}, \code{model\_acquisition\_proposals[]}, \code{capability\_gaps[]}, \code{viz\_proposals[]}, \code{applied\_feedback[]}, \code{cycle\_flags} & ---\\
+Gate & \textit{inv:} \code{resolutions[]}, \code{acceptance\_criteria[]}, \code{cycle\_feedback[]}, \code{cycle\_proposals[]} (all kinds), \code{critique\_reports[]}, \code{cycle\_flags} & ---\\
 \addlinespace[2pt]
 emit & \textit{inv:} \code{discovery.skill\_map}; \code{discrepancies} (into each hypothesize context); opportunities via the bundle & ---\\
 \addlinespace[2pt]
 fill & a \code{GenerationRequest} on stdin (no YAML) & a \code{GenerationResult} on stdout (no YAML)\\
 \addlinespace[2pt]
-apply & \textit{st:} \code{findings[].id}, \code{behavior\_tests[].name} & \textit{st:} \code{findings[].statement}/\code{explanation}/\code{status} (interpret), \code{behavior\_tests[]} (author\_tests); \textit{inv:} \code{resolutions[]} (resolve), \code{hypothesis\_proposals[]} / \code{critique\_reports[]} / \code{model\_acquisition\_proposals[]} (registry, status proposed). Guarded: an applied artifact can never change a measured/derived field (\code{evidence\_authority})\\
+apply & \textit{st:} \code{findings[].id}, \code{behavior\_tests[].name} & \textit{st:} \code{findings[].statement}/\code{explanation}/\code{status} (interpret), \code{behavior\_tests[]} (author\_tests); \textit{inv:} \code{resolutions[]} (resolve), \code{hypothesis\_proposals[]} / \code{critique\_reports[]} / \code{cycle\_proposals[]\{model\_acquisition\}} (registry, status proposed). Guarded: an applied artifact can never change a measured/derived field (\code{evidence\_authority})\\
 \addlinespace[2pt]
 propose & \textit{inv:} \code{studies[]}, \code{executive.decisions\_needed[]}; \textit{st:} \code{followup\_proposals[]}, \code{findings[].next\_action}, \code{seeded\_from} & ---\\
 \addlinespace[2pt]
@@ -406,11 +405,11 @@ seed & \textit{st (parent):} \code{baseline[].composite}/\code{params}, \code{ob
 \addlinespace[2pt]
 refine & \textit{st:} \code{robustness.*}, \code{baseline[].params}, \code{variants[]} & \textit{st:} \code{robustness.n\_replicates}/\code{seeds}, \code{variants[]} (sweep arms), \code{baseline[0].composite}, \code{refined\_from}\\
 \addlinespace[2pt]
-E Execute & \code{execute\_plan} + \code{run\_readiness} & \textit{inv:} \code{studies[]}/\code{members[]}, \code{model\_versions[]}, \code{revision\_proposals[].status}, \code{status}, \code{executive}, \code{lifecycle\_history}, \code{applied\_feedback[]}, \code{resolutions[]}, \code{executed\_actions[]}, \code{decision\_log[]}; \textit{st:} \code{runs[]}, \code{verdict}; \textit{db:} \code{runs\_meta} rows\\
+E Execute & \code{execute\_plan} + \code{run\_readiness} & \textit{inv:} \code{studies[]}/\code{members[]}, \code{model\_versions[]}, \code{cycle\_proposals[]\{revision\}.status}, \code{status}, \code{executive}, \code{lifecycle\_history}, \code{cycle\_feedback[].applied}, \code{resolutions[]}, \code{executed\_actions[]}, \code{decision\_log[]}; \textit{st:} \code{runs[]}, \code{verdict}; \textit{db:} \code{runs\_meta} rows\\
 \addlinespace[2pt]
-Discovery & \textit{inv:} \code{finding\_candidates[]}, \code{cycle\_state.evaluation\_snapshot}; \textit{st:} \code{findings[].evidence.observed}, \code{runs[].computed\_outcomes} & \textit{inv:} \code{discoveries[]} (scope, novelty, counterevidence, evidence\_refs), \code{finding\_candidates[].status}, \code{review\_decisions[]}\\
+Discovery & \textit{inv:} \code{discovery\_ledger[]} (candidate rows), \code{cycle\_state.evaluation\_snapshot}; \textit{st:} \code{findings[].evidence.observed}, \code{runs[].computed\_outcomes} & \textit{inv:} \code{discovery\_ledger[]} --- the row's \code{phase} (candidate$\rightarrow$promoted), its \code{discovery} (scope, novelty, counterevidence, evidence\_refs), and nested \code{decision}\\
 \addlinespace[2pt]
-Reopen & \textit{inv:} \code{pending\_feedback[]}, \code{status}, \code{executive}, \code{hypotheses[]}, \code{acceptance\_criteria[]} & \textit{inv:} \code{status}, \code{executive.verdict\_status}, \code{lifecycle\_history[]}, \code{applied\_feedback[]}, \code{studies[]}, \code{acceptance\_criteria[]}, \code{hypotheses[]}; \textit{st:} new studies\\
+Reopen & \textit{inv:} \code{cycle\_feedback[]} (pending rows), \code{status}, \code{executive}, \code{hypotheses[]}, \code{acceptance\_criteria[]} & \textit{inv:} \code{status}, \code{executive.verdict\_status}, \code{lifecycle\_history[]}, \code{cycle\_feedback[].applied}, \code{studies[]}, \code{acceptance\_criteria[]}, \code{hypotheses[]}; \textit{st:} new studies\\
 \bottomrule
 \end{tabularx}
 \end{center}
@@ -435,8 +434,8 @@ outcomes, H on tests), epistemic \code{relation} edges (H), and the optional evi
 deterministic topological ordering of claims --- \emph{not} generated prose), \code{audit},
 \code{gates}, \code{open\_calls}, \code{validations}, \code{suggestions}, \code{signals}
 (\code{model\_disagreements}, \code{anomalies}, \code{verdict\_overreach}),
-\code{revision\_proposals}, \code{viz\_proposals}, \code{viz\_appropriateness},
-\code{capability\_gaps}. The validators leave \code{scientific\_judgment} null ---
+\code{cycle\_proposals[]\{kind\}} (the viz / capability / revision proposals),
+\code{viz\_appropriateness}. The validators leave \code{scientific\_judgment} null ---
 \textbf{none asserts scientific truth}. \real{} (mechanical; quality is a function of authoring).
 
 \stage{A --- reconcile\_evidence\_state}{pure}
@@ -488,9 +487,10 @@ checks provenance: a \emph{grader/resolver version} change re-baselines (no cand
 (\code{supported}/\code{contested}) \textbf{on VERIFIED evidence}. A candidate is \emph{not} a
 Discovery: it is a pending nomination. A \textbf{Discovery} is minted only by a \emph{reviewed
 promotion} --- \code{discover review-findings -{}-promote} (with novelty + counterevidence
-assessment), the one path that writes \code{discoveries[]}. Passing a gate is not a candidate; a
+assessment), the one path that promotes a ledger row to \code{phase: promoted} in
+\code{discovery\_ledger[]}. Passing a gate is not a candidate; a
 flip on merely provisional evidence is not one either. (The legacy \code{detect\_discoveries} is
-retired --- back-compat only.)
+retired.)
 
 \noindent\textbf{Model-error diagnosis (0.4.0).} On a refutation, \code{diagnose\_refutation}
 emits a typed \textbf{EvidenceUpdate}: \code{revise-model} when competing model arms disagree on
@@ -526,11 +526,11 @@ construction) and applies the proposal's \code{model\_change} as the variation u
 negative result, authors the child, and (under the autonomy policy) promotes it to run.
 
 \stage{Reopen --- reconcile\_and\_reopen}{pure planner; the re-entry}
-Staged scientist feedback --- a compiled request on the investigation's \code{pending\_feedback[]}
+Staged scientist feedback --- a compiled request on a pending \code{cycle\_feedback[]} row
 --- is a first-class cycle move. It surfaces as a \code{pending\_feedback} frontier item whose op
 is \textbf{reopen}; the execute phase applies it under the autonomy policy, re-opening the closed
-investigation (status + verdict + \code{lifecycle\_history}) and recording the applied id in
-\code{applied\_feedback[]} so it is not re-applied. \code{ingest-feedback} compiles a scientist's
+investigation (status + verdict + \code{lifecycle\_history}) and stamping \code{cycle\_feedback[].applied}
+so it is not re-applied. \code{ingest-feedback} compiles a scientist's
 reopening YAML into engine-native authored artifacts (typed actions, validated against the
 schema; no prose inference). \real{} --- the structured on-ramp by which an investigation
 \emph{re-enters} the cycle after a verdict.
@@ -862,7 +862,7 @@ B/C/D (plan, design, build\_catalog, bind\_mv) & \textsc{read-only} & panel step
 \code{compute\_outcomes} & \textbf{writes} \code{computed\_outcomes} & reconcile sync (CLI)\\
 \code{advance\_cycle} & dry by default; \textbf{writes} with \code{autonomous} & runs sims, promotes seeds, builds, reopens\\
 \code{persist\_cycle} & \textbf{writes} \code{cycle\_state} + \code{model\_versions} + caches & CLI cycle\\
-\code{review\_findings} & \textbf{writes} \code{discoveries[]} & CLI \code{review-findings -{}-promote}\\
+\code{review\_findings} & \textbf{writes} \code{discovery\_ledger[]} (promotes a row) & CLI \code{review-findings -{}-promote}\\
 \code{set\_verdict} / \code{record\_resolution} & \textbf{writes} verdict / resolutions & CLI, or AI-decider\\
 \code{record\_*\_proposal} & \textbf{writes} proposal block & registry apply / \code{discover hypothesize}/\code{critique}\\
 \code{reconcile\_and\_reopen} & \textbf{writes} reopened spec + \code{lifecycle\_history} & CLI \code{ingest-feedback}\\
@@ -922,7 +922,7 @@ Inputs, Core, A, B & \real & pure readers / projection over real YAML + run data
 Grading (\code{compute\_outcomes}) & \real & the one run-data path; feeds the verdict computed-first\\
 F $\cdot$ Evaluate & \cond & \code{unresolved} without authored hypotheses + predictions\\
 F $\cdot$ Candidates + model-error & \real & fire on a \emph{computed} refutation; 0 candidates without a prior snapshot\\
-Discovery (review-findings) & \real & FindingCandidate $\rightarrow$ reviewed promotion writes \code{discoveries[]}\\
+Discovery (review-findings) & \real & FindingCandidate $\rightarrow$ reviewed promotion promotes a \code{discovery\_ledger[]} row\\
 D $\cdot$ Model build + \code{model\_versions} & \real & novel mechanisms route to BUILD; arms bound to content-addressed \code{mv:} ids\\
 C $\cdot$ Design & \cond & disjoint-band pair, else expected-information (EIG) scorer; \code{None} when no experiment is informative\\
 Generation seam & \real & emit / fill / apply; 7 kinds wired, 2 queued; honesty-gated writers\\
@@ -958,7 +958,7 @@ reopen.
 
 \vfill
 \begin{center}\footnotesize\color{muted}
-discovery-engine 0.7.8 \;$\cdot$\; derive-first \;$\cdot$\; one measured input \;$\cdot$\; one LLM seam \;$\cdot$\; the loop closes
+discovery-engine 0.8.0 \;$\cdot$\; derive-first \;$\cdot$\; one measured input \;$\cdot$\; one LLM seam \;$\cdot$\; the loop closes
 \end{center}
 
 \end{document}
