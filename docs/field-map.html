@@ -479,9 +479,7 @@ const INV = [
  {g:"Discovery controls (engine config)",p:"discovery.goal · discovery.budget",t:"string · number",c:"Steering goal / budget — NOT read from YAML.",w:"none",wn:"",e:"none",en:"Goal is a --goal CLI arg; budget is AutonomyPolicy. Not read from this block."},
 
  {g:"Engine closed-loop",p:"model_versions[]",t:"array{id:mv:…,composite,params,bound_to[]} · ext",c:"Versioned model registry; study arms bind to mv ids.",w:"none",wn:"",e:"rw",en:"cycle project/persist regenerates; actions.apply_revision appends; workspace_profile reads."},
- {g:"Engine closed-loop",p:"viz_proposals[]",t:"array{id:vp:…,status,study} · ext",c:"Proposed visualizations lifecycle (proposed→built).",w:"none",wn:"",e:"rw",en:"cycle persist + _close_built; actions declare/accept/reject."},
- {g:"Engine closed-loop",p:"capability_gaps[]",t:"array{id:cg:…,status,mechanism,resolution_route} · ext",c:"Buildable-mechanism gap queue, 4-strategy routing.",w:"none",wn:"",e:"rw",en:"cycle persist + close_built; resolution.py normalizes route."},
- {g:"Engine closed-loop",p:"revision_proposals[]",t:"array{id,status,candidate_changes[],discriminating_test} · ext",c:"Engine-proposed model revisions awaiting a human call.",w:"input",wn:"Decisions tab → ⚙ Engine decisions. Approve/Reject → /api/investigation-revision-proposal-resolve (sets status, reviewed_by:human, review_note). Signal only — doesn't apply the model.",e:"rw",en:"engine.opportunities surfaces; cycle persist merges; actions.apply_revision applies."},
+ {g:"Engine closed-loop",p:"cycle_proposals[]{kind}",t:"array{kind:viz|capability|model_acquisition|revision, id,status,source,suggested,history,built, …kind extras} · ext",c:"Unified review-tier proposal container (slice ②-2) — the SOLE on-disk store that replaced viz_proposals / capability_gaps / revision_proposals / model_acquisition_proposals. One row per proposal, tagged by kind; each kind's extra fields preserved verbatim (capability resolution_route/mechanism, revision candidate_changes/affected_model_version, viz sharpens, …).",w:"input",wn:"Decisions tab → ⚙ Engine decisions. A revision-kind row is Approve/Reject → /api/investigation-revision-proposal-resolve (sets status, reviewed_by:human, review_note). Signal only — doesn't apply the model.",e:"rw",en:"projection.engine frontier reads via cycle_proposals_view + by_kind; cycle persist hydrates per-kind then finalize_cycle_proposals folds back + drops legacy keys (sole writer); actions.apply_revision / viz accept-reject / close_built edit rows."},
  {g:"Engine closed-loop",p:"reconciliation_log[]",t:"array{id,severity,observation,request,status} · instance",c:"Reconciliation requests (code-vs-authored divergences).",w:"input",wn:"Decisions tab → ⚙ Engine decisions. Resolve → /api/investigation-reconciliation-resolve (status→resolved, resolved_by:human, resolution note).",e:"w",en:"feedback/compiler.record_reconciliation (append, dedup by id)."},
  {g:"Engine closed-loop",p:"executed_actions[]",t:"array{action,command,status,outcome,at} · instance",c:"After-the-fact log of what the autonomous bridge ran.",w:"display",wn:"Passthrough into Decisions/report payload. No control.",e:"w",en:"cycle._append_executed (append-only)."},
  {g:"Engine closed-loop",p:"decision_log[]",t:"array{policy_version,actor,target,consequence,rationale,result,at} · instance",c:"Per-decision provenance for every consequential generation op.",w:"none",wn:"Not surfaced.",e:"w",en:"actions.record_decision — once per generation output each loop iteration (ruamel, comment-preserving)."},
@@ -489,9 +487,10 @@ const INV = [
  {g:"Engine closed-loop",p:"cycle_state",t:"object · ext (regenerated)",c:"Engine cycle bookkeeping: frontier, next_action, freshness, snapshots.",w:"none",wn:"freshness consumed indirectly by tab chips.",e:"w",en:"cycle.build_cycle_state/persist_cycle regenerates each cycle."},
  {g:"Engine closed-loop",p:"cycle_flags",t:"object{viz_untied,autonomy,reopened} · instance",c:"Autonomy mode + reopened marker.",w:"none",wn:"",e:"rw",en:"feedback.set_cycle_flags; _policy reads autonomy."},
  {g:"Engine closed-loop",p:"lifecycle_history[]",t:"array{at,event,prior_status,rationale} · instance",c:"Append-only reopen ledger.",w:"none",wn:"",e:"w",en:"feedback/compiler (reopen); cycle carries forward."},
- {g:"Engine closed-loop",p:"finding_candidates[] · discoveries[] · review_decisions[]",t:"arrays · instance",c:"Verified verdict-flip candidates promoted to discoveries under autonomy policy.",w:"none",wn:"",e:"rw",en:"actions.review_findings; closure_states uses finding_candidates for discovery_active."},
- {g:"Engine closed-loop",p:"required_mechanisms[] · bridge_composite",t:"array<string> · object · instance",c:"Buildable-mechanism vocabulary; proposed integrating composite.",w:"none",wn:"",e:"rw",en:"feedback capability_gaps / propose_composite; reopen appends mechanisms."},
- {g:"Engine closed-loop",p:"applied_feedback[] · pending_feedback[] · critique_reports[] · validation_snapshot · model_acquisition_proposals[]",t:"arrays / object · instance",c:"Feedback routing, critique exclusions, drift detection, acquisition frontier.",w:"none",wn:"",e:"r",en:"engine.opportunities reads for the frontier."},
+ {g:"Engine closed-loop",p:"discovery_ledger[]",t:"array{id,phase:candidate|promoted|held, discovery, decision, …candidate payload} · ext",c:"Unified discovery ledger (slice ②-3) — the SOLE on-disk store that replaced finding_candidates / discoveries / review_decisions. One row per candidate id; its lifecycle phase plus the nested promoted Discovery record and the decision stamp.",w:"none",wn:"",e:"rw",en:"evaluate detect_finding_candidates appends candidates; actions.review_findings promotes a row; closure_states reads discovery_ledger_view→candidates for discovery_active; finalize_discovery_ledger folds in + drops legacy keys (sole writer)."},
+ {g:"Engine closed-loop",p:"cycle_feedback[]",t:"array{id,actions,feedback, applied:{at}|null} · ext",c:"Unified staged-feedback queue (slice ②-1) — the SOLE on-disk store that replaced pending_feedback / applied_feedback. One row per feedback id, carrying its own applied flag (null while pending; {at} once applied).",w:"input",wn:"Authored reopening via discover ingest-feedback (compiles a reopening YAML into a staged row). No live UI write-back.",e:"rw",en:"projection.engine frontier reads cycle_feedback_view→pending (pending_feedback item, op reopen); reopen stamps .applied via mark_applied; finalize_cycle_feedback folds in + drops legacy keys (sole writer)."},
+ {g:"Engine closed-loop",p:"required_mechanisms[]",t:"array<string> · ext",c:"Buildable-mechanism vocabulary the investigation's claims require.",w:"none",wn:"",e:"rw",en:"feeds the capability-gap frontier (feedback/capability_gaps.py) + the model-adequacy closure gate; reopen appends mechanisms."},
+ {g:"Engine closed-loop",p:"critique_reports[] · validation_snapshot",t:"array / object · instance",c:"Verdict-overreach critique exclusions; drift-detection snapshot.",w:"none",wn:"",e:"rw",en:"actions.record_critique_report appends; engine.opportunities reads for the frontier."},
 
  {g:"Narrative lenses",p:"narrative.questions[]  (fallback narrative_questions[])",t:"array{question|q, studies|focus, id?} · instance",c:"Authored reading-lenses, each a question focused on a claim subset.",w:"display",wn:'Findings "Reading for:" <select> — re-scopes the rendered reading client-side. No write-back / no persistence.',e:"r",en:"narrative.narrative_questions(inv_spec) → [{id,question,focus:[claim_id]}]. narrate(focus=) scoping is read-only."},
 
@@ -590,12 +589,12 @@ const SCH_INV = {
  "studies[] / members":"core","acceptance_criteria[]":"core","plan_gates[]":"inst",
  "expert_docs[] / inputs.expert_docs[]":"core","inputs.references[]":"core","proposed_inputs.items[]":"inst",
  "discovery.coverage_dimensions[]":["inst","engine-config block, read at runtime"],"discovery.gates":"inst","discovery.skill_map":"inst","discovery.goal · discovery.budget":"inst",
- "model_versions[]":"ext","viz_proposals[]":"ext","capability_gaps[]":"ext","revision_proposals[]":"ext",
+ "model_versions[]":"ext","cycle_proposals[]{kind}":"ext",
  "reconciliation_log[]":"inst","executed_actions[]":"inst","decision_log[]":["inst","record shape defined in discover/_policy.py, not a schema property"],"resolutions[]":"inst",
  "cycle_state":"ext","cycle_flags":"inst","lifecycle_history[]":"inst",
- "finding_candidates[] · discoveries[] · review_decisions[]":"inst",
- "required_mechanisms[] · bridge_composite":"inst",
- "applied_feedback[] · pending_feedback[] · critique_reports[] · validation_snapshot · model_acquisition_proposals[]":"inst",
+ "discovery_ledger[]":"ext",
+ "required_mechanisms[]":"ext",
+ "cycle_feedback[]":"ext","critique_reports[] · validation_snapshot":"inst",
  "narrative.questions[]  (fallback narrative_questions[])":"inst",
  "hypotheses[]":"inst","hypotheses[].requires":"inst","established_mechanisms[]":"inst",
  "transition_barriers[]":"inst","candidate_composites[] · candidate_software[] · flagship_studies[]":"inst",
@@ -646,11 +645,11 @@ const TAB_INV={
  "studies[] / members":["Investigation graph"],"acceptance_criteria[]":["Not surfaced"],"plan_gates[]":["Plan progress"],
  "expert_docs[] / inputs.expert_docs[]":["Decisions"],"inputs.references[]":["Citations"],"proposed_inputs.items[]":["Not surfaced"],
  "discovery.coverage_dimensions[]":["Not surfaced"],"discovery.gates":["Not surfaced"],"discovery.skill_map":["Not surfaced"],"discovery.goal · discovery.budget":["Not surfaced"],
- "model_versions[]":["Not surfaced"],"viz_proposals[]":["Not surfaced"],"capability_gaps[]":["Not surfaced"],
- "revision_proposals[]":["Decisions"],"reconciliation_log[]":["Decisions"],"executed_actions[]":["Decisions"],
+ "model_versions[]":["Not surfaced"],"cycle_proposals[]{kind}":["Decisions"],
+ "reconciliation_log[]":["Decisions"],"executed_actions[]":["Decisions"],
  "decision_log[]":["Not surfaced"],"resolutions[]":["Not surfaced"],"cycle_state":["Not surfaced"],"cycle_flags":["Not surfaced"],"lifecycle_history[]":["Not surfaced"],
- "finding_candidates[] · discoveries[] · review_decisions[]":["Not surfaced"],"required_mechanisms[] · bridge_composite":["Not surfaced"],
- "applied_feedback[] · pending_feedback[] · critique_reports[] · validation_snapshot · model_acquisition_proposals[]":["Not surfaced"],
+ "discovery_ledger[]":["Not surfaced"],"required_mechanisms[]":["Not surfaced"],
+ "cycle_feedback[]":["Not surfaced"],"critique_reports[] · validation_snapshot":["Not surfaced"],
  "narrative.questions[]  (fallback narrative_questions[])":["Findings"],
  "hypotheses[]":["Report payload"],"hypotheses[].requires":["Not surfaced"],"established_mechanisms[]":["Not surfaced"],
  "transition_barriers[]":["Not surfaced"],"candidate_composites[] · candidate_software[] · flagship_studies[]":["Not surfaced"],
@@ -690,7 +689,7 @@ const WBMAP={input:["wb-input","input","User input"],display:["wb-display","disp
 const ENMAP={w:["eng-w","writes","Writes"],r:["eng-r","reads","Reads"],rw:["eng-rw","r/w","Reads & writes"],none:["eng-none","—","Untouched"]};
 const WBCOL={input:"var(--input)",display:"var(--display)",derived:"var(--derived)",dead:"var(--warn)",orphan:"var(--warn)",none:"var(--ink-2)"};
 const ENCOL={w:"var(--write)",r:"var(--read)",rw:"var(--write)",none:"var(--ink-2)"};
-const SCHLBL={core:["b-core","Core schema",".pbg/schemas — a documented property of the canonical schema."],ext:["b-ext","Extension schema","investigation-extensions.schema.json — fields the discovery-engine adds for its closed-loop cycle (revision_proposals, model_versions, capability_gaps …). Present only when the engine drives the investigation."],inst:["b-inst","Instance-only","Valid under additionalProperties:true — authored or engine-injected, not a documented schema property."],na:["b-none","—","Not a stored field (a file operation)."]};
+const SCHLBL={core:["b-core","Core schema",".pbg/schemas — a documented property of the canonical schema."],ext:["b-ext","Extension schema","investigation-extensions.schema.json — fields the discovery-engine adds for its closed-loop cycle (cycle_proposals, model_versions, discovery_ledger …). Present only when the engine drives the investigation."],inst:["b-inst","Instance-only","Valid under additionalProperties:true — authored or engine-injected, not a documented schema property."],na:["b-none","—","Not a stored field (a file operation)."]};
 
 function data(){return file==="inv"?INV:STUDY;}
 function groups(){return [...new Set(data().map(r=>r.g))];}
