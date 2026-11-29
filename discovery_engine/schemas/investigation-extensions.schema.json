@@ -57,12 +57,14 @@
       }
     },
     "pending_feedback": {
-      "description": "DEPRECATED (slice ②-1): superseded by `cycle_feedback` (the still-pending rows); retained as a back-compat mirror. Staged by EXTERNAL tooling, only read in-engine. TODO(②-1 phase F): remove once the external stager and all instances are migrated.",
+      "deprecated": true,
+      "description": "DEPRECATED (slice ②-1, phase F): `cycle_feedback` is now the authoritative representation the frontier reads (and the authoring target for staged feedback); this array is retained ONLY as a derived shadow and as the load-time migration input for an old / hand-authored instance (no external stager produces it). Full removal deferred.",
       "type": "array",
       "items": {"type": "object"}
     },
     "applied_feedback": {
-      "description": "DEPRECATED (slice ②-1): superseded by `cycle_feedback[].applied`; retained as a back-compat mirror. TODO(②-1 phase F): remove once all instances are migrated.",
+      "deprecated": true,
+      "description": "DEPRECATED (slice ②-1, phase F): superseded by `cycle_feedback[].applied` (now authoritative); retained ONLY as a derived shadow + migration input. Full removal deferred.",
       "type": "array",
       "items": {"type": "object"}
     },

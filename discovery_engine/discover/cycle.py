@@ -458,8 +458,10 @@ def persist_cycle(inv_path: Path | str, inv_spec: dict, result: dict, *, studies
     # edited working arrays and drops the legacy arrays, so only the containers persist.
     from discovery_engine.discover.cycle_proposals import hydrate_cycle_proposals
     from discovery_engine.discover.discovery_ledger import hydrate_discovery_ledger
+    from discovery_engine.discover.cycle_feedback import hydrate_cycle_feedback
     hydrate_cycle_proposals(on_disk)
     hydrate_discovery_ledger(on_disk)
+    hydrate_cycle_feedback(on_disk)
     # the prior evaluation snapshot, before build_cycle_state overwrites cycle_state —
     # detect_discoveries diffs it against the new one to record verdict flips (FR-08.02)
     _prev_snapshot = ((on_disk.get("cycle_state") or {}).get("evaluation_snapshot")
@@ -547,8 +549,10 @@ def persist_cycle(inv_path: Path | str, inv_spec: dict, result: dict, *, studies
     # no discovery / proposal data.
     from discovery_engine.discover.discovery_ledger import finalize_discovery_ledger
     from discovery_engine.discover.cycle_proposals import finalize_cycle_proposals
+    from discovery_engine.discover.cycle_feedback import finalize_cycle_feedback
     finalize_discovery_ledger(on_disk)
     finalize_cycle_proposals(on_disk)
+    finalize_cycle_feedback(on_disk)
     _validate_extensions({"cycle_state": on_disk["cycle_state"]})
     _save_roundtrip(path, on_disk)
     return on_disk["cycle_state"]
@@ -1105,17 +1109,22 @@ def execute_action(ws_root: Path | str, inv_slug: str, *, autonomous: bool = Fal
                     res = reconcile_and_reopen(fb, inv_spec, studies)
                     reopened = res["inv_spec"]
                     _inv_disk = _load_roundtrip(inv_path)
+                    # Phase F (②-1): cycle_feedback is the authoritative container; hydrate the
+                    # legacy-shaped shadow (no-op unless this is a container-only instance).
+                    from discovery_engine.discover.cycle_feedback import (
+                        hydrate_cycle_feedback, finalize_cycle_feedback, mark_applied)
+                    hydrate_cycle_feedback(_inv_disk)
                     _inv_disk["status"] = reopened.get("status")
                     if reopened.get("executive") is not None:
                         _inv_disk["executive"] = reopened["executive"]
                     if reopened.get("lifecycle_history") is not None:
                         _inv_disk["lifecycle_history"] = reopened["lifecycle_history"]
-                    # Slice ②-1: mark the feedback applied in BOTH shapes — set `applied` on
-                    # the unified cycle_feedback row AND mirror the legacy applied_feedback
-                    # marker (idempotency; the frontier suppresses an applied id in either).
-                    from discovery_engine.discover.cycle_feedback import mark_applied
+                    # Slice ②-1 (phase F): stamp `applied` on the authoritative cycle_feedback row
+                    # AND mirror the legacy applied_feedback marker (the deprecated shadow;
+                    # idempotency — the frontier suppresses an applied id in either shape).
                     mark_applied(_inv_disk, top["source"],
                                  _dt.datetime.now(_dt.timezone.utc).isoformat(timespec="seconds"))
+                    finalize_cycle_feedback(_inv_disk)  # container authoritative — keep it
                     _save_roundtrip(inv_path, _inv_disk)
                     # write any studies the reopen seeded (mirrors ingest_feedback --write)
                     for _slug, _spec in (res.get("new_studies") or {}).items():
