@@ -184,6 +184,12 @@ def _apply_interpret_finding(art, *, ws_root, inv_slug, request, result):
 
 
 def _apply_author_tests_kind(art, *, ws_root, inv_slug, request, result):
+    # The author_tests request's TARGET is the study the gate/question is on, so default the
+    # artifact's `study` from it when the filler omitted it — the engine knows it authoritatively
+    # (like request_id in subprocess_filler), rather than rejecting an otherwise-valid artifact for
+    # a field it can supply. Scoped to author_tests only: other kinds' target is not the study.
+    if isinstance(art, dict) and not art.get("study") and getattr(request, "target", None):
+        art = {**art, "study": request.target}
     sdir = _require_study_dir(art, "author_tests", ws_root=ws_root, inv_slug=inv_slug)
     return {"status": "applied", "applied_to": _apply_author_tests(sdir, art)}
 
