@@ -174,6 +174,48 @@ _CONFIDENCE_INVESTIGATING = "Investigating"
 _CONFIDENCE_REFUTED = "Refuted"
 _CONFIDENCE_PLANNED = "Planned"
 
+# Verdict strings that count as a track actually being validated (passed).
+_PASSED_VERDICTS = frozenset({
+    "passed", "pass", "passing", "passing-with-caveats",
+    "supported", "accepted", "confirmed",
+})
+
+
+def _validation_track_unresolved(spec: dict) -> bool:
+    """True when the study carries a biological-/empirical-validation track whose
+    verdict is present but NOT passed.
+
+    Passing behaviour tests establish model *self-consistency* (and, for an unsigned
+    magnitude check like ``final_abs_diff``, only that *some* difference exists in
+    *either* direction) — they do not validate a biological claim against data. A
+    study that declares a validation track still sitting at ``needs_calibration`` /
+    anything-but-passed (e.g. a prediction with no empirical anchor) is therefore not
+    biologically ``Accepted``, however green its behaviour tests are (INC-004).
+
+    Reads ``conclusion_verdicts`` in either shape: the dict form
+    ``{track_name: {result|verdict: ...}}`` or the list form
+    ``[{track|aspect|name|claim|test, verdict|result}]``. Only tracks whose name
+    mentions ``validation`` are considered, so pure behaviour/model studies with no
+    validation track are unaffected.
+    """
+    cvs = spec.get("conclusion_verdicts")
+    entries: list[tuple[str, object]] = []
+    if isinstance(cvs, dict):
+        for name, body in cvs.items():
+            v = (body.get("result") or body.get("verdict")) if isinstance(body, dict) else body
+            entries.append((str(name), v))
+    elif isinstance(cvs, list):
+        for e in cvs:
+            if isinstance(e, dict):
+                name = (e.get("track") or e.get("aspect") or e.get("name")
+                        or e.get("claim") or e.get("test") or "")
+                entries.append((str(name), e.get("result") or e.get("verdict")))
+    for name, v in entries:
+        if "validation" in name.lower() and v is not None:
+            if str(v).strip().lower() not in _PASSED_VERDICTS:
+                return True
+    return False
+
 
 def derive_confidence(spec: dict) -> str:
     """The single canonical display confidence for a study.
@@ -196,6 +238,13 @@ def derive_confidence(spec: dict) -> str:
     """
     result = (roll_up_verdict(spec) or {}).get("result")
     if result == _RESULT_PASSED:
+        # INC-004: passing behaviour tests show model self-consistency, not biological
+        # validation. If the study declares a validation track that is present but
+        # unresolved (e.g. an unvalidated prediction with no empirical anchor), cap at
+        # Investigating rather than overclaiming Accepted — so an honest conservative
+        # verdict is not mislabelled as "spin".
+        if _validation_track_unresolved(spec):
+            return _CONFIDENCE_INVESTIGATING
         return _CONFIDENCE_ACCEPTED
     if result == _RESULT_FAILED:
         return _CONFIDENCE_REFUTED
