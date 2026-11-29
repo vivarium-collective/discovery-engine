@@ -242,6 +242,29 @@ def _fake_fill(req):
     return None
 
 
+def _raising_fill(req):
+    """A filler that FAILS on author_tests (e.g. a misconfigured / stale filler command) —
+    used to prove the failure's cause is captured, not swallowed."""
+    if req.kind == "author_tests":
+        raise RuntimeError("stale skill: /viva:fill not found")
+    return None
+
+
+def test_campaign_captures_a_failed_generation_reason(tmp_path):
+    """A generation that errors records the exception REASON in its ActionRecord detail, so a
+    fill-side failure is diagnosable from the log — not a bare 'author_tests -> error' with the
+    cause dropped (the undebuggable-failure gap a driver hit)."""
+    _gen_ws(tmp_path)
+    res = discover.run_discovery_campaign(
+        tmp_path, "demo", autonomous=True, runner=_noop_runner, fill=_raising_fill,
+        budget=Budget(simulation_runs=0, model_builds=1, generation_calls=3), max_iterations=1)
+    errs = [a for a in res["actions"]
+            if a["kind"] == "generate:author_tests" and a["execution_status"] == "error"]
+    assert errs, "expected an errored author_tests generation action"
+    assert any("stale skill" in (a.get("detail") or "") for a in errs), \
+        "the filler exception reason must be captured in the action detail, not dropped"
+
+
 def test_campaign_weaves_generation_authored_tests_in_one_call(tmp_path):
     _gen_ws(tmp_path)
     res = discover.run_discovery_campaign(

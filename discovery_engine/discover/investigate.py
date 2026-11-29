@@ -158,9 +158,15 @@ def investigate(ws_root, inv_slug, *, fill, budget=None, policy=None, gates=None
         applied_here = 0
         budget_hit = False
         for o in outs:
+            # Carry the outcome's diagnostic `reason` (the filler exception / apply
+            # rejection that run_requests captured) into the decision entry — else a
+            # failed generation records only "<kind> -> error" with the cause dropped,
+            # making fill-side failures undebuggable from the decision log.
+            _reason = o.get("reason")
             record_decision(inv_path, decision_record(
                 pol, actor=actor, consequence=f"generation:{o['kind']}",
-                target=o.get("request_id"), rationale=f"{o['kind']} -> {o['outcome']}",
+                target=o.get("request_id"),
+                rationale=f"{o['kind']} -> {o['outcome']}" + (f": {_reason}" if _reason else ""),
                 result=o.get("outcome")))
             decisions += 1
             if o.get("outcome") == "applied":
