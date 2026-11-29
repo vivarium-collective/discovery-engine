@@ -18,6 +18,7 @@ from discovery_engine.trials.manifest import audit_provenance, load_trial_manife
 from discovery_engine.trials.report import build_report_data, render_dashboard_html
 from discovery_engine.trials.scientific_state import scientific_state
 from discovery_engine.trials.status import trial_status
+from discovery_engine.trials.tracker import build_tracker_data, render_tracker_html
 from discovery_engine.trials.trajectory import reconstruct_trajectory
 
 
@@ -38,6 +39,14 @@ def main(argv: list[str] | None = None) -> int:
     p_sc = sub.add_parser("science", help="snapshot an investigation's authored scientific/epistemic state")
     p_sc.add_argument("investigation_dir")
     p_sc.add_argument("--json", action="store_true")
+
+    p_trk = sub.add_parser("tracker", help="detailed local analysis platform: event stream + accumulation + all fields")
+    p_trk.add_argument("trial_root")
+    p_trk.add_argument("--investigation", required=True)
+    p_trk.add_argument("--workspace", default=None)
+    p_trk.add_argument("--out", required=True, help="local .html path to write")
+    p_trk.add_argument("--refresh", type=int, default=0, help="auto-refresh seconds (0 = off)")
+    p_trk.add_argument("--json", action="store_true")
 
     p_rep = sub.add_parser("report", help="reproducible progress dashboard (HTML or JSON) from live state")
     p_rep.add_argument("trial_root")
@@ -81,6 +90,20 @@ def main(argv: list[str] | None = None) -> int:
             print(json.dumps(st.to_dict(), indent=2, default=str))
         else:
             print(st.render())
+        return 0
+
+    if args.cmd == "tracker":
+        import pathlib
+        data = build_tracker_data(args.trial_root, args.investigation, workspace_root=args.workspace)
+        if args.json:
+            print(json.dumps(data, indent=2, default=str))
+            return 0
+        html_str = render_tracker_html(data, refresh_seconds=args.refresh)
+        out = pathlib.Path(args.out)
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(html_str, encoding="utf-8")
+        print(f"wrote tracker: {out}  ({data['counts']['events']} events, "
+              f"{data['counts']['studies']} studies)")
         return 0
 
     if args.cmd == "report":

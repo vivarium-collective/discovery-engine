@@ -1,0 +1,425 @@
+"""Investigation tracker — a detailed, local, live analysis platform (not a Claude artifact).
+
+Reconstructs the investigation's full state AND its history over time, read-only, into one
+self-contained local HTML file you regenerate to track progress live:
+
+- EVENT STREAM (temporal): every write/skill-trigger (git commit, with the files it wrote and
+  the operation inferred from the conventional-commit type), every run (from study.yaml / runs.db),
+  every test grading (computed_outcomes._grader.graded_at), and every trial-side event (traces,
+  incidents) — merged and ordered in time. This is "when things happened, who did them, what they
+  wrote."
+- ACCUMULATION: cumulative events by kind over time (how the investigation built up).
+- FULL FIELDS: the complete investigation.yaml and every study.yaml, rendered as collapsible trees
+  (nothing summarized away).
+
+Filesystem reads are not logged by the OS, so "reads" are shown as the investigation's declared
+inputs (datasets / references / expert docs) — what was read IN — stated honestly as such.
+"""
+from __future__ import annotations
+
+import datetime
+import html
+import json
+import re
+import sqlite3
+import subprocess
+from pathlib import Path
+
+try:
+    from discovery_engine.study.io import load_yaml as _load_yaml  # type: ignore
+except Exception:  # pragma: no cover
+    import yaml as _yaml
+
+    def _load_yaml(path):
+        p = Path(path)
+        return _yaml.safe_load(p.read_text(encoding="utf-8")) if p.exists() else None
+
+
+# conventional-commit type → the discovery operation / skill it stands for
+_OP = {
+    "feat(investigation)": ("seed-investigation", "question + frameworks + evidence authored"),
+    "feat(model)": ("model-build", "executable model / composite written"),
+    "feat(studies)": ("study + run", "studies designed, runs executed, findings graded"),
+    "feat(study)": ("study + run", "study designed / run"),
+    "docs(report)": ("report", "investigation report + manifest rendered"),
+    "docs(incident)": ("incident", "engine-friction incident filed"),
+    "chore(stage-0)": ("bootstrap", "workspace scaffold + pinned engine"),
+}
+
+
+def _op_for(subject: str) -> tuple[str, str]:
+    for key, val in _OP.items():
+        if subject.startswith(key):
+            return val
+    m = re.match(r"^(\w+)\(([^)]+)\)", subject)
+    if m:
+        return (f"{m.group(1)}:{m.group(2)}", "")
+    return (subject.split(":")[0][:24], "")
+
+
+def _git_events(ws: Path) -> list[dict]:
+    """One event per commit: timestamp, author, operation (skill), subject, files written."""
+    if not (ws / ".git").exists():
+        return []
+    try:
+        out = subprocess.run(
+            ["git", "-C", str(ws), "log", "--no-merges", "--date=iso-strict",
+             "--pretty=format:@@%H|%aI|%an|%s", "--numstat"],
+            capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.SubprocessError):
+        return []
+    if out.returncode != 0:
+        return []
+    events, cur = [], None
+    for line in out.stdout.splitlines():
+        if line.startswith("@@"):
+            if cur:
+                events.append(cur)
+            h, ts, author, subj = line[2:].split("|", 3)
+            op, opdesc = _op_for(subj)
+            cur = {"ts": ts, "kind": "write", "actor": author, "op": op,
+                   "summary": subj, "detail": opdesc, "sha": h[:9], "files": []}
+        elif line.strip() and cur is not None:
+            parts = line.split("\t")
+            if len(parts) == 3:
+                add, dele, path = parts
+                cur["files"].append({"path": path, "add": add, "del": dele})
+    if cur:
+        events.append(cur)
+    return events
+
+
+def _run_and_grade_events(inv_dir: Path) -> list[dict]:
+    """Run + grading events from each study.yaml (and runs.db timestamps when present)."""
+    events = []
+    sdir = inv_dir / "studies"
+    if not sdir.is_dir():
+        return events
+    for study in sorted(sdir.glob("*")):
+        doc = _load_yaml(study / "study.yaml")
+        if not doc:
+            continue
+        slug = doc.get("name", study.name)
+        # run timestamps from runs.db if available
+        db = study / "runs.db"
+        run_ts = {}
+        if db.exists():
+            try:
+                con = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
+                for rid, started, completed, status in con.execute(
+                        "select run_id, started_at, completed_at, status from runs_meta"):
+                    run_ts[rid] = (started, completed, status)
+                con.close()
+            except sqlite3.Error:
+                pass
+        for r in (doc.get("runs") or []):
+            r = r or {}
+            rid = r.get("run_id") or r.get("name")
+            started, completed, status = run_ts.get(rid, (None, None, r.get("status")))
+            events.append({"ts": completed or started or "", "kind": "run", "actor": slug,
+                           "op": "run", "summary": f"{slug}/{rid} → {status or 'run'}",
+                           "detail": ", ".join(f"{k}={v}" for k, v in (r.get("outcomes") or {}).items()),
+                           "files": []})
+            # grading events
+            for tname, co in (r.get("computed_outcomes") or {}).items():
+                if isinstance(co, dict) and "_grader" in co:
+                    continue
+                if isinstance(co, dict) and "result" in co:
+                    g = (r.get("computed_outcomes") or {}).get("_grader") or {}
+                    events.append({"ts": g.get("graded_at", ""), "kind": "grade", "actor": slug,
+                                   "op": "grade", "summary": f"{slug}: {tname} = {co.get('result')}",
+                                   "detail": f"measured {co.get('measured_value')} · by {co.get('evaluated_by')}",
+                                   "files": []})
+    return events
+
+
+def _trial_events(trial_root: Path) -> list[dict]:
+    """Analyst traces + developer incidents (timestamp parsed from content, else mtime)."""
+    events = []
+    for kind, folder in (("trace", trial_root / "exchange" / "traces"),
+                         ("incident", trial_root / "developer" / "issues")):
+        if not folder.is_dir():
+            continue
+        for f in sorted(folder.glob("*.md")):
+            txt = f.read_text(encoding="utf-8", errors="ignore")[:2000]
+            m = re.search(r"(?:observed_at|date|decided_at|at):\**\s*\"?(\d{4}-\d{2}-\d{2}[T0-9:+-]*)", txt)
+            ts = m.group(1) if m else datetime.datetime.fromtimestamp(
+                f.stat().st_mtime, datetime.timezone.utc).isoformat()
+            title = next((ln.lstrip("# ").strip() for ln in txt.splitlines() if ln.startswith("#")), f.name)
+            events.append({"ts": ts, "kind": kind, "actor": "analyst" if kind == "trace" else "trial",
+                           "op": kind, "summary": title[:120], "detail": f.name, "files": []})
+    return events
+
+
+def build_tracker_data(trial_root, investigation_dir, workspace_root=None) -> dict:
+    """Assemble the full tracker snapshot (events + accumulation + full fields) from live state."""
+    trial_root = Path(trial_root)
+    inv_dir = Path(investigation_dir)
+    ws = Path(workspace_root) if workspace_root else _find_ws(inv_dir)
+
+    events = []
+    events += _git_events(ws) if ws else []
+    events += _run_and_grade_events(inv_dir)
+    events += _trial_events(trial_root)
+    for e in events:                       # normalise every ts to a comparable ISO string
+        e["ts"] = _norm_ts(e.get("ts"))
+    events = [e for e in events if e["ts"]]
+    events.sort(key=lambda e: e["ts"])
+
+    # accumulation: cumulative count by kind over the ordered events
+    kinds = ["write", "run", "grade", "incident", "trace"]
+    accum, running = [], {k: 0 for k in kinds}
+    for e in events:
+        running[e["kind"]] = running.get(e["kind"], 0) + 1
+        accum.append({"ts": e["ts"], **dict(running), "total": sum(running.values())})
+
+    inv = _load_yaml(inv_dir / "investigation.yaml") or {}
+    studies = {}
+    if (inv_dir / "studies").is_dir():
+        for s in sorted((inv_dir / "studies").glob("*")):
+            doc = _load_yaml(s / "study.yaml")
+            if doc:
+                studies[s.name] = doc
+
+    # declared inputs = what was read IN (reads aren't OS-logged)
+    inputs = (inv.get("inputs") or {})
+    reads = {"datasets": inputs.get("datasets") or [], "references": inputs.get("references") or [],
+             "expert_docs": inputs.get("expert_docs") or []}
+
+    return {
+        "generated_at": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
+        "trial_root": str(trial_root), "investigation_dir": str(inv_dir),
+        "workspace": str(ws) if ws else None,
+        "events": events, "accumulation": accum, "event_kinds": kinds,
+        "investigation": inv, "studies": studies, "reads": reads,
+        "counts": {"events": len(events), "studies": len(studies),
+                   "writes": running.get("write", 0), "runs": running.get("run", 0),
+                   "grades": running.get("grade", 0)},
+    }
+
+
+def _norm_ts(ts) -> str:
+    """Normalise a timestamp to a comparable ISO string. Unix-epoch numbers (runs.db stores
+    these) become ISO so they sort correctly against git/trace ISO timestamps."""
+    if ts is None:
+        return ""
+    if isinstance(ts, (int, float)):
+        try:
+            return datetime.datetime.fromtimestamp(float(ts), datetime.timezone.utc).isoformat()
+        except (OverflowError, OSError, ValueError):
+            return ""
+    s = str(ts).strip()
+    if re.fullmatch(r"\d+(\.\d+)?", s):                 # numeric string = epoch seconds
+        try:
+            return datetime.datetime.fromtimestamp(float(s), datetime.timezone.utc).isoformat()
+        except (OverflowError, OSError, ValueError):
+            return s
+    return s
+
+
+def _find_ws(inv_dir: Path):
+    p = inv_dir.resolve()
+    for anc in [p, *p.parents]:
+        if (anc / "workspace.yaml").exists():
+            return anc
+        if (anc.parent / "workspace.yaml").exists():
+            return anc.parent
+    return None
+
+
+# ------------------------------------------------------------------ render
+
+def _esc(x):
+    return html.escape(str(x), quote=True)
+
+
+def _field_tree(obj, depth=0) -> str:
+    """Recursively render any YAML value as collapsible HTML (nothing summarized away)."""
+    if isinstance(obj, dict):
+        if not obj:
+            return '<span class="empty">{}</span>'
+        rows = ""
+        for k, v in obj.items():
+            leaf = not isinstance(v, (dict, list)) or (isinstance(v, (dict, list)) and not v)
+            if leaf:
+                rows += f'<div class="kv"><span class="k">{_esc(k)}</span><span class="v">{_esc(v)}</span></div>'
+            else:
+                rows += (f'<details class="node"{" open" if depth < 1 else ""}>'
+                         f'<summary><span class="k">{_esc(k)}</span> '
+                         f'<span class="meta">{_kind(v)}</span></summary>'
+                         f'<div class="child">{_field_tree(v, depth+1)}</div></details>')
+        return rows
+    if isinstance(obj, list):
+        if not obj:
+            return '<span class="empty">[]</span>'
+        out = ""
+        for i, v in enumerate(obj):
+            if isinstance(v, (dict, list)) and v:
+                label = (v.get("id") or v.get("name") or v.get("summary") or f"[{i}]") if isinstance(v, dict) else f"[{i}]"
+                out += (f'<details class="node"{" open" if depth < 1 else ""}><summary>'
+                        f'<span class="idx">{_esc(str(label)[:80])}</span> <span class="meta">{_kind(v)}</span>'
+                        f'</summary><div class="child">{_field_tree(v, depth+1)}</div></details>')
+            else:
+                out += f'<div class="kv"><span class="k">[{i}]</span><span class="v">{_esc(v)}</span></div>'
+        return out
+    return f'<span class="v">{_esc(obj)}</span>'
+
+
+def _kind(v) -> str:
+    if isinstance(v, dict):
+        return f"{{{len(v)}}}"
+    if isinstance(v, list):
+        return f"[{len(v)}]"
+    return ""
+
+
+def _accum_svg(accum: list, kinds: list) -> str:
+    if len(accum) < 2:
+        return '<div class="empty">not enough events yet</div>'
+    colors = {"write": "var(--c-write)", "run": "var(--c-run)", "grade": "var(--c-grade)",
+              "incident": "var(--c-inc)", "trace": "var(--c-trace)"}
+    w, h, pad = 820, 220, 30
+    n = len(accum)
+    maxv = max(a["total"] for a in accum) or 1
+    def x(i): return pad + (w - 2 * pad) * (i / (n - 1))
+    def y(v): return h - pad - (h - 2 * pad) * (v / maxv)
+    parts = [f'<svg viewBox="0 0 {w} {h}" width="100%" style="max-width:100%">']
+    # total line (stepped)
+    pts = " ".join(f"{x(i):.1f},{y(a['total']):.1f}" for i, a in enumerate(accum))
+    parts.append(f'<polyline points="{pts}" fill="none" stroke="var(--fg)" stroke-width="2"/>')
+    for k in kinds:
+        kpts = " ".join(f"{x(i):.1f},{y(a.get(k,0)):.1f}" for i, a in enumerate(accum))
+        col = colors.get(k, "var(--muted)")
+        parts.append(f'<polyline points="{kpts}" fill="none" stroke="{col}" '
+                     f'stroke-width="1.5" opacity="0.85"/>')
+    parts.append(f'<text x="{pad}" y="{h-8}" font-size="10" fill="var(--muted)">{_esc(accum[0]["ts"][:16])}</text>')
+    parts.append(f'<text x="{w-pad}" y="{h-8}" font-size="10" text-anchor="end" fill="var(--muted)">{_esc(accum[-1]["ts"][:16])}</text>')
+    parts.append(f'<text x="{pad}" y="{pad-10}" font-size="11" fill="var(--fg)">cumulative events: {maxv}</text>')
+    parts.append("</svg>")
+    legend = " ".join(f'<span class="lg" style="color:{colors.get(k)}">● {k}</span>' for k in kinds)
+    return "".join(parts) + f'<div class="legend">{legend} <span class="lg" style="color:var(--fg)">● total</span></div>'
+
+
+def render_tracker_html(data: dict, *, refresh_seconds: int = 0) -> str:
+    ev_rows = ""
+    for e in reversed(data["events"]):   # newest first
+        files = ""
+        if e.get("files"):
+            files = "<div class='files'>" + " ".join(
+                f"<span class='file'>{_esc(f['path'])} <i>+{_esc(f['add'])}/-{_esc(f['del'])}</i></span>"
+                for f in e["files"][:12]) + "</div>"
+        detail = f"<div class='ed'>{_esc(e['detail'])}</div>" if e.get("detail") else ""
+        ev_rows += (f"<tr class='ev {_esc(e['kind'])}'><td class='ts'>{_esc(e['ts'][:19])}</td>"
+                    f"<td><span class='tag {_esc(e['kind'])}'>{_esc(e['op'])}</span></td>"
+                    f"<td class='actor'>{_esc(e['actor'])}</td>"
+                    f"<td class='summ'>{_esc(e['summary'])}{detail}{files}</td></tr>")
+
+    reads = data["reads"]
+    reads_html = ""
+    for cat, items in reads.items():
+        if items:
+            names = ", ".join(_esc((it.get("name") or it.get("path")) if isinstance(it, dict) else it)
+                              for it in items)
+            reads_html += f"<div class='kv'><span class='k'>{_esc(cat)}</span><span class='v'>{names}</span></div>"
+
+    studies_html = ""
+    for slug, doc in data["studies"].items():
+        studies_html += (f"<details class='study'><summary><b>{_esc(slug)}</b> "
+                         f"<span class='meta'>{_esc((doc.get('report') or {}).get('verdict') or doc.get('status') or '')}</span>"
+                         f"</summary><div class='tree'>{_field_tree(doc)}</div></details>")
+
+    c = data["counts"]
+    refresh = f'<meta http-equiv="refresh" content="{refresh_seconds}">' if refresh_seconds else ""
+    return f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">{refresh}
+<title>Investigation Tracker — {_esc((data['investigation'].get('name') or 'investigation'))}</title>
+<style>
+  :root {{ --bg:#0e1216; --panel:#161c23; --panel2:#1b222b; --fg:#e8eef4; --muted:#8c9bab;
+    --line:#2a333d; --accent:#5bb5ac; --c-write:#6ba9ff; --c-run:#59c08a; --c-grade:#d6a84a;
+    --c-inc:#e2795f; --c-trace:#9a86e8;
+    --mono:ui-monospace,Menlo,Consolas,monospace; --sans:Inter,system-ui,sans-serif; }}
+  @media (prefers-color-scheme:light){{ :root{{ --bg:#f5f7f9; --panel:#fff; --panel2:#eef2f6;
+    --fg:#17202a; --muted:#5a6775; --line:#dde3ea; }} }}
+  *{{box-sizing:border-box}} body{{margin:0;background:var(--bg);color:var(--fg);font-family:var(--sans);
+    font-size:14px;line-height:1.5;font-variant-numeric:tabular-nums}}
+  .wrap{{max-width:1180px;margin:0 auto;padding:22px 18px 60px}}
+  h1{{font-size:1.4rem;margin:0}} h2{{font-size:1rem;margin:26px 0 10px;color:var(--accent)}}
+  .sub{{color:var(--muted);font-size:.85rem;margin-top:3px}}
+  .kpis{{display:flex;flex-wrap:wrap;gap:10px;margin:14px 0}}
+  .kpi{{background:var(--panel);border:1px solid var(--line);border-radius:9px;padding:9px 14px}}
+  .kpi b{{font-size:1.4rem;display:block}} .kpi span{{font-size:.72rem;color:var(--muted)}}
+  .panel{{background:var(--panel);border:1px solid var(--line);border-radius:11px;padding:14px;overflow-x:auto}}
+  .legend{{font-size:.72rem;margin-top:6px}} .lg{{margin-right:12px}}
+  table{{width:100%;border-collapse:collapse;font-size:.82rem}}
+  td{{padding:7px 9px;border-bottom:1px solid var(--line);vertical-align:top}}
+  .ts{{font-family:var(--mono);font-size:.74rem;color:var(--muted);white-space:nowrap}}
+  .actor{{color:var(--muted);white-space:nowrap;font-size:.78rem}}
+  .tag{{font-size:.68rem;font-weight:700;padding:2px 8px;border-radius:5px;white-space:nowrap;text-transform:uppercase;letter-spacing:.03em}}
+  .tag.write{{background:color-mix(in srgb,var(--c-write) 22%,transparent);color:var(--c-write)}}
+  .tag.run{{background:color-mix(in srgb,var(--c-run) 22%,transparent);color:var(--c-run)}}
+  .tag.grade{{background:color-mix(in srgb,var(--c-grade) 22%,transparent);color:var(--c-grade)}}
+  .tag.incident{{background:color-mix(in srgb,var(--c-inc) 22%,transparent);color:var(--c-inc)}}
+  .tag.trace{{background:color-mix(in srgb,var(--c-trace) 22%,transparent);color:var(--c-trace)}}
+  .summ{{min-width:0}} .ed{{color:var(--muted);font-size:.76rem;margin-top:2px}}
+  .files{{margin-top:4px;display:flex;flex-wrap:wrap;gap:4px}}
+  .file{{font-family:var(--mono);font-size:.68rem;background:var(--panel2);padding:1px 6px;border-radius:4px;color:var(--muted)}}
+  .file i{{color:var(--c-run);font-style:normal}}
+  .filter{{margin:8px 0}} .filter button{{background:var(--panel);color:var(--muted);border:1px solid var(--line);
+    border-radius:6px;padding:4px 10px;font-size:.74rem;cursor:pointer;margin-right:5px}}
+  .filter button.on{{color:var(--fg);border-color:var(--accent)}}
+  details.study,details.node{{border-left:2px solid var(--line);margin:4px 0 4px 2px;padding-left:10px}}
+  details.study>summary,details.node>summary{{cursor:pointer;padding:3px 0}}
+  summary::-webkit-details-marker{{color:var(--muted)}}
+  .tree,.child{{font-size:.8rem}} .kv{{display:flex;gap:10px;padding:2px 0;border-bottom:1px dotted var(--line)}}
+  .k{{color:var(--accent);font-family:var(--mono);font-size:.76rem;min-width:150px;flex:0 0 auto}}
+  .v{{color:var(--fg);white-space:pre-wrap;word-break:break-word;min-width:0}}
+  .idx{{color:var(--fg);font-weight:600}} .meta{{color:var(--muted);font-size:.72rem}}
+  .empty{{color:var(--muted);font-style:italic}}
+  .foot{{color:var(--muted);font-size:.72rem;margin-top:30px;border-top:1px solid var(--line);padding-top:12px}}
+  code{{font-family:var(--mono);background:var(--panel2);padding:1px 5px;border-radius:4px}}
+</style></head><body><div class="wrap">
+  <h1>Investigation Tracker — {_esc(data['investigation'].get('title') or data['investigation'].get('name') or '')}</h1>
+  <div class="sub">{_esc(data['investigation'].get('question') or '')}</div>
+  <div class="sub">live local analysis · {_esc(data['workspace'] or '')}</div>
+  <div class="kpis">
+    <div class="kpi"><b>{c['events']}</b><span>events</span></div>
+    <div class="kpi"><b>{c['writes']}</b><span>writes (commits)</span></div>
+    <div class="kpi"><b>{c['runs']}</b><span>runs</span></div>
+    <div class="kpi"><b>{c['grades']}</b><span>test gradings</span></div>
+    <div class="kpi"><b>{c['studies']}</b><span>studies</span></div>
+  </div>
+
+  <h2>Accumulation over time</h2>
+  <div class="panel">{_accum_svg(data['accumulation'], data['event_kinds'])}</div>
+
+  <h2>Event stream — when things happened, who did them, what they wrote</h2>
+  <div class="filter" id="filter">
+    <button data-k="all" class="on">all</button>
+    <button data-k="write">writes</button><button data-k="run">runs</button>
+    <button data-k="grade">gradings</button><button data-k="incident">incidents</button>
+    <button data-k="trace">traces</button>
+  </div>
+  <div class="panel"><table id="events"><tbody>{ev_rows}</tbody></table></div>
+
+  <h2>Inputs read in <span class="meta">(declared provenance — OS does not log file reads)</span></h2>
+  <div class="panel">{reads_html or '<span class="empty">none declared</span>'}</div>
+
+  <h2>Investigation — all fields</h2>
+  <div class="panel tree">{_field_tree(data['investigation'])}</div>
+
+  <h2>Studies — all fields ({c['studies']})</h2>
+  <div class="panel">{studies_html or '<span class="empty">none yet</span>'}</div>
+
+  <div class="foot">Generated {_esc(data['generated_at'])} from live on-disk state.
+    Regenerate: <code>analyze-discovery tracker &lt;trial_root&gt; --investigation &lt;inv_dir&gt; --out tracker.html</code>.
+    Every row derives from git history, study.yaml / runs.db, or the trial's traces/incidents.</div>
+</div>
+<script>
+  const btns = document.querySelectorAll('#filter button');
+  btns.forEach(b => b.onclick = () => {{
+    btns.forEach(x => x.classList.remove('on')); b.classList.add('on');
+    const k = b.dataset.k;
+    document.querySelectorAll('#events tr.ev').forEach(tr =>
+      tr.style.display = (k === 'all' || tr.classList.contains(k)) ? '' : 'none');
+  }});
+</script></body></html>"""
