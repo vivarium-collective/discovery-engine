@@ -33,10 +33,14 @@ AMBITION_VERSION = "ambition-1.0"
 # model actually imports/implements it. This is the honest test — narrative that mentions
 # molecular biology does not make a lumped ODE multiscale.
 _SCALE_SIGNALS = {
+    # metabolic = flux/stoichiometry layer, whether genome-scale (viva-cobra) OR a hand-built
+    # mechanistic reaction network (the investigator's provenance-clean, chosen path)
     "metabolic": ["cobra", "fba", "flux_balance", "flux balance", "genome-scale", "optlang",
-                  "reframed", "stoichiometric matrix", "viva_cobra", "viva-cobra"],
-    "molecular": ["michaelis", "vmax", "k_cat", "kcat", "enzyme_kinetic", "reaction_network",
-                  "mass_action", "gillespie", "tellurium", "sbml", "copasi"],
+                  "reframed", "stoichiometr", "fermentation", "secretion_flux", "uptake_flux",
+                  "viva_cobra", "viva-cobra"],
+    "molecular": ["michaelis", "menten", "vmax", "v_max", "k_cat", "kcat", "coa_transferase",
+                  "cotransferase", "enzyme_kinetic", "reaction_network", "mass_action",
+                  "gillespie", "tellurium", "sbml", "copasi"],
     "spatial": ["smoldyn", "fenics", "pde", "diffusion", "lattice", "agent_based", "agent-based",
                 "biofilm", "viva_munk", "spatial_grid", "reaction_diffusion"],
     "population": ["solve_ivp", "odeint", "growth_rate", "mu_", "biomass", "logistic", "monod",
@@ -176,10 +180,12 @@ def assess_ambition(investigation_dir: str | Path) -> AmbitionAssessment:
 
     gap = []
     if not is_multiscale:
-        gap.append("MULTISCALE: couple a metabolic layer (genome-scale FBA via viva-cobra, or an "
-                   "enzyme-kinetic butyryl-CoA / acetate-uptake module) to the population ODE so "
-                   "acetate production + butyrate flux are DERIVED, not tuned — then the two-gate "
-                   "structure emerges instead of being imposed.")
+        gap.append("MULTISCALE: couple a mechanistic lower scale — a hand-specified reaction "
+                   "network (fermentation stoichiometry + Michaelis-Menten uptake/secretion + "
+                   "butyryl-CoA:acetate CoA-transferase kinetics) — to the population dynamics so "
+                   "acetate + butyrate fluxes are SOLVED, not preset, and the two-gate structure "
+                   "emerges from flux feasibility. (An external genome-scale model, e.g. viva-cobra, "
+                   "would be an approved-resources input — register as proposed_input with provenance.)")
         gap.append("EXPLANATION: replace the lumped 'gate' rate-knobs with mechanism that produces "
                    "the gates; derive the ~44% acetate contribution (s3) from flux, not an ablation delta.")
         gap.append("CROSS-SCALE: state and model the molecular→metabolic→population→phenotype chain "
