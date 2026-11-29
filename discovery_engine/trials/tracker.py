@@ -112,11 +112,21 @@ def _run_and_grade_events(inv_dir: Path) -> list[dict]:
                 con.close()
             except sqlite3.Error:
                 pass
+        # fallback when a run carries no runs.db/own timestamp: the study's grading time, else mtime
+        fallback = ""
+        for r in (doc.get("runs") or []):
+            for co in ((r or {}).get("computed_outcomes") or {}).values():
+                if isinstance(co, dict) and co.get("graded_at"):
+                    fallback = fallback or co["graded_at"]
+        if not fallback and (study / "study.yaml").exists():
+            import datetime as _dt
+            fallback = _dt.datetime.fromtimestamp(
+                (study / "study.yaml").stat().st_mtime, _dt.timezone.utc).isoformat()
         for r in (doc.get("runs") or []):
             r = r or {}
             rid = r.get("run_id") or r.get("name")
             started, completed, status = run_ts.get(rid, (None, None, r.get("status")))
-            events.append({"ts": completed or started or "", "kind": "run", "actor": slug,
+            events.append({"ts": completed or started or fallback, "kind": "run", "actor": slug,
                            "op": "run", "summary": f"{slug}/{rid} → {status or 'run'}",
                            "detail": ", ".join(f"{k}={v}" for k, v in (r.get("outcomes") or {}).items()),
                            "files": []})
