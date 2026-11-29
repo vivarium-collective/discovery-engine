@@ -71,13 +71,12 @@ def test_build_and_render(tmp_path):
     html = render_tracker_html(data, refresh_seconds=15)
     assert "<!doctype html>" in html
     assert 'http-equiv="refresh" content="15"' in html
-    assert "How it was built" in html and "all fields" in html   # event timeline section
-    assert "s1" in html and "butyrate" in html   # full study fields embedded
+    assert "all fields" in html and "s1" in html and "butyrate" in html  # full study fields embedded
     assert "data-source=" in html                # events are source-tagged for filtering
-    # migrated dashboard features are present (dashboard retired → tracker is the single tool)
-    assert "Trial phases" in html and "Scientific ambition" in html
-    assert "Process integrity" in html and "discovery arc" in html
-    assert 'class="lead"' in html and "Fraunces" in html          # narrative, editorial design
+    # interactive dashboard: tabs, theme toggle, white light theme, migrated panels
+    assert 'class="tab' in html and "Overview" in html and "Timeline" in html
+    assert 'id="theme"' in html and "data-theme=dark" in html     # light/dark toggle
+    assert "Process integrity" in html and "Trial phases" in html
 
 
 def test_render_handles_empty_investigation(tmp_path):
