@@ -800,7 +800,8 @@ def render_tracker_html(data: dict, *, refresh_seconds: int = 0) -> str:
   .v{{white-space:pre-wrap;word-break:break-word;min-width:0}}
   .idx{{font-weight:600}} .meta{{color:var(--muted);font-size:.76rem}} .meta.amber{{color:var(--accent2)}}
   .empty{{color:var(--faint);font-style:italic}}
-  .reads{{columns:3;column-gap:24px}} @media(max-width:800px){{.reads{{columns:1}}}}
+  .reads .kv{{padding:5px 0}} .reads .k{{min-width:110px}}
+  .reads .v{{overflow-wrap:anywhere;word-break:normal}}
   .colophon{{color:var(--faint);font-size:.74rem;margin-top:16px}}
   code{{font-family:var(--mono);font-size:.82em;background:var(--surf2);padding:1px 5px;border-radius:4px}}
   a{{color:var(--accent)}}

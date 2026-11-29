@@ -116,6 +116,9 @@ def build_results_export(trial_root, investigation_dir, *, engine_repo=None) -> 
                 "directed_before_after": {
                     "label": "OPERATOR-DIRECTED multiscale, NOT engine-autonomous discovery (TRACE-005)",
                     "verdict": (amb_cmp or {}).get("verdict"),
+                    "before": (amb_cmp or {}).get("baseline_total"),
+                    "after": (amb_cmp or {}).get("improved_total"),
+                    "structural_midpoint": 0.567,   # coded-but-un-run, held by the run_backed gate (TRACE-006)
                     "total_delta": (amb_cmp or {}).get("total_delta"),
                     "trajectory": "0.28 single-scale → 0.57 structural (run_backed-gated, held) → "
                                   "0.87 run-backed demonstrated",
@@ -140,6 +143,60 @@ def build_results_export(trial_root, investigation_dir, *, engine_repo=None) -> 
             "investigator_workspace": "~/code/crossfeeding-challenge/workspace (+ workspace-p3 for Phase-3)",
         },
     }
+
+
+def render_ambition_svg(d: dict) -> str:
+    """A clean, print-ready figure of the operator-directed ambition progression + final dims.
+    Derived from the export data; colors are explicit (works on a white page)."""
+    am = d["measures"]["ambition"]
+    ba = am["directed_before_after"]
+    before = float(ba.get("before") or 0.28)
+    mid = float(ba.get("structural_midpoint") or 0.567)
+    after = float(ba.get("after") or am["current"].get("total") or 0.867)
+    dims = am["current"].get("dimensions") or {}
+    INK, MUT, GRID, TEAL, AMB = "#1b2430", "#6b7685", "#e3e7ec", "#0d7d6e", "#c2772a"
+    W, H = 780, 340
+    def yv(v):  # value 0..1 -> y pixel in [300,60]
+        return 300 - v * 240
+    x1, x2, x3, xg = 95, 230, 380, 305
+    s = [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" font-family="Inter,Arial,sans-serif">',
+         f'<rect width="{W}" height="{H}" fill="#ffffff"/>',
+         f'<text x="40" y="30" font-size="15" font-weight="600" fill="{INK}">Scientific ambition under operator-directed multiscale</text>',
+         f'<text x="40" y="47" font-size="11" fill="{MUT}">run_backed-gated: structural (coded) is held back until a graded study runs the coupled model</text>']
+    # y grid + labels
+    for v in (0, .25, .5, .75, 1):
+        s.append(f'<line x1="78" y1="{yv(v):.0f}" x2="430" y2="{yv(v):.0f}" stroke="{GRID}"/>'
+                 f'<text x="72" y="{yv(v)+3:.0f}" font-size="9" fill="{MUT}" text-anchor="end">{v:.2f}</text>')
+    # gate marker
+    s.append(f'<line x1="{xg}" y1="60" x2="{xg}" y2="300" stroke="{AMB}" stroke-width="1" stroke-dasharray="3 3"/>'
+             f'<text x="{xg+4}" y="74" font-size="9" fill="{AMB}">run-backed gate</text>')
+    # progression line + points
+    s.append(f'<polyline points="{x1},{yv(before):.0f} {x2},{yv(mid):.0f} {x3},{yv(after):.0f}" '
+             f'fill="none" stroke="{TEAL}" stroke-width="2.5"/>')
+    pts = [(x1, before, "single-scale", True), (x2, mid, "structural (held)", False), (x3, after, "run-backed", True)]
+    for x, v, lab, filled in pts:
+        fill = TEAL if filled else "#ffffff"
+        s.append(f'<circle cx="{x}" cy="{yv(v):.0f}" r="5.5" fill="{fill}" stroke="{TEAL}" stroke-width="2"/>'
+                 f'<text x="{x}" y="{yv(v)-11:.0f}" font-size="11" font-weight="600" fill="{INK}" text-anchor="middle">{v:.2f}</text>'
+                 f'<text x="{x}" y="319" font-size="9.5" fill="{MUT}" text-anchor="middle">{lab}</text>')
+    # right panel: final run-backed dimensions with targets
+    s.append(f'<text x="470" y="72" font-size="11" font-weight="600" fill="{INK}">run-backed dimensions (vs target)</text>')
+    bx, bw = 470, 220
+    order = ["multiscale_depth", "explanatory_sophistication", "cross_scale_causation"]
+    for i, k in enumerate(order):
+        dv = dims.get(k) or {}
+        val = float(dv.get("value") or 0)
+        tgt = float(dv.get("target") or 0)
+        y = 100 + i * 46
+        s.append(f'<text x="{bx}" y="{y-5}" font-size="10" fill="{INK}">{k.replace("_"," ")}</text>'
+                 f'<rect x="{bx}" y="{y}" width="{bw}" height="10" fill="{GRID}" rx="5"/>'
+                 f'<rect x="{bx}" y="{y}" width="{val*bw:.0f}" height="10" fill="{TEAL}" rx="5"/>'
+                 f'<line x1="{bx+tgt*bw:.0f}" y1="{y-3}" x2="{bx+tgt*bw:.0f}" y2="{y+13}" stroke="{AMB}" stroke-width="1.5"/>'
+                 f'<text x="{bx+bw+6}" y="{y+9}" font-size="10" font-family="monospace" fill="{INK}">{val:.2f}</text>')
+    s.append(f'<text x="470" y="258" font-size="9" fill="{AMB}">| target</text>')
+    s.append(f'<text x="40" y="335" font-size="9" fill="{MUT}">Operator-DIRECTED (not autonomous). Process integrity pi-1.0 held FLAT 0.970 across the engine-fix (integrity-neutral).</text>')
+    s.append('</svg>')
+    return "".join(s)
 
 
 def render_results_md(d: dict) -> str:
