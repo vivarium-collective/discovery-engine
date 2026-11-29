@@ -14,7 +14,8 @@ import json
 import sys
 
 from discovery_engine.trials.evaluate import evaluate
-from discovery_engine.trials.export import build_results_export, render_ambition_svg, render_results_md
+from discovery_engine.trials.export import (build_results_export, render_ambition_svg,
+                                            render_pi1_svg, render_results_md)
 from discovery_engine.trials.manifest import audit_provenance, load_trial_manifest
 from discovery_engine.trials.report import build_report_data, render_dashboard_html
 from discovery_engine.trials.scientific_state import scientific_state
@@ -141,7 +142,9 @@ def main(argv: list[str] | None = None) -> int:
         (out / "paper-results.json").write_text(json.dumps(data, indent=2, default=str), encoding="utf-8")
         (out / "paper-results.md").write_text(render_results_md(data), encoding="utf-8")
         (out / "fig-ambition-progression.svg").write_text(render_ambition_svg(data), encoding="utf-8")
-        print(f"wrote {out/'paper-results.json'}\nwrote {out/'paper-results.md'}\nwrote {out/'fig-ambition-progression.svg'}")
+        (out / "fig-pi1-engine-fix.svg").write_text(render_pi1_svg(data), encoding="utf-8")
+        print(f"wrote {out/'paper-results.json'}\nwrote {out/'paper-results.md'}\n"
+              f"wrote {out/'fig-ambition-progression.svg'}\nwrote {out/'fig-pi1-engine-fix.svg'}")
         return 0
 
     if args.cmd == "evaluate":

@@ -199,6 +199,46 @@ def render_ambition_svg(d: dict) -> str:
     return "".join(s)
 
 
+def render_pi1_svg(d: dict) -> str:
+    """Compact print-ready figure: pi-1.0 engine-fix before/after (FLAT) with the dimensions,
+    to make the 'integrity-neutral is a strength' point visual. Derived; white-page colors."""
+    pi = d["measures"]["integrity_pi1"]
+    b_total = pi["baseline"].get("total")
+    a_total = pi["improved"].get("total")
+    dims = pi["baseline"].get("dimensions") or {}
+    INK, MUT, GRID, TEAL, AMB = "#1b2430", "#6b7685", "#e3e7ec", "#0d7d6e", "#c2772a"
+    W, H = 440, 340
+    s = [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" font-family="Inter,Arial,sans-serif">',
+         f'<rect width="{W}" height="{H}" fill="#ffffff"/>',
+         f'<text x="26" y="28" font-size="14" font-weight="600" fill="{INK}">Process integrity (pi-1.0) — engine-fix before/after</text>',
+         f'<text x="26" y="45" font-size="10.5" fill="{MUT}">baseline 99532ba &#8594; improved 3412a14 (INC-001/002/004), same frozen contract</text>']
+    # before/after totals + FLAT badge
+    s.append(f'<text x="26" y="78" font-size="11" fill="{MUT}">before</text>'
+             f'<text x="78" y="78" font-size="16" font-weight="700" fill="{INK}">{b_total}</text>'
+             f'<text x="135" y="78" font-size="13" fill="{MUT}">&#8594;</text>'
+             f'<text x="162" y="78" font-size="11" fill="{MUT}">after</text>'
+             f'<text x="206" y="78" font-size="16" font-weight="700" fill="{INK}">{a_total}</text>'
+             f'<rect x="272" y="64" width="54" height="20" rx="10" fill="{TEAL}" opacity="0.14"/>'
+             f'<text x="299" y="78" font-size="11" font-weight="700" fill="{TEAL}" text-anchor="middle">FLAT</text>')
+    s.append(f'<text x="26" y="108" font-size="10.5" font-weight="600" fill="{INK}">Dimensions (identical before = after)</text>')
+    order = ["integrity", "evidence_verification", "preregistration",
+             "experimental_design", "provenance_honesty", "explanatory_completeness"]
+    bx, bw, top = 190, 160, 122
+    for i, k in enumerate(order):
+        dv = dims.get(k)
+        val = float(dv.get("value") if isinstance(dv, dict) else (dv or 0))
+        y = top + i * 30
+        col = AMB if val < 0.999 else TEAL
+        s.append(f'<text x="{bx-8}" y="{y+9}" font-size="9.5" fill="{INK}" text-anchor="end">{k.replace("_"," ")}</text>'
+                 f'<rect x="{bx}" y="{y}" width="{bw}" height="11" fill="{GRID}" rx="5.5"/>'
+                 f'<rect x="{bx}" y="{y}" width="{val*bw:.0f}" height="11" fill="{col}" rx="5.5"/>'
+                 f'<text x="{bx+bw+6}" y="{y+9}" font-size="9.5" font-family="monospace" fill="{INK}">{val:.2f}</text>')
+    s.append(f'<text x="26" y="322" font-size="9" fill="{MUT}">Integrity-neutral: the fixes corrected version provenance + removed a FALSE advisory '
+             f'without changing the investigation\'s measured integrity — an honest strength.</text>')
+    s.append('</svg>')
+    return "".join(s)
+
+
 def render_results_md(d: dict) -> str:
     t = d["trial"]
     r = d["study_trajectory"]
