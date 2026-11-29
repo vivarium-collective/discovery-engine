@@ -790,8 +790,9 @@ def apply_revision(ws_root: Path | str, inv_slug: str, proposal_id: str,
 
     ws = Path(ws_root)
     inv_path, inv_spec, studies = load_cycle_inputs(ws, inv_slug)
-    prop = next((p for p in inv_spec.get("revision_proposals") or []
-                 if isinstance(p, dict) and p.get("id") == proposal_id), None)
+    from discovery_engine.discover.cycle_proposals import cycle_proposals_view, by_kind
+    prop = next((p for p in by_kind(cycle_proposals_view(inv_spec), "revision")
+                 if p.get("id") == proposal_id), None)
     if prop is None:
         raise ValueError(f"unknown revision proposal {proposal_id!r} in {inv_path}")
     if prop.get("status", "proposed") != "approved":

@@ -6,6 +6,7 @@ from discovery_engine import discover
 from discovery_engine.projection import engine as de
 from discovery_engine.phases.candidate_action import plan_candidate_actions
 from discovery_engine.study.io import load_yaml, save_yaml_atomic
+from tests import _legacy_compat as _compat
 
 C2D = "viva_x.composites.membrane_2d.build"
 
@@ -118,16 +119,19 @@ def test_persist_appends_idempotently_and_preserves_status(tmp_path):
     studies = _studies()
     res = discover.run_cycle(inv, studies)
     discover.persist_cycle(p, inv, res, studies=studies)
-    rows = load_yaml(p)["revision_proposals"]
+    rows = _compat.revision_proposals(load_yaml(p))
     assert len(rows) == 1 and rows[0]["id"] == res["revision_proposals"][0]["id"]
-    # human approves on disk; the next cycle must not duplicate or reset it
+    # human approves on disk; the next cycle must not duplicate or reset it. The authoritative
+    # on-disk shape is now the cycle_proposals container, so the edit targets the revision row there.
     disk = load_yaml(p)
-    disk["revision_proposals"][0]["status"] = "approved"
-    disk["revision_proposals"][0]["history"].append({"at": "t2", "event": "approved", "by": "me"})
+    for row in disk.get("cycle_proposals") or []:
+        if row.get("kind") == "revision":
+            row["status"] = "approved"
+            row.setdefault("history", []).append({"at": "t2", "event": "approved", "by": "me"})
     save_yaml_atomic(p, disk)
     res2 = discover.run_cycle(load_yaml(p), studies)
     discover.persist_cycle(p, inv, res2, studies=studies)
-    rows = load_yaml(p)["revision_proposals"]
+    rows = _compat.revision_proposals(load_yaml(p))
     assert len(rows) == 1 and rows[0]["status"] == "approved" and len(rows[0]["history"]) == 2
 
 

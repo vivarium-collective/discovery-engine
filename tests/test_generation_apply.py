@@ -9,6 +9,7 @@ from discovery_engine.phases.generation import (
     GenerationResult,
     validate_result,
 )
+from tests import _legacy_compat as _compat
 from discovery_engine.phases.generation_apply import (
     apply_result,
     run_requests,
@@ -291,7 +292,7 @@ def test_apply_acquire_model_writes_block(tmp_path):
     assert out["status"] == "applied"
     assert out["applied_to"] == ["demo/model_acquisition_proposals"]
     inv = yaml.safe_load((ws / "investigations" / "demo" / "investigation.yaml").read_text())
-    assert inv["model_acquisition_proposals"][0]["status"] == "proposed"
+    assert _compat.model_acquisition_proposals(inv)[0]["status"] == "proposed"
 
 
 def test_apply_acquire_model_malformed_raises(tmp_path):

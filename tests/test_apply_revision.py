@@ -10,6 +10,7 @@ from discovery_engine.projection import engine as de
 from discovery_engine.phases import hypotheses as H
 from discovery_engine.phases import model_architect as M
 from discovery_engine.study.io import load_yaml, save_yaml_atomic
+from tests import _legacy_compat as _compat
 
 PID = "rp:s3:mv:old:abcd1234"
 C2D = "json.tool.main"  # resolves (stdlib), stands in for the 2D composite
@@ -74,7 +75,7 @@ def test_apply_composite_candidate(tmp_path):
     (mv,) = [m for m in inv["model_versions"] if m["id"] == res["model_version"]]
     assert mv["parent_ids"] == ["mv:old"] and mv["origin"] == {"kind": "revision", "ref": PID}
     assert mv["composite"] == C3D
-    prop = inv["revision_proposals"][0]
+    prop = _compat.revision_proposals(inv)[0]
     assert prop["status"] == "applied"
     ev = prop["history"][-1]
     assert ev["event"] == "applied" and ev["child_study"] == res["study"] and ev["model_version"] == mv["id"]
@@ -125,7 +126,7 @@ def test_apply_build_route_refuses(tmp_path):
     assert res["status"] == "needs_build" and BAD in res["mechanism"]
     assert res["study_path"] is None and res["model_version"] is None
     assert (ip.read_text(), sorted(p.name for p in (tmp_path / "studies").iterdir())) == before
-    assert load_yaml(ip)["revision_proposals"][0]["status"] == "approved"
+    assert _compat.revision_proposals(load_yaml(ip))[0]["status"] == "approved"
 
 
 def test_only_approved_applies(tmp_path):
@@ -139,7 +140,7 @@ def test_only_approved_applies(tmp_path):
 def test_cli_apply(tmp_path):
     ip, _ = _ws(tmp_path)
     assert discover.main(["--workspace", str(tmp_path), "revise", "og", PID, "--apply"]) == 0
-    assert load_yaml(ip)["revision_proposals"][0]["status"] == "applied"
+    assert _compat.revision_proposals(load_yaml(ip))[0]["status"] == "applied"
 
 
 def test_alternative_to_blocks_closure(tmp_path):

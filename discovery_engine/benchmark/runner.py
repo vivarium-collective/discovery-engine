@@ -44,8 +44,9 @@ def run_benchmark(scenario, config, *, oracle=None) -> BenchmarkResult:
                                            filler=c.filler),
                      ws_root=ws, inv_slug=slug)
     final = load_yaml(ip) or {}
+    from discovery_engine.discover.cycle_proposals import cycle_proposals_view, by_kind
     return BenchmarkResult(
         config_name=config.name, final_inv=final,
-        recorded_proposals=list(final.get("model_acquisition_proposals") or []),
+        recorded_proposals=list(by_kind(cycle_proposals_view(final), "model_acquisition")),
         agent_calls=len(port.captures), skipped=list(port.skipped),
         recorded_critiques=list(final.get("critique_reports") or []))

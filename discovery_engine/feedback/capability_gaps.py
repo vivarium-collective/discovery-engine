@@ -183,8 +183,9 @@ def propose_capability_gaps(inv_spec: dict, studies: dict | None, catalog: list[
     # real fix for those is upstream: nonnegotiable_controls should not be recorded as
     # required_mechanisms by the feedback_compiler; tracked as a follow-up.)
     mechs = [m for m in _raw if _is_buildable_mechanism(m)]
-    done = {p.get("id") for p in inv_spec.get("capability_gaps") or []
-            if isinstance(p, dict) and p.get("status", "proposed") != "proposed"}
+    from discovery_engine.discover.cycle_proposals import cycle_proposals_view, by_kind
+    done = {p.get("id") for p in by_kind(cycle_proposals_view(inv_spec), "capability")
+            if p.get("status", "proposed") != "proposed"}
     by_study: dict = {}
     for sname in sorted(studies):
         s = studies[sname]

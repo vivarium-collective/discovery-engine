@@ -29,6 +29,7 @@ Run:
 from __future__ import annotations
 
 import yaml
+from tests import _legacy_compat as _compat
 
 from discovery_engine import discover
 from discovery_engine.benchmark import recovery_build, recovery_model, recovery_run
@@ -108,7 +109,7 @@ def _crank(ws, slug):
     res = discover._cycle_with_evidence(ws, slug, inv, st)
     discover.persist_cycle(inv_path, inv, res, studies=st)
     disk = yaml.safe_load(inv_path.read_text(encoding="utf-8"))
-    return [g for g in (disk.get("capability_gaps") or []) if isinstance(g, dict)]
+    return _compat.capability_gaps(disk)
 
 
 def _gaps_for_mech(gaps, mech=MECH):
@@ -162,7 +163,7 @@ def test_acquisition_loop_closes_end_to_end(tmp_path):
         runner=recovery_run.benchmark_runner(), max_runs=4)
 
     # (5) The gap reached built, a run executed, and the engine-graded observed is in band.
-    built_gap = next(g for g in _load_inv(ws, slug)["capability_gaps"] if g["id"] == gap["id"])
+    built_gap = next(g for g in _compat.capability_gaps(_load_inv(ws, slug)) if g["id"] == gap["id"])
     assert built_gap["status"] == "built", f"gap did not reach built: {built_gap}"
     assert any(r["status"] == "executed" for r in res["runs"]), f"no run executed: {res['runs']}"
 

@@ -551,6 +551,8 @@ def persist_cycle(inv_path: Path | str, inv_spec: dict, result: dict, *, studies
     finalize_discovery_ledger(on_disk)
     finalize_cycle_proposals(on_disk)
     finalize_cycle_feedback(on_disk)
+    if isinstance(on_disk.get("cycle_proposals"), list):   # validate the authoritative container
+        _validate_extensions({"cycle_proposals": on_disk["cycle_proposals"]})
     _validate_extensions({"cycle_state": on_disk["cycle_state"]})
     _save_roundtrip(path, on_disk)
     return on_disk["cycle_state"]
@@ -1153,8 +1155,9 @@ def execute_action(ws_root: Path | str, inv_slug: str, *, autonomous: bool = Fal
         choice = choice if isinstance(choice, dict) else {}
         verb = {"approve": "approved", "reject": "rejected"}.get(str(choice.get("choice") or "").strip().lower())
         why = (choice.get("rationale") or "").strip()
-        disk = next((p for p in load_yaml_mapping(inv_path).get("revision_proposals") or []
-                     if isinstance(p, dict) and p.get("id") == top["source"]), None)
+        from discovery_engine.discover.cycle_proposals import cycle_proposals_view, by_kind
+        disk = next((p for p in by_kind(cycle_proposals_view(load_yaml_mapping(inv_path)), "revision")
+                     if p.get("id") == top["source"]), None)
         if disk is not None and disk.get("status", "proposed") != "proposed":
             rec["status"] = "gated-human"
             rec["outcome"] = {"ok": None, "detail": f"already {disk.get('status')} — not re-decided"}
@@ -1170,8 +1173,9 @@ def execute_action(ws_root: Path | str, inv_slug: str, *, autonomous: bool = Fal
         # A viz proposal is REVIEW tier: accept is author-gated. An AI decider may act only on
         # a DERIVABLE proposal (catalog address present); a needs_author one, or any decision
         # without a rationale, is handed back. advance never reaches here (not in its loop).
-        disk = next((p for p in load_yaml_mapping(inv_path).get("viz_proposals") or []
-                     if isinstance(p, dict) and p.get("id") == top["source"]), None)
+        from discovery_engine.discover.cycle_proposals import cycle_proposals_view, by_kind
+        disk = next((p for p in by_kind(cycle_proposals_view(load_yaml_mapping(inv_path)), "viz")
+                     if p.get("id") == top["source"]), None)
         sug = (disk or {}).get("suggested") or {}
         if decider is None or not autonomous:
             rec["status"] = "gated-human"
@@ -1204,8 +1208,9 @@ def execute_action(ws_root: Path | str, inv_slug: str, *, autonomous: bool = Fal
         # DERIVABLE `proposed` gap only with a rationale; an `accepted` gap (authorized, with a
         # rationale on record) is built via the injected/workspace `build_hook`. needs_author, no
         # rationale, no decider or no hook -> gated-human. advance never reaches here.
-        disk = next((g for g in load_yaml_mapping(inv_path).get("capability_gaps") or []
-                     if isinstance(g, dict) and g.get("id") == top["source"]), None)
+        from discovery_engine.discover.cycle_proposals import cycle_proposals_view, by_kind
+        disk = next((g for g in by_kind(cycle_proposals_view(load_yaml_mapping(inv_path)), "capability")
+                     if g.get("id") == top["source"]), None)
         status = (disk or {}).get("status", "proposed")
         if disk is None or status not in ("proposed", "accepted"):
             rec["status"] = "gated-human"
@@ -1232,6 +1237,8 @@ def execute_action(ws_root: Path | str, inv_slug: str, *, autonomous: bool = Fal
                 inv_path_, spec_, fresh_ = _cap_gap_load(ws_root, inv_slug, top["source"])
                 fresh_.clear()
                 fresh_.update(gap_)
+                from discovery_engine.discover.cycle_proposals import finalize_cycle_proposals
+                finalize_cycle_proposals(spec_)   # fold the built gap into the authoritative container
                 save_yaml_atomic(inv_path_, spec_)
                 rec["status"] = "executed" if gap_["status"] == "built" else "failed"
                 rec["outcome"] = {"ok": gap_["status"] == "built", "detail": f"{gap_['status']}: {top['source']}",
@@ -1259,8 +1266,9 @@ def execute_action(ws_root: Path | str, inv_slug: str, *, autonomous: bool = Fal
         # A proposed model acquisition is REVIEW tier: accepting commits the workspace to
         # building the mechanism (feeds required_mechanisms). Gated on decider+autonomy, an
         # open proposal, the AutonomyPolicy `build` tier, then a usable choice with a rationale.
-        disk = next((p for p in load_yaml_mapping(inv_path).get("model_acquisition_proposals") or []
-                     if isinstance(p, dict) and p.get("id") == top["source"]), None)
+        from discovery_engine.discover.cycle_proposals import cycle_proposals_view, by_kind
+        disk = next((p for p in by_kind(cycle_proposals_view(load_yaml_mapping(inv_path)), "model_acquisition")
+                     if p.get("id") == top["source"]), None)
         if decider is None or not autonomous:
             rec["status"] = "gated-human"
             rec["outcome"] = {"ok": None, "detail": "review — needs a human accept/decline"}

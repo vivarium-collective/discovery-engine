@@ -217,8 +217,8 @@ def propose_model_revisions(inv_spec: dict, studies: dict, evaluation: dict,
               "rationale": "a parameter sweep should separate the competing hypotheses' predictions"}],
             spec, now))
 
-    prior = {p.get("id"): p.get("status") for p in _as_list(inv_spec.get("revision_proposals"))
-             if isinstance(p, dict)}
+    from discovery_engine.discover.cycle_proposals import cycle_proposals_view, by_kind
+    prior = {p.get("id"): p.get("status") for p in by_kind(cycle_proposals_view(inv_spec), "revision")}
     out = [p for p in out if prior.get(p["id"]) not in _TERMINAL]
     # (see _KIND_ORDER for the cap rule)
     out.sort(key=lambda p: (_KIND_ORDER[p["source"]["kind"]], -p["_score"], p["id"]))

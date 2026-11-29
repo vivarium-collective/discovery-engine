@@ -200,8 +200,9 @@ def run_discovery_campaign(ws_root: Path | str, inv_slug: str, *, autonomous: bo
             if item.get("kind") != "revision_proposed":
                 continue
             pid = item.get("target")
-            prop = next((p for p in inv_spec.get("revision_proposals") or []
-                         if isinstance(p, dict) and p.get("id") == pid), None)
+            from discovery_engine.discover.cycle_proposals import cycle_proposals_view, by_kind
+            prop = next((p for p in by_kind(cycle_proposals_view(inv_spec), "revision")
+                         if p.get("id") == pid), None)
             if prop is None or prop.get("status", "proposed") != "proposed":
                 continue  # idempotent: already approved/applied/evaluated — never re-apply
             if not (pol.is_autonomous and pol.allows(consequence="authoring", target=pid)):

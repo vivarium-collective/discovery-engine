@@ -21,6 +21,7 @@ import polars as pl
 from discovery_engine import discover
 from discovery_engine.discover.budget import Budget
 from discovery_engine.discover.cycle_feedback import applied_ids, cycle_feedback_view
+from tests import _legacy_compat as _compat
 from discovery_engine.study import run_registry as rr
 from discovery_engine.study.io import load_yaml, save_yaml_atomic
 
@@ -108,7 +109,7 @@ def test_campaign_drives_revision_to_graded_child_in_one_call(tmp_path):
 
     # ONE call auto-applied the model-revision proposal — no manual revise --approve/--apply
     spec = load_yaml(ip)
-    prop = spec["revision_proposals"][0]
+    prop = _compat.revision_proposals(spec)[0]
     assert prop["status"] in ("applied", "evaluated")
     child_slug = prop["history"][-1]["child_study"]
 
@@ -137,11 +138,11 @@ def test_campaign_is_idempotent_on_resume(tmp_path):
     ip, sp = _ws(tmp_path)
     runner1, _ = _run_campaign(tmp_path)
     studies_after_1 = sorted(p.name for p in (tmp_path / "studies").iterdir())
-    props_after_1 = [p["id"] for p in load_yaml(ip)["revision_proposals"]]
+    props_after_1 = [p["id"] for p in _compat.revision_proposals(load_yaml(ip))]
 
     runner2, res2 = _run_campaign(tmp_path)
     studies_after_2 = sorted(p.name for p in (tmp_path / "studies").iterdir())
-    props_after_2 = [p["id"] for p in load_yaml(ip)["revision_proposals"]]
+    props_after_2 = [p["id"] for p in _compat.revision_proposals(load_yaml(ip))]
 
     assert studies_after_2 == studies_after_1        # no duplicate child study
     assert props_after_2 == props_after_1            # no duplicate proposal

@@ -32,6 +32,7 @@ Run:
 from __future__ import annotations
 
 import yaml
+from tests import _legacy_compat as _compat
 
 from discovery_engine import discover
 from discovery_engine.benchmark import recovery_build, recovery_model, recovery_run
@@ -118,7 +119,7 @@ def _crank(ws, slug):
     res = discover._cycle_with_evidence(ws, slug, inv, st)
     discover.persist_cycle(inv_path, inv, res, studies=st)
     disk = yaml.safe_load(inv_path.read_text(encoding="utf-8"))
-    return [g for g in (disk.get("capability_gaps") or []) if isinstance(g, dict)]
+    return _compat.capability_gaps(disk)
 
 
 def _opportunities(ws, slug):
@@ -138,12 +139,12 @@ def _load_inv(ws, slug):
 
 
 def _proposal(ws, slug, ma_id):
-    return next(p for p in _load_inv(ws, slug).get("model_acquisition_proposals") or []
+    return next(p for p in _compat.model_acquisition_proposals(_load_inv(ws, slug))
                 if p.get("id") == ma_id)
 
 
 def _gap(ws, slug, gid):
-    return next(g for g in _load_inv(ws, slug).get("capability_gaps") or [] if g.get("id") == gid)
+    return next(g for g in _compat.capability_gaps(_load_inv(ws, slug)) if g.get("id") == gid)
 
 
 def _scalar(observed):

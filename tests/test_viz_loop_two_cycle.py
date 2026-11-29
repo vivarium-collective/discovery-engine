@@ -51,11 +51,14 @@ def _persist(ws):
     inv_path, inv, st = D.load_cycle_inputs(ws, "inv")
     res = D._cycle_with_evidence(ws, "inv", inv, st)
     D.persist_cycle(inv_path, inv, res, studies=st, viz_state=D.viz_inventory(ws, "inv", st))
-    return yaml.safe_load(inv_path.read_text()), res
+    return _disk(ws), res
 
 
 def _disk(ws):
-    return yaml.safe_load((investigations_dir(ws) / "inv" / "investigation.yaml").read_text())
+    from tests import _legacy_compat as _compat
+    d = yaml.safe_load((investigations_dir(ws) / "inv" / "investigation.yaml").read_text())
+    d["viz_proposals"] = _compat.viz_proposals(d)   # reconstruct from the container for assertions
+    return d
 
 
 def test_two_cycle_viz_loop(tmp_path, monkeypatch):

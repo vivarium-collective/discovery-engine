@@ -61,11 +61,14 @@ def _persist(ws):
     inv_path, inv, st = D.load_cycle_inputs(ws, "inv")
     res = D._cycle_with_evidence(ws, "inv", inv, st)
     D.persist_cycle(inv_path, inv, res, studies=st)
-    return yaml.safe_load(inv_path.read_text()), res
+    return _disk(ws), res
 
 
 def _disk(ws):
-    return yaml.safe_load((investigations_dir(ws) / "inv" / "investigation.yaml").read_text())
+    from tests import _legacy_compat as _compat
+    d = yaml.safe_load((investigations_dir(ws) / "inv" / "investigation.yaml").read_text())
+    d["capability_gaps"] = _compat.capability_gaps(d)   # reconstruct from the container for assertions
+    return d
 
 
 def _blocking(ws):
@@ -208,15 +211,11 @@ def test_non_covering_reuse_is_failed_not_built(tmp_path, monkeypatch):
 
 
 def _set_status(ws, status):
-    # Phase F: `cycle_proposals` is the authoritative container the frontier reads; set the status
-    # there (the legacy `capability_gaps` array is kept as a deprecated shadow and set too, so the
-    # test's legacy-shaped reads stay consistent).
+    # `cycle_proposals` is the authoritative container the frontier reads; set the status there.
     ip = investigations_dir(ws) / "inv" / "investigation.yaml"
     d = yaml.safe_load(ip.read_text())
-    cg_id = d["capability_gaps"][0]["id"]
-    d["capability_gaps"][0]["status"] = status
     for row in d.get("cycle_proposals") or []:
-        if row.get("kind") == "capability" and row.get("id") == cg_id:
+        if row.get("kind") == "capability":
             row["status"] = status
     ip.write_text(yaml.safe_dump(d))
 

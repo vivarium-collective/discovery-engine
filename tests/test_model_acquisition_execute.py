@@ -1,4 +1,5 @@
 from discovery_engine.discover._policy import AUTONOMOUS, AutonomyPolicy
+from tests import _legacy_compat as _compat
 from discovery_engine.discover.actions import record_model_acquisition_proposal
 from discovery_engine.discover.cycle import execute_action
 from discovery_engine.investigation.import_ import investigations_dir
@@ -31,7 +32,7 @@ def _run(tmp_path, ma_id, **kw):
 
 
 def _prop(path, ma_id):
-    return next(p for p in load_yaml_mapping(path)["model_acquisition_proposals"] if p["id"] == ma_id)
+    return next(p for p in _compat.model_acquisition_proposals(load_yaml_mapping(path)) if p["id"] == ma_id)
 
 
 def test_autonomous_decider_accepts_and_feeds_mechanism(tmp_path):

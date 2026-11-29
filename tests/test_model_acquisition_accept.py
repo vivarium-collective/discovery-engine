@@ -3,6 +3,7 @@ import pytest
 from discovery_engine.discover.actions import (
     accept_model_acquisition_proposal, decline_model_acquisition_proposal,
     record_model_acquisition_proposal)
+from tests import _legacy_compat as _compat
 from discovery_engine.investigation.import_ import investigations_dir
 from discovery_engine.study.io import load_yaml_mapping, save_yaml_atomic
 
@@ -38,7 +39,7 @@ def test_accept_sets_status_and_feeds_required_mechanisms(tmp_path):
     assert p["history"][0]["event"] == "accepted"
     spec = load_yaml_mapping(path)
     assert spec["required_mechanisms"].count("feedback_inhibition") == 1
-    assert spec["model_acquisition_proposals"][0]["status"] == "accepted"
+    assert _compat.model_acquisition_proposals(spec)[0]["status"] == "accepted"
 
 
 def test_accept_is_idempotent_on_required_mechanisms(tmp_path):

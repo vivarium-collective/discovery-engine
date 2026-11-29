@@ -91,7 +91,8 @@ def run_recovery_benchmark(scenario: RecoveryScenario, config: RecoveryConfig,
     inv_path, inv, st = discover.load_cycle_inputs(ws, slug)
     res = discover._cycle_with_evidence(ws, slug, inv, st)
     discover.persist_cycle(inv_path, inv, res, studies=st)
-    gaps = (yaml.safe_load(inv_path.read_text(encoding="utf-8")).get("capability_gaps") or [])
+    from discovery_engine.discover.cycle_proposals import cycle_proposals_view, by_kind
+    gaps = by_kind(cycle_proposals_view(yaml.safe_load(inv_path.read_text(encoding="utf-8"))), "capability")
     if gaps:
         discover.accept_capability_gap(
             ws, slug, gaps[0]["id"], rationale="recover the concealed mechanism")
@@ -102,7 +103,7 @@ def run_recovery_benchmark(scenario: RecoveryScenario, config: RecoveryConfig,
         runner=runner or recovery_run.benchmark_runner(), max_runs=4)
 
     disk = yaml.safe_load(inv_path.read_text(encoding="utf-8")) or {}
-    gap_list = disk.get("capability_gaps") or []
+    gap_list = by_kind(cycle_proposals_view(disk), "capability")
     gap_status = gap_list[0].get("status") if gap_list else None
 
     built = studies_dir(ws) / recovery_build.built_study_slug(scenario.ground_truth.concealed_mechanism) / "study.yaml"
