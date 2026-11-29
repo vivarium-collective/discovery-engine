@@ -74,6 +74,9 @@ def test_build_and_render(tmp_path):
     assert "Event timeline" in html and "all fields" in html
     assert "s1" in html and "butyrate" in html   # full study fields embedded
     assert "data-source=" in html                # events are source-tagged for filtering
+    # migrated dashboard features are present (dashboard retired → tracker is the single tool)
+    assert "Trial phases" in html and "Scientific ambition" in html
+    assert "Baseline integrity" in html and "Discovery arc" in html
 
 
 def test_render_handles_empty_investigation(tmp_path):

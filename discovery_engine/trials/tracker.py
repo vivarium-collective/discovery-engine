@@ -25,6 +25,8 @@ import sqlite3
 import subprocess
 from pathlib import Path
 
+from discovery_engine.trials.report import build_report_data, _svg_bars
+
 try:
     from discovery_engine.study.io import load_yaml as _load_yaml  # type: ignore
 except Exception:  # pragma: no cover
@@ -265,10 +267,16 @@ def build_tracker_data(trial_root, investigation_dir, workspace_root=None, *,
     reads = {"datasets": inputs.get("datasets") or [], "references": inputs.get("references") or [],
              "expert_docs": inputs.get("expert_docs") or []}
 
+    # overview (migrated dashboard features) — reuse the dashboard's data layer, no duplication
+    try:
+        overview = build_report_data(trial_root, inv_dir, engine_repo=engine_repo)
+    except Exception:  # pragma: no cover - defensive
+        overview = {}
+
     return {
         "generated_at": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
         "trial_root": str(trial_root), "investigation_dir": str(inv_dir),
-        "workspace": str(ws) if ws else None,
+        "workspace": str(ws) if ws else None, "overview": overview,
         "events": events, "accumulation": accum, "event_kinds": kinds, "sources": sources,
         "investigation": inv, "studies": studies, "reads": reads,
         "counts": {"events": len(events), "studies": len(studies),
@@ -381,6 +389,55 @@ def _accum_svg(accum: list, kinds: list) -> str:
     return "".join(parts) + f'<div class="legend">{legend} <span class="lg" style="color:var(--fg)">● total</span></div>'
 
 
+def _ov_bars(dims: dict, *, target: bool = False, amber: bool = False) -> str:
+    out = ""
+    for name, dv in (dims or {}).items():
+        val = dv.get("value", 0) if isinstance(dv, dict) else dv
+        basis = dv.get("basis", "") if isinstance(dv, dict) else ""
+        tgt = f" · target {dv['target']:.2f}" if target and isinstance(dv, dict) and dv.get("target") else ""
+        cls = "ovfill amber" if amber else "ovfill"
+        try:
+            pct = f"{float(val) * 100:.0f}%"
+        except (TypeError, ValueError):
+            pct = "0%"
+        out += (f'<div class="ovrow"><div class="ovlab">{_esc(name)}</div>'
+                f'<div class="ovtrack"><div class="{cls}" style="width:{pct}"></div></div>'
+                f'<div class="ovval">{_esc(f"{float(val):.2f}" if isinstance(val,(int,float)) else val)}</div></div>'
+                f'<div class="ovbasis">{_esc(basis)}{_esc(tgt)}</div>')
+    return out
+
+
+def _phase_strip(phases: list) -> str:
+    out = ""
+    for p in phases or []:
+        out += (f'<div class="pcell {_esc(p.get("state",""))}"><div class="pnum">{_esc(p.get("num"))}</div>'
+                f'<div class="pname">{_esc(p.get("name"))}</div>'
+                f'<div class="pstate">{_esc(p.get("state"))}</div></div>')
+    return out
+
+
+def _frameworks(sci: dict) -> str:
+    out = ""
+    refuted = set(sci.get("refuted_frameworks") or [])
+    for f in (sci.get("competing_frameworks") or []):
+        ref = f.get("name") in refuted
+        tag = "refuted by data" if ref else _esc(f.get("relation") or "")
+        out += (f'<div class="fw{" ref" if ref else ""}"><span class="fwn">{_esc(f.get("name"))}</span>'
+                f'<span class="fwr">{tag}</span></div>')
+    return out
+
+
+def _arc(science: dict) -> str:
+    out = ""
+    for a in (science.get("arc") or []):
+        vcls = "ok" if a.get("verdict") == "passed" else "warn"
+        nxt = f'<div class="arcx">↳ {_esc(a.get("remaining"))}</div>' if a.get("remaining") else ""
+        out += (f'<div class="arcs"><div class="arch"><span class="mono">{_esc(a.get("slug"))}</span>'
+                f'<span class="pill {vcls}">{_esc(a.get("verdict") or "—")}</span></div>'
+                f'<div class="arcc">{_esc(a.get("claim") or a.get("question") or "")}</div>{nxt}</div>')
+    return out
+
+
 def render_tracker_html(data: dict, *, refresh_seconds: int = 0) -> str:
     ev_cards = ""
     for e in reversed(data["events"]):   # newest first
@@ -402,6 +459,26 @@ def render_tracker_html(data: dict, *, refresh_seconds: int = 0) -> str:
             f"</details>")
     src_btns = "".join(f'<button data-g="source" data-v="{_esc(s)}">{_esc(s)}</button>'
                        for s in data.get("sources", []))
+
+    # --- overview (migrated dashboard features) ---
+    ov = data.get("overview") or {}
+    ovt = ov.get("trial") or {}
+    base = ov.get("baseline_evaluation") or {}
+    amb = ov.get("ambition") or {}
+    sci = ov.get("scientific_state") or {}
+    sdata = ov.get("science") or {}
+    roll = ((ov.get("study_trajectory") or {}).get("rollup")) or {}
+    base_total = f"{base.get('total'):.3f}" if base.get("total") is not None else "—"
+    amb_total = f"{amb.get('total'):.2f}" if amb.get("total") is not None else "—"
+    amb_status = _esc(amb.get("status") or "—")
+    phase_html = _phase_strip(ov.get("phases") or [])
+    base_bars = _ov_bars(base.get("dimensions") or {})
+    amb_bars = _ov_bars(amb.get("dimensions") or {}, target=True, amber=True)
+    amb_gap = "".join(f'<div class="gapmv">→ {_esc(g)}</div>' for g in (amb.get("gap") or []))
+    fw_html = _frameworks(sci)
+    arc_html = _arc(sdata)
+    chart_svg = _svg_bars(sdata.get("chart") or [])
+    prov_ok = ovt.get("provenance_ok")
 
     reads = data["reads"]
     reads_html = ""
@@ -497,19 +574,67 @@ def render_tracker_html(data: dict, *, refresh_seconds: int = 0) -> str:
   .exp{{padding:10px 14px 14px 29px}}
   .body{{font-family:var(--mono);font-size:.72rem;white-space:pre-wrap;word-break:break-word;
     background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:10px;margin:6px 0 0;max-height:360px;overflow:auto}}
+  /* overview (migrated dashboard) */
+  .kpi.hl b{{color:var(--accent)}} .kpi.hl{{border-color:var(--accent)}}
+  h3{{font-size:.9rem;margin:0 0 10px}} h3 .meta{{font-weight:400}} .meta.amber{{color:var(--c-grade)}}
+  .cols2{{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin:0 0 14px}}
+  @media (max-width:760px){{.cols2{{grid-template-columns:1fr}}}}
+  .pstrip{{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px;margin-bottom:18px}}
+  .pcell{{background:var(--panel);border:1px solid var(--line);border-left:3px solid var(--line);
+    border-radius:9px;padding:9px 11px}}
+  .pcell.done{{border-left-color:var(--c-run)}} .pcell.active{{border-left-color:var(--accent)}}
+  .pnum{{font-size:.66rem;color:var(--muted)}} .pname{{font-weight:600;font-size:.84rem;margin:1px 0}}
+  .pstate{{font-size:.64rem;text-transform:uppercase;letter-spacing:.05em;color:var(--muted)}}
+  .pcell.done .pstate{{color:var(--c-run)}} .pcell.active .pstate{{color:var(--accent)}}
+  .ovrow{{display:grid;grid-template-columns:150px 1fr 42px;gap:9px;align-items:center;margin-top:9px}}
+  .ovlab{{font-size:.8rem}} .ovtrack{{height:7px;background:var(--line);border-radius:999px;overflow:hidden}}
+  .ovfill{{height:100%;background:var(--accent);border-radius:999px}} .ovfill.amber{{background:var(--c-grade)}}
+  .ovval{{font-family:var(--mono);font-size:.78rem;text-align:right}}
+  .ovbasis{{font-size:.68rem;color:var(--muted);margin-top:1px}}
+  .gapmv{{font-size:.76rem;background:color-mix(in srgb,var(--accent) 9%,transparent);
+    border-left:3px solid var(--accent);padding:7px 10px;border-radius:0 7px 7px 0;margin-top:9px}}
+  .claim{{font-size:.92rem;font-weight:600;margin-bottom:8px}}
+  .fw{{display:flex;justify-content:space-between;gap:10px;padding:6px 0;border-bottom:1px solid var(--line);font-size:.82rem}}
+  .fwr{{color:var(--muted);font-size:.74rem;white-space:nowrap}}
+  .fw.ref .fwn{{text-decoration:line-through;color:var(--muted)}} .fw.ref .fwr{{color:var(--c-inc);font-weight:600}}
+  .arc2{{display:grid;gap:10px}} .arcs{{border-left:3px solid var(--accent);padding:2px 0 2px 11px}}
+  .arch{{display:flex;gap:8px;align-items:center}} .arcc{{font-size:.84rem;margin-top:3px}}
+  .arcx{{font-size:.74rem;color:var(--muted);margin-top:2px}}
+  .pill{{display:inline-block;padding:1px 8px;border-radius:999px;font-size:.7rem;font-weight:600}}
+  .pill.ok{{background:color-mix(in srgb,var(--c-run) 20%,transparent);color:var(--c-run)}}
+  .pill.warn{{background:color-mix(in srgb,var(--c-grade) 22%,transparent);color:var(--c-grade)}}
 </style></head><body><div class="wrap">
   <h1>Investigation Tracker — {_esc(data['investigation'].get('title') or data['investigation'].get('name') or '')}</h1>
   <div class="sub">{_esc(data['investigation'].get('question') or '')}</div>
   <div class="sub">live local analysis · {_esc(data['workspace'] or '')}</div>
   <div class="kpis">
-    <div class="kpi"><b>{c['events']}</b><span>events</span></div>
-    <div class="kpi"><b>{c['writes']}</b><span>workspace writes</span></div>
-    <div class="kpi"><b>{c['engine']}</b><span>engine commits</span></div>
-    <div class="kpi"><b>{c['runs']}</b><span>runs</span></div>
-    <div class="kpi"><b>{c['grades']}</b><span>test gradings</span></div>
-    <div class="kpi"><b>{c['decisions']}</b><span>decisions</span></div>
+    <div class="kpi hl"><b>{base_total}</b><span>baseline integrity (pi-1.0)</span></div>
+    <div class="kpi hl"><b>{amb_total}</b><span>ambition ({amb_status[:22]})</span></div>
     <div class="kpi"><b>{c['studies']}</b><span>studies</span></div>
+    <div class="kpi"><b>{c['runs']}</b><span>runs</span></div>
+    <div class="kpi"><b>{c['grades']}</b><span>gradings</span></div>
+    <div class="kpi"><b>{c['engine']}</b><span>engine commits</span></div>
+    <div class="kpi"><b>{c['events']}</b><span>total events</span></div>
   </div>
+
+  <h2>Trial phases</h2>
+  <div class="pstrip">{phase_html or '<span class="empty">—</span>'}</div>
+
+  <div class="cols2">
+    <div class="panel"><h3>Baseline integrity <span class="meta">pi-1.0 · {base_total}</span></h3>
+      {base_bars or '<span class="empty">no baseline recorded</span>'}</div>
+    <div class="panel"><h3>Scientific ambition <span class="meta amber">{amb_total} · {amb_status}</span></h3>
+      {amb_bars}{amb_gap}</div>
+  </div>
+
+  <div class="cols2">
+    <div class="panel"><h3>Explanation / frameworks <span class="meta">{_esc(sci.get('lifecycle_stage') or '')}</span></h3>
+      <div class="claim">{_esc((sdata.get('narrative') or {}).get('main_claim') or '')}</div>{fw_html}</div>
+    <div class="panel"><h3>Discovery arc</h3><div class="arc2">{arc_html or '<span class="empty">—</span>'}</div></div>
+  </div>
+
+  <h2>Run-backed evidence <span class="meta">final butyrate (mM) by condition</span></h2>
+  <div class="panel">{chart_svg}</div>
 
   <h2>Accumulation over time</h2>
   <div class="panel">{_accum_svg(data['accumulation'], data['event_kinds'])}</div>
