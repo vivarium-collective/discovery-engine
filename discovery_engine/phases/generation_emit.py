@@ -124,8 +124,13 @@ def _gate_for(rkind: str, gates: GateConfig, *, resolved: bool) -> str:
     approve it), it is simply no longer autonomous work. Every other kind keeps its
     configured gate; interpreting findings / resolving decisions on a resolved
     investigation is still valid. ``resolved`` is supplied by the caller from its
-    closure signal (see ``investigate`` / ``campaign``)."""
-    if resolved and rkind == "author_tests":
+    closure signal (see ``investigate`` / ``campaign``).
+
+    The §7 rule is a DEFAULT, not a mandate: an EXPLICIT per-investigation gate for
+    ``author_tests`` (``gates.by_kind["author_tests"]``) still wins — an author who
+    deliberately set it ``auto`` knows their investigation, so we don't override it."""
+    if (resolved and rkind == "author_tests"
+            and "author_tests" not in (gates.by_kind or {})):
         return "review"
     return gates.resolve(rkind)
 

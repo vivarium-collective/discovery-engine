@@ -50,6 +50,11 @@ def test_resolved_investigation_gates_author_tests_to_review():
     # the flag touches ONLY author_tests — other kinds are unchanged under resolved
     assert generation_requests([_opp("build_viz")], resolved=True)[0].gate == "auto"     # visualize stays auto
     assert generation_requests([_opp("synthesize")], resolved=True)[0].gate == "review"  # interpret_finding already review
+    # an EXPLICIT per-investigation author_tests gate wins over the §7 default (the gate
+    # is a default, not a mandate — a deliberate override is honoured even when resolved).
+    forced = generation_requests([author], gates=GateConfig(by_kind={"author_tests": "auto"}),
+                                 resolved=True)[0]
+    assert forced.gate == "auto"
 
 
 def test_carries_target_value_rationale_provenance_and_gate():
