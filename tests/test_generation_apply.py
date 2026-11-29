@@ -90,12 +90,23 @@ def test_apply_author_tests_appends_and_is_idempotent(tmp_path):
 def test_apply_author_tests_malformed_raises(tmp_path):
     ws = _ws(tmp_path)
     req = GenerationRequest(kind="author_tests", target="s1", produces="behavior_tests[]")
-    with pytest.raises(ValueError):                  # no named tests
+    with pytest.raises(ValueError):                  # no named tests -> genuinely malformed
         apply_result(req, GenerationResult(request_id=req.id, artifact={"study": "s1", "tests": []}),
                      ws_root=ws, inv_slug="demo")
-    with pytest.raises(ValueError):                  # no study
-        apply_result(req, GenerationResult(request_id=req.id, artifact={"tests": [{"name": "t"}]}),
-                     ws_root=ws, inv_slug="demo")
+    # NB: a missing `study` is no longer malformed — the engine defaults it from the request
+    # target (always present); see test_apply_author_tests_defaults_study_from_request_target.
+
+
+def test_apply_author_tests_defaults_study_from_request_target(tmp_path):
+    """A filler that omits `study` from the author_tests artifact still applies — the engine
+    defaults it from the request target (the study the gate/question is on), rather than rejecting
+    an otherwise-valid artifact (the #5 residual: /viva:reason sometimes omits the study)."""
+    ws = _ws(tmp_path)
+    req = GenerationRequest(kind="author_tests", target="s1", produces="behavior_tests[]")
+    out = apply_result(req, GenerationResult(request_id=req.id,
+                       artifact={"tests": [{"name": "t-injected"}]}),  # no `study`
+                       ws_root=ws, inv_slug="demo")
+    assert out["status"] == "applied" and "behavior_tests[t-injected]" in out["applied_to"]
 
 
 def test_apply_explain_sets_finding_explanation_and_never_clobbers(tmp_path):
