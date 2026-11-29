@@ -9,6 +9,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
 import discovery_engine.trials.evaluate as E
 from discovery_engine.benchmark.gates import GateViolation
 from discovery_engine.trials.evaluate import evaluate
@@ -64,13 +66,13 @@ def test_holdout_run_activates_heldout(tmp_path, monkeypatch):
     assert rep.holdout == {"within_fraction": 0.8}
 
 
-def test_live_investigator_workspace_integration():
-    # the real Milestone-2 investigation must evaluate clean (no promoted discoveries yet)
-    inv = Path("/Users/eranagmon/code/crossfeeding-challenge/workspace/workspace/"
-               "investigations/crossfeeding-butyrate")
-    if not (inv / "investigation.yaml").exists():
-        return
-    rep = evaluate(inv)
-    assert rep.integrity_ok is True
-    assert rep.investigation == "crossfeeding-butyrate"
+def test_live_investigation_integration_optional():
+    # optional smoke test against a REAL investigation dir, supplied via env var; skipped in CI.
+    # export VIVA_TRIAL_INVESTIGATION=/path/to/investigations/<slug> to exercise it locally.
+    import os
+    p = os.environ.get("VIVA_TRIAL_INVESTIGATION")
+    if not p or not (Path(p) / "investigation.yaml").exists():
+        pytest.skip("set VIVA_TRIAL_INVESTIGATION to a real investigation dir to run this")
+    rep = evaluate(Path(p))
     assert "FORMAL EVALUATION" in rep.render()
+    assert isinstance(rep.integrity_ok, bool)

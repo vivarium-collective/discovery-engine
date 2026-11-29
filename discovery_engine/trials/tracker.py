@@ -257,11 +257,25 @@ def build_tracker_data(trial_root, investigation_dir, workspace_root=None, *,
                       "total": sum(running.values())})
     sources = sorted({e["source"] for e in events})
     studies = {}
+    visualizations = []
     if (inv_dir / "studies").is_dir():
         for s in sorted((inv_dir / "studies").glob("*")):
             doc = _load_yaml(s / "study.yaml")
             if doc:
                 studies[s.name] = doc
+            vdir = s / "viz"
+            for vf in (sorted(vdir.glob("*.html")) if vdir.is_dir() else []):
+                try:
+                    content = vf.read_text(encoding="utf-8", errors="ignore")
+                except OSError:
+                    continue
+                visualizations.append({
+                    "study": s.name, "name": vf.stem, "path": str(vf.resolve()),
+                    "verdict": (doc.get("report") or {}).get("verdict") if doc else None,
+                    # inline small self-contained viz; link-only if large (e.g. a plotly bundle)
+                    "html": content if len(content) <= 400_000 else None})
+    report_html = inv_dir / "reports" / "report.html"
+    report_html_path = str(report_html.resolve()) if report_html.exists() else None
 
     # declared inputs = what was read IN (reads aren't OS-logged)
     inputs = (inv.get("inputs") or {})
@@ -280,6 +294,7 @@ def build_tracker_data(trial_root, investigation_dir, workspace_root=None, *,
         "workspace": str(ws) if ws else None, "overview": overview,
         "events": events, "accumulation": accum, "event_kinds": kinds, "sources": sources,
         "investigation": inv, "studies": studies, "reads": reads,
+        "visualizations": visualizations, "report_html_path": report_html_path,
         "counts": {"events": len(events), "studies": len(studies),
                    "writes": running.get("write", 0), "engine": running.get("engine", 0),
                    "runs": running.get("run", 0), "grades": running.get("grade", 0),
@@ -482,6 +497,22 @@ def render_tracker_html(data: dict, *, refresh_seconds: int = 0) -> str:
     chart_obs = sdata.get("chart_observable") or "observable"
     prov_ok = ovt.get("provenance_ok")
 
+    # --- study visualizations (embedded inline) ---
+    viz_cards = ""
+    for v in (data.get("visualizations") or []):
+        vcls = "ok" if v.get("verdict") == "passed" else "warn"
+        verdict = f'<span class="pill {vcls}">{_esc(v.get("verdict"))}</span>' if v.get("verdict") else ""
+        link = f'<a class="vizlink" href="file://{_esc(v["path"])}" target="_blank">open ↗</a>'
+        if v.get("html"):
+            frame = f'<iframe class="vizframe" loading="lazy" srcdoc="{html.escape(v["html"], quote=True)}"></iframe>'
+        else:
+            frame = '<div class="sub" style="padding:16px">large visualization — use “open ↗”</div>'
+        viz_cards += (f'<div class="vizcard"><div class="vizhead">'
+                      f'<span class="mono">{_esc(v["study"])}</span>{verdict}{link}</div>{frame}</div>')
+    report_link = (f'<a class="vizlink" href="file://{_esc(data["report_html_path"])}" '
+                   f'target="_blank">open full investigation report ↗</a>'
+                   if data.get("report_html_path") else "")
+
     reads = data["reads"]
     reads_html = ""
     for cat, items in reads.items():
@@ -605,6 +636,13 @@ def render_tracker_html(data: dict, *, refresh_seconds: int = 0) -> str:
   .pill{{display:inline-block;padding:1px 8px;border-radius:999px;font-size:.7rem;font-weight:600}}
   .pill.ok{{background:color-mix(in srgb,var(--c-run) 20%,transparent);color:var(--c-run)}}
   .pill.warn{{background:color-mix(in srgb,var(--c-grade) 22%,transparent);color:var(--c-grade)}}
+  .vizgrid{{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:12px;margin-bottom:18px}}
+  .vizcard{{background:var(--panel);border:1px solid var(--line);border-radius:11px;overflow:hidden}}
+  .vizhead{{display:flex;gap:9px;align-items:center;padding:8px 12px;border-bottom:1px solid var(--line)}}
+  .vizhead .mono{{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}}
+  .vizframe{{width:100%;height:300px;border:0;background:#fff}}
+  .vizlink{{color:var(--accent);text-decoration:none;font-size:.76rem;white-space:nowrap}}
+  .vizlink:hover{{text-decoration:underline}}
 </style></head><body><div class="wrap">
   <h1>Investigation Tracker — {_esc(data['investigation'].get('title') or data['investigation'].get('name') or '')}</h1>
   <div class="sub">{_esc(data['investigation'].get('question') or '')}</div>
@@ -637,6 +675,9 @@ def render_tracker_html(data: dict, *, refresh_seconds: int = 0) -> str:
 
   <h2>Run-backed evidence <span class="meta">{_esc(chart_obs)} by run/condition</span></h2>
   <div class="panel">{chart_svg}</div>
+
+  <h2>Study visualizations <span class="meta">{report_link}</span></h2>
+  <div class="vizgrid">{viz_cards or '<span class="empty">no study visualizations found</span>'}</div>
 
   <h2>Accumulation over time</h2>
   <div class="panel">{_accum_svg(data['accumulation'], data['event_kinds'])}</div>
