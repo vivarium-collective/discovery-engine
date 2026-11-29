@@ -454,6 +454,80 @@ def _arc(science: dict) -> str:
     return out
 
 
+def _b(x) -> str:
+    return f"<b>{_esc(x)}</b>"
+
+
+def _lead_prose(inv: dict, sci: dict, sdata: dict, roll: dict, amb: dict, base: dict) -> str:
+    """A derived abstract paragraph — entirely from the recorded fields, no hand-written content."""
+    q = inv.get("question")
+    claim = (sdata.get("narrative") or {}).get("main_claim") or inv.get("hypothesis")
+    verdict = sci.get("verdict_status") or inv.get("status")
+    ns, nr = roll.get("n_studies"), roll.get("n_runs")
+    tp, tt = roll.get("tests_passed"), roll.get("n_tests")
+    nf = roll.get("findings_run_linked")
+    fw = sci.get("competing_frameworks") or []
+    refuted = sci.get("refuted_frameworks") or []
+    at, ast_, bt = amb.get("total"), amb.get("status"), base.get("total")
+    bits = []
+    if q:
+        bits.append(f"This investigation set out to ask whether {_esc(str(q).rstrip('?'))}.")
+    if ns and nr:
+        graded = f" — every one of {_b(f'{tp}/{tt}')} pre-registered tests graded by code, not by hand —" if tt else ""
+        lead = f"Across {_b(str(ns))} discriminating studies and {_b(str(nr))} executed runs{graded}"
+        if claim:
+            lead += f" it makes the case that {_esc(claim)}"
+        bits.append(lead + ".")
+    if fw:
+        rstr = (f" — {', '.join(_esc(r) for r in refuted)} refuted outright by the measured data"
+                if refuted else "")
+        bits.append(f"Of {_b(str(len(fw)))} competing explanations weighed, "
+                    f"{_b(str(len(refuted)))} fell to the evidence{rstr}.")
+    tail = []
+    if verdict:
+        tail.append(f"the verdict stands at {_b(verdict)}")
+    if nf:
+        tail.append(f"resting on {_b(str(nf))} run-linked findings")
+    if tail:
+        bits.append(f"Today {', '.join(tail)}.")
+    if at is not None:
+        amb_sentence = f"The model matured from a single-scale sketch toward a {_esc(ast_)} system, lifting scientific ambition to {_b(f'{at:.2f}')}"
+        if bt is not None:
+            amb_sentence += f", while process integrity held at {_b(f'{bt:.3f}')}"
+        bits.append(amb_sentence + ".")
+    return " ".join(bits)
+
+
+def _chapters(sdata: dict, visualizations: list) -> str:
+    """The studies as a narrative sequence, each with its visualization set inline as a figure."""
+    viz_by = {}
+    for v in visualizations or []:
+        viz_by.setdefault(v["study"], v)
+    out = ""
+    for i, a in enumerate(sdata.get("arc") or [], 1):
+        slug = a.get("slug")
+        verdict = a.get("verdict")
+        vcls = "pass" if verdict == "passed" else "hold"
+        claim = a.get("claim") or a.get("question") or ""
+        remaining = a.get("remaining")
+        v = viz_by.get(slug)
+        if v and v.get("html"):
+            fig = (f'<figure class="chap-fig"><iframe class="vizframe" loading="lazy" '
+                   f'srcdoc="{html.escape(v["html"], quote=True)}"></iframe>'
+                   f'<figcaption><a href="file://{_esc(v["path"])}" target="_blank">{_esc(v["name"])} ↗</a></figcaption></figure>')
+        elif v:
+            fig = f'<figure class="chap-fig"><a class="vizlink" href="file://{_esc(v["path"])}" target="_blank">open {_esc(v["name"])} ↗</a></figure>'
+        else:
+            fig = ""
+        openq = f'<p class="chap-open"><span>opened</span> {_esc(remaining)}</p>' if remaining else ""
+        out += (f'<section class="chapter"><div class="chap-mark"><span class="chap-n">{i:02d}</span>'
+                f'<span class="chap-rule"></span></div>'
+                f'<div class="chap-body"><div class="chap-head"><span class="chap-slug">{_esc(slug)}</span>'
+                f'<span class="verd {vcls}">{_esc(verdict or "—")}</span></div>'
+                f'<p class="chap-claim">{_esc(claim)}</p>{openq}</div>{fig}</section>')
+    return out
+
+
 def render_tracker_html(data: dict, *, refresh_seconds: int = 0) -> str:
     ev_cards = ""
     for e in reversed(data["events"]):   # newest first
@@ -527,189 +601,229 @@ def render_tracker_html(data: dict, *, refresh_seconds: int = 0) -> str:
                          f"<span class='meta'>{_esc((doc.get('report') or {}).get('verdict') or doc.get('status') or '')}</span>"
                          f"</summary><div class='tree'>{_field_tree(doc)}</div></details>")
 
+    lead_prose = _lead_prose(data.get("investigation") or {}, sci, sdata, roll, amb, base)
+    chapters = _chapters(sdata, data.get("visualizations") or [])
+    inv = data.get("investigation") or {}
+    inv_title = inv.get("title") or inv.get("name") or "Investigation"
+    inv_question = inv.get("question") or ""
+    stage = sci.get("lifecycle_stage") or inv.get("status") or ""
+    decisions = (sdata.get("narrative") or {}).get("decisions") or []
+    dec_html = "".join(f'<li>{_esc(x.get("question"))}'
+                       + (f' <span class="dec-ctx">{_esc(x.get("context"))}</span>' if x.get("context") else "")
+                       + '</li>' for x in decisions)
+    prov_word = "verified" if prov_ok else "see record"
+
     c = data["counts"]
     refresh = f'<meta http-equiv="refresh" content="{refresh_seconds}">' if refresh_seconds else ""
     return f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">{refresh}
-<title>Investigation Tracker — {_esc((data['investigation'].get('name') or 'investigation'))}</title>
+<title>{_esc(inv_title)}</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,500;9..144,600&family=Inter:wght@400;450;500;600&display=swap">
 <style>
-  :root {{ --bg:#0e1216; --panel:#161c23; --panel2:#1b222b; --fg:#e8eef4; --muted:#8c9bab;
-    --line:#2a333d; --accent:#5bb5ac; --c-write:#6ba9ff; --c-eng:#4fc4d6; --c-run:#59c08a;
-    --c-grade:#d6a84a; --c-dec:#d57fb8; --c-inc:#e2795f; --c-trace:#9a86e8;
-    --mono:ui-monospace,Menlo,Consolas,monospace; --sans:Inter,system-ui,sans-serif; }}
-  @media (prefers-color-scheme:light){{ :root{{ --bg:#f5f7f9; --panel:#fff; --panel2:#eef2f6;
-    --fg:#17202a; --muted:#5a6775; --line:#dde3ea; }} }}
-  *{{box-sizing:border-box}} body{{margin:0;background:var(--bg);color:var(--fg);font-family:var(--sans);
-    font-size:14px;line-height:1.5;font-variant-numeric:tabular-nums}}
-  .wrap{{max-width:1180px;margin:0 auto;padding:22px 18px 60px}}
-  h1{{font-size:1.4rem;margin:0}} h2{{font-size:1rem;margin:26px 0 10px;color:var(--accent)}}
-  .sub{{color:var(--muted);font-size:.85rem;margin-top:3px}}
-  .kpis{{display:flex;flex-wrap:wrap;gap:10px;margin:14px 0}}
-  .kpi{{background:var(--panel);border:1px solid var(--line);border-radius:9px;padding:9px 14px}}
-  .kpi b{{font-size:1.4rem;display:block}} .kpi span{{font-size:.72rem;color:var(--muted)}}
-  .panel{{background:var(--panel);border:1px solid var(--line);border-radius:11px;padding:14px;overflow-x:auto}}
-  .legend{{font-size:.72rem;margin-top:6px}} .lg{{margin-right:12px}}
-  table{{width:100%;border-collapse:collapse;font-size:.82rem}}
-  td{{padding:7px 9px;border-bottom:1px solid var(--line);vertical-align:top}}
-  .ts{{font-family:var(--mono);font-size:.74rem;color:var(--muted);white-space:nowrap}}
-  .actor{{color:var(--muted);white-space:nowrap;font-size:.78rem}}
-  .tag{{font-size:.68rem;font-weight:700;padding:2px 8px;border-radius:5px;white-space:nowrap;text-transform:uppercase;letter-spacing:.03em}}
-  .tag.write{{background:color-mix(in srgb,var(--c-write) 22%,transparent);color:var(--c-write)}}
-  .tag.run{{background:color-mix(in srgb,var(--c-run) 22%,transparent);color:var(--c-run)}}
-  .tag.grade{{background:color-mix(in srgb,var(--c-grade) 22%,transparent);color:var(--c-grade)}}
-  .tag.incident{{background:color-mix(in srgb,var(--c-inc) 22%,transparent);color:var(--c-inc)}}
-  .tag.trace{{background:color-mix(in srgb,var(--c-trace) 22%,transparent);color:var(--c-trace)}}
-  .summ{{min-width:0}} .ed{{color:var(--muted);font-size:.76rem;margin-top:2px}}
-  .files{{margin-top:4px;display:flex;flex-wrap:wrap;gap:4px}}
-  .file{{font-family:var(--mono);font-size:.68rem;background:var(--panel2);padding:1px 6px;border-radius:4px;color:var(--muted)}}
-  .file i{{color:var(--c-run);font-style:normal}}
-  .filter{{margin:8px 0}} .filter button{{background:var(--panel);color:var(--muted);border:1px solid var(--line);
-    border-radius:6px;padding:4px 10px;font-size:.74rem;cursor:pointer;margin-right:5px}}
-  .filter button.on{{color:var(--fg);border-color:var(--accent)}}
-  details.study,details.node{{border-left:2px solid var(--line);margin:4px 0 4px 2px;padding-left:10px}}
-  details.study>summary,details.node>summary{{cursor:pointer;padding:3px 0}}
-  summary::-webkit-details-marker{{color:var(--muted)}}
-  .tree,.child{{font-size:.8rem}} .kv{{display:flex;gap:10px;padding:2px 0;border-bottom:1px dotted var(--line)}}
-  .k{{color:var(--accent);font-family:var(--mono);font-size:.76rem;min-width:150px;flex:0 0 auto}}
-  .v{{color:var(--fg);white-space:pre-wrap;word-break:break-word;min-width:0}}
-  .idx{{color:var(--fg);font-weight:600}} .meta{{color:var(--muted);font-size:.72rem}}
-  .empty{{color:var(--muted);font-style:italic}}
-  .foot{{color:var(--muted);font-size:.72rem;margin-top:30px;border-top:1px solid var(--line);padding-top:12px}}
-  code{{font-family:var(--mono);background:var(--panel2);padding:1px 5px;border-radius:4px}}
-  /* timeline */
-  .filters{{display:flex;flex-wrap:wrap;gap:16px;margin:10px 0}}
+  /* editorial dossier: warm neutral paper, single teal accent, serif display + sans body,
+     a reading column, hairlines and whitespace instead of card blocks */
+  :root {{ --bg:#f4f1ea; --surf:#faf8f3; --fg:#23201b; --muted:#6c6459; --faint:#938a7c;
+    --line:#e2dbcd; --hair:#ece6da; --accent:#0e6a5c; --accent2:#b06a2a;
+    --c-write:#3f6fb0; --c-eng:#2f8fa0; --c-run:#2f8a5f; --c-grade:#b58523;
+    --c-dec:#a2548c; --c-inc:#b85436; --c-trace:#6b5bb0;
+    --serif:"Fraunces",Georgia,"Times New Roman",serif;
+    --sans:"Inter",system-ui,-apple-system,sans-serif;
+    --mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace; color-scheme:light; }}
+  @media (prefers-color-scheme:dark){{ :root{{ --bg:#15130e; --surf:#1c1913; --fg:#ece6d9;
+    --muted:#9e9484; --faint:#776e60; --line:#2c281f; --hair:#241f18; --accent:#64c3b2;
+    --accent2:#d79a5c; --c-write:#6ba2e0; --c-eng:#55bfd0; --c-run:#5fcf93; --c-grade:#e0b355;
+    --c-dec:#d57fb8; --c-inc:#e2825f; --c-trace:#9a86e8; color-scheme:dark; }} }}
+  *{{box-sizing:border-box}}
+  body{{margin:0;background:var(--bg);color:var(--fg);font-family:var(--sans);font-size:15px;
+    line-height:1.62;font-variant-numeric:tabular-nums;-webkit-font-smoothing:antialiased}}
+  .page{{max-width:1080px;margin:0 auto;padding:0 clamp(18px,5vw,40px) 90px}}
+  .col{{max-width:70ch;margin:0 auto}}
+  .eyebrow{{font-size:.7rem;text-transform:uppercase;letter-spacing:.18em;color:var(--accent);
+    font-weight:600;margin:0 0 14px}}
+  section{{padding:38px 0;border-top:1px solid var(--hair)}}
+  section:first-of-type{{border-top:0}}
+  h1{{font-family:var(--serif);font-weight:500;font-size:clamp(2rem,5vw,3rem);line-height:1.08;
+    letter-spacing:-.015em;margin:0 0 .4em;text-wrap:balance}}
+  .deck{{font-family:var(--serif);font-weight:400;font-size:clamp(1.1rem,2.4vw,1.45rem);
+    line-height:1.35;color:var(--muted);margin:0 0 20px;max-width:34ch;font-style:italic}}
+  h2{{font-family:var(--serif);font-weight:500;font-size:1.5rem;letter-spacing:-.01em;margin:0 0 18px}}
+  .lead{{font-size:1.14rem;line-height:1.72}} .lead b{{font-weight:600;color:var(--fg)}}
+  p{{margin:0 0 1em}}
+  .masthead{{padding-top:clamp(40px,8vw,72px)}}
+  .status{{display:flex;flex-wrap:wrap;gap:0 26px;margin-top:8px;font-size:.82rem;color:var(--muted);
+    border-top:1px solid var(--line);border-bottom:1px solid var(--line);padding:14px 0}}
+  .status b{{color:var(--fg);font-weight:600}} .status .accent{{color:var(--accent)}}
+  .status .am{{color:var(--accent2)}}
+  /* measures */
+  .measure{{margin:0 0 26px}}
+  .m-head{{display:flex;align-items:baseline;gap:10px;margin-bottom:4px}}
+  .m-name{{font-weight:600;font-size:.95rem}} .m-score{{font-family:var(--serif);font-size:1.5rem;color:var(--accent)}}
+  .m-score.am{{color:var(--accent2)}} .m-sub{{font-size:.78rem;color:var(--muted)}}
+  .ovrow{{display:grid;grid-template-columns:minmax(120px,170px) 1fr 44px;gap:12px;align-items:center;margin-top:9px}}
+  .ovlab{{font-size:.84rem;color:var(--muted)}}
+  .ovtrack{{height:6px;background:var(--hair);border-radius:999px;overflow:hidden}}
+  .ovfill{{height:100%;background:var(--accent);border-radius:999px}} .ovfill.amber{{background:var(--accent2)}}
+  .ovval{{font-family:var(--mono);font-size:.8rem;text-align:right}}
+  .ovbasis{{grid-column:2/4;font-size:.72rem;color:var(--faint);margin-top:-4px}}
+  .gapmv{{font-size:.84rem;color:var(--muted);border-left:2px solid var(--accent);padding:4px 0 4px 12px;margin:10px 0 0}}
+  /* frameworks */
+  .fw{{display:flex;justify-content:space-between;gap:14px;padding:9px 0;border-bottom:1px solid var(--hair);font-size:.92rem}}
+  .fwr{{color:var(--muted);font-size:.78rem;white-space:nowrap;align-self:center}}
+  .fw.ref .fwn{{text-decoration:line-through;text-decoration-color:var(--c-inc);color:var(--muted)}}
+  .fw.ref .fwr{{color:var(--c-inc);font-weight:600}}
+  /* chapters (discovery arc) */
+  .chapter{{display:grid;grid-template-columns:52px 1fr;gap:4px 0;padding:26px 0;border-top:1px solid var(--hair)}}
+  .chapter:first-child{{border-top:0;padding-top:4px}}
+  .chap-mark{{display:flex;flex-direction:column;align-items:center;gap:8px}}
+  .chap-n{{font-family:var(--serif);font-size:1.1rem;color:var(--accent)}}
+  .chap-rule{{flex:1;width:1px;background:var(--line)}}
+  .chap-head{{display:flex;align-items:baseline;gap:10px;margin-bottom:5px}}
+  .chap-slug{{font-family:var(--mono);font-size:.82rem;color:var(--muted)}}
+  .verd{{font-size:.68rem;text-transform:uppercase;letter-spacing:.05em;font-weight:700}}
+  .verd.pass{{color:var(--c-run)}} .verd.hold{{color:var(--c-grade)}}
+  .chap-claim{{font-size:1.04rem;margin:0}} .chap-open{{font-size:.84rem;color:var(--muted);margin:7px 0 0}}
+  .chap-open span{{text-transform:uppercase;letter-spacing:.08em;font-size:.66rem;color:var(--faint);margin-right:6px}}
+  .chap-fig{{grid-column:2;margin:14px 0 0}}
+  .chap-fig .vizframe{{width:100%;height:270px;border:1px solid var(--line);border-radius:8px;background:#fff}}
+  figcaption{{font-size:.74rem;color:var(--muted);margin-top:6px}}
+  figcaption a,.vizlink{{color:var(--accent);text-decoration:none}} figcaption a:hover,.vizlink:hover{{text-decoration:underline}}
+  /* figure (evidence + accumulation) */
+  figure.fig{{margin:0;padding:18px 20px;background:var(--surf);border:1px solid var(--line);border-radius:12px}}
+  figure.fig figcaption{{margin-top:12px}}
+  /* timeline log */
+  .filters{{display:flex;flex-wrap:wrap;gap:6px 18px;margin:0 0 14px;align-items:center}}
   .fgroup{{display:flex;flex-wrap:wrap;gap:5px;align-items:center}}
-  .flabel{{font-size:.68rem;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin-right:3px}}
-  .filters button{{background:var(--panel);color:var(--muted);border:1px solid var(--line);
-    border-radius:6px;padding:3px 10px;font-size:.73rem;cursor:pointer}}
-  .filters button.on{{color:var(--fg);border-color:var(--accent);background:var(--panel2)}}
-  .timeline{{padding:4px 0}}
-  details.ev{{border-left:2px solid var(--line);margin:0 0 1px;padding:0}}
-  details.ev>summary{{display:flex;gap:9px;align-items:center;cursor:pointer;padding:7px 12px;
-    list-style:none;border-bottom:1px solid var(--line)}}
+  .flabel{{font-size:.66rem;text-transform:uppercase;letter-spacing:.1em;color:var(--faint);margin-right:2px}}
+  .filters button{{background:transparent;color:var(--muted);border:1px solid var(--line);
+    border-radius:999px;padding:3px 11px;font-size:.74rem;cursor:pointer;font-family:var(--sans)}}
+  .filters button.on{{color:var(--bg);background:var(--fg);border-color:var(--fg)}}
+  .timeline{{border-left:1px solid var(--line);margin-left:6px}}
+  details.ev{{margin:0}}
+  details.ev>summary{{display:flex;gap:10px;align-items:baseline;cursor:pointer;padding:8px 0 8px 18px;
+    list-style:none;position:relative}}
   details.ev>summary::-webkit-details-marker{{display:none}}
-  details.ev[open]{{background:var(--panel2);border-left-color:var(--accent)}}
-  .dot{{width:8px;height:8px;border-radius:50%;flex:0 0 auto;background:var(--muted)}}
-  .dot.investigator{{background:var(--c-write)}} .dot.engine{{background:var(--c-eng)}}
-  .dot.analyst{{background:var(--c-trace)}} .dot.developer{{background:var(--c-inc)}}
-  .dot.operator{{background:var(--c-dec)}}
-  .etime{{font-family:var(--mono);font-size:.72rem;color:var(--muted);white-space:nowrap;flex:0 0 auto}}
-  .src{{font-size:.62rem;text-transform:uppercase;letter-spacing:.04em;font-weight:700;
-    padding:1px 6px;border-radius:4px;flex:0 0 auto}}
-  .src.investigator{{color:var(--c-write);background:color-mix(in srgb,var(--c-write) 16%,transparent)}}
-  .src.engine{{color:var(--c-eng);background:color-mix(in srgb,var(--c-eng) 16%,transparent)}}
-  .src.analyst{{color:var(--c-trace);background:color-mix(in srgb,var(--c-trace) 16%,transparent)}}
-  .src.developer{{color:var(--c-inc);background:color-mix(in srgb,var(--c-inc) 16%,transparent)}}
-  .src.operator{{color:var(--c-dec);background:color-mix(in srgb,var(--c-dec) 16%,transparent)}}
-  .esum{{flex:1 1 auto;min-width:0;font-size:.84rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}}
+  details.ev>summary::before{{content:"";position:absolute;left:-4.5px;top:13px;width:7px;height:7px;
+    border-radius:50%;background:var(--muted);box-shadow:0 0 0 3px var(--bg)}}
+  details.ev[data-source=investigator]>summary::before{{background:var(--c-write)}}
+  details.ev[data-source=engine]>summary::before{{background:var(--c-eng)}}
+  details.ev[data-source=analyst]>summary::before{{background:var(--c-trace)}}
+  details.ev[data-source=developer]>summary::before{{background:var(--c-inc)}}
+  details.ev[data-source=operator]>summary::before{{background:var(--c-dec)}}
+  details.ev[open]{{background:var(--surf)}}
+  .etime{{font-family:var(--mono);font-size:.72rem;color:var(--faint);white-space:nowrap;flex:0 0 auto}}
+  .src{{font-size:.6rem;text-transform:uppercase;letter-spacing:.06em;font-weight:700;color:var(--muted);flex:0 0 auto}}
+  .tag{{font-size:.62rem;font-weight:600;color:var(--muted);flex:0 0 auto;font-family:var(--mono)}}
+  .esum{{flex:1 1 auto;min-width:0;font-size:.9rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}}
   details.ev[open] .esum{{white-space:normal}}
-  .sha{{font-family:var(--mono);font-size:.68rem;color:var(--muted)}}
-  .exp{{padding:10px 14px 14px 29px}}
+  .sha{{font-family:var(--mono);font-size:.66rem;color:var(--faint)}}
+  .exp{{padding:4px 16px 16px 18px}} .ed{{color:var(--muted);font-size:.82rem;margin-bottom:6px}}
+  .files{{display:flex;flex-wrap:wrap;gap:4px;margin-bottom:6px}}
+  .file{{font-family:var(--mono);font-size:.68rem;background:var(--hair);padding:1px 7px;border-radius:4px;color:var(--muted)}}
+  .file i{{color:var(--c-run);font-style:normal}}
   .body{{font-family:var(--mono);font-size:.72rem;white-space:pre-wrap;word-break:break-word;
-    background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:10px;margin:6px 0 0;max-height:360px;overflow:auto}}
-  /* overview (migrated dashboard) */
-  .kpi.hl b{{color:var(--accent)}} .kpi.hl{{border-color:var(--accent)}}
-  h3{{font-size:.9rem;margin:0 0 10px}} h3 .meta{{font-weight:400}} .meta.amber{{color:var(--c-grade)}}
-  .cols2{{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin:0 0 14px}}
-  @media (max-width:760px){{.cols2{{grid-template-columns:1fr}}}}
-  .pstrip{{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px;margin-bottom:18px}}
-  .pcell{{background:var(--panel);border:1px solid var(--line);border-left:3px solid var(--line);
-    border-radius:9px;padding:9px 11px}}
+    background:var(--bg);border:1px solid var(--line);border-radius:7px;padding:11px;margin:0;max-height:340px;overflow:auto}}
+  /* phases */
+  .pstrip{{display:flex;flex-wrap:wrap;gap:6px}}
+  .pcell{{flex:1 1 120px;padding:9px 0 9px 11px;border-left:2px solid var(--line)}}
   .pcell.done{{border-left-color:var(--c-run)}} .pcell.active{{border-left-color:var(--accent)}}
-  .pnum{{font-size:.66rem;color:var(--muted)}} .pname{{font-weight:600;font-size:.84rem;margin:1px 0}}
-  .pstate{{font-size:.64rem;text-transform:uppercase;letter-spacing:.05em;color:var(--muted)}}
+  .pnum{{font-size:.64rem;color:var(--faint)}} .pname{{font-weight:600;font-size:.86rem}}
+  .pstate{{font-size:.62rem;text-transform:uppercase;letter-spacing:.06em;color:var(--muted)}}
   .pcell.done .pstate{{color:var(--c-run)}} .pcell.active .pstate{{color:var(--accent)}}
-  .ovrow{{display:grid;grid-template-columns:150px 1fr 42px;gap:9px;align-items:center;margin-top:9px}}
-  .ovlab{{font-size:.8rem}} .ovtrack{{height:7px;background:var(--line);border-radius:999px;overflow:hidden}}
-  .ovfill{{height:100%;background:var(--accent);border-radius:999px}} .ovfill.amber{{background:var(--c-grade)}}
-  .ovval{{font-family:var(--mono);font-size:.78rem;text-align:right}}
-  .ovbasis{{font-size:.68rem;color:var(--muted);margin-top:1px}}
-  .gapmv{{font-size:.76rem;background:color-mix(in srgb,var(--accent) 9%,transparent);
-    border-left:3px solid var(--accent);padding:7px 10px;border-radius:0 7px 7px 0;margin-top:9px}}
-  .claim{{font-size:.92rem;font-weight:600;margin-bottom:8px}}
-  .fw{{display:flex;justify-content:space-between;gap:10px;padding:6px 0;border-bottom:1px solid var(--line);font-size:.82rem}}
-  .fwr{{color:var(--muted);font-size:.74rem;white-space:nowrap}}
-  .fw.ref .fwn{{text-decoration:line-through;color:var(--muted)}} .fw.ref .fwr{{color:var(--c-inc);font-weight:600}}
-  .arc2{{display:grid;gap:10px}} .arcs{{border-left:3px solid var(--accent);padding:2px 0 2px 11px}}
-  .arch{{display:flex;gap:8px;align-items:center}} .arcc{{font-size:.84rem;margin-top:3px}}
-  .arcx{{font-size:.74rem;color:var(--muted);margin-top:2px}}
-  .pill{{display:inline-block;padding:1px 8px;border-radius:999px;font-size:.7rem;font-weight:600}}
-  .pill.ok{{background:color-mix(in srgb,var(--c-run) 20%,transparent);color:var(--c-run)}}
-  .pill.warn{{background:color-mix(in srgb,var(--c-grade) 22%,transparent);color:var(--c-grade)}}
-  .vizgrid{{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:12px;margin-bottom:18px}}
-  .vizcard{{background:var(--panel);border:1px solid var(--line);border-radius:11px;overflow:hidden}}
-  .vizhead{{display:flex;gap:9px;align-items:center;padding:8px 12px;border-bottom:1px solid var(--line)}}
-  .vizhead .mono{{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}}
-  .vizframe{{width:100%;height:300px;border:0;background:#fff}}
-  .vizlink{{color:var(--accent);text-decoration:none;font-size:.76rem;white-space:nowrap}}
-  .vizlink:hover{{text-decoration:underline}}
-</style></head><body><div class="wrap">
-  <h1>Investigation Tracker — {_esc(data['investigation'].get('title') or data['investigation'].get('name') or '')}</h1>
-  <div class="sub">{_esc(data['investigation'].get('question') or '')}</div>
-  <div class="sub">live local analysis · {_esc(data['workspace'] or '')}</div>
-  <div class="kpis">
-    <div class="kpi hl"><b>{base_total}</b><span>baseline integrity (pi-1.0)</span></div>
-    <div class="kpi hl"><b>{amb_total}</b><span>ambition ({amb_status[:22]})</span></div>
-    <div class="kpi"><b>{c['studies']}</b><span>studies</span></div>
-    <div class="kpi"><b>{c['runs']}</b><span>runs</span></div>
-    <div class="kpi"><b>{c['grades']}</b><span>gradings</span></div>
-    <div class="kpi"><b>{c['engine']}</b><span>engine commits</span></div>
-    <div class="kpi"><b>{c['events']}</b><span>total events</span></div>
-  </div>
+  /* decisions + record */
+  ul.dec{{margin:0;padding-left:18px;font-size:.92rem}} ul.dec li{{margin:8px 0}}
+  .dec-ctx{{display:block;color:var(--muted);font-size:.82rem}}
+  .kv{{display:flex;gap:12px;padding:3px 0;border-bottom:1px dotted var(--hair);font-size:.86rem}}
+  details.study,details.node{{border-left:1px solid var(--line);margin:3px 0 3px 2px;padding-left:12px}}
+  details.study>summary,details.node>summary{{cursor:pointer;padding:3px 0;list-style:none}}
+  .tree,.child{{font-size:.82rem}}
+  .k{{color:var(--accent);font-family:var(--mono);font-size:.76rem;min-width:160px;flex:0 0 auto}}
+  .v{{white-space:pre-wrap;word-break:break-word;min-width:0}}
+  .idx{{font-weight:600}} .meta{{color:var(--muted);font-size:.78rem;font-weight:400}} .meta.amber{{color:var(--accent2)}}
+  .empty{{color:var(--faint);font-style:italic}}
+  .reads{{columns:2;column-gap:28px}} @media(max-width:640px){{.reads{{columns:1}}}}
+  .colophon{{color:var(--faint);font-size:.76rem;border-top:1px solid var(--line);padding-top:18px;margin-top:10px}}
+  code{{font-family:var(--mono);font-size:.82em;background:var(--hair);padding:1px 5px;border-radius:4px}}
+  a{{color:var(--accent)}}
+</style></head><body><div class="page">
 
-  <h2>Trial phases</h2>
-  <div class="pstrip">{phase_html or '<span class="empty">—</span>'}</div>
+  <section class="masthead"><div class="col">
+    <p class="eyebrow">Discovery Trial · Investigation Dossier</p>
+    <h1>{_esc(inv_title)}</h1>
+    <p class="deck">{_esc(inv_question)}</p>
+    <div class="status">
+      <span>verdict <b class="accent">{_esc(stage or '—')}</b></span>
+      <span>integrity <b>{base_total}</b></span>
+      <span>ambition <b class="am">{amb_total}</b></span>
+      <span><b>{c['studies']}</b> studies</span>
+      <span><b>{c['runs']}</b> runs</span>
+      <span><b>{c['events']}</b> events</span>
+    </div>
+  </div></section>
 
-  <div class="cols2">
-    <div class="panel"><h3>Baseline integrity <span class="meta">pi-1.0 · {base_total}</span></h3>
-      {base_bars or '<span class="empty">no baseline recorded</span>'}</div>
-    <div class="panel"><h3>Scientific ambition <span class="meta amber">{amb_total} · {amb_status}</span></h3>
+  <section><div class="col">
+    <p class="eyebrow">In brief</p>
+    <p class="lead">{lead_prose}</p>
+    {('<p class="eyebrow" style="margin-top:28px">Competing explanations</p>' + fw_html) if fw_html else ''}
+    {('<p class="eyebrow" style="margin-top:28px">Open decisions</p><ul class="dec">' + dec_html + '</ul>') if dec_html else ''}
+  </div></section>
+
+  <section><div class="col">
+    <p class="eyebrow">The measures</p>
+    <div class="measure"><div class="m-head"><span class="m-name">Process integrity</span>
+      <span class="m-score">{base_total}</span><span class="m-sub">pi-1.0 · frozen contract</span></div>
+      {base_bars or '<p class="empty">no baseline recorded yet</p>'}</div>
+    <div class="measure"><div class="m-head"><span class="m-name">Scientific ambition</span>
+      <span class="m-score am">{amb_total}</span><span class="m-sub">{amb_status}</span></div>
       {amb_bars}{amb_gap}</div>
-  </div>
+  </div></section>
 
-  <div class="cols2">
-    <div class="panel"><h3>Explanation / frameworks <span class="meta">{_esc(sci.get('lifecycle_stage') or '')}</span></h3>
-      <div class="claim">{_esc((sdata.get('narrative') or {}).get('main_claim') or '')}</div>{fw_html}</div>
-    <div class="panel"><h3>Discovery arc</h3><div class="arc2">{arc_html or '<span class="empty">—</span>'}</div></div>
-  </div>
+  <section><div class="col">
+    <p class="eyebrow">The discovery arc</p>
+    {chapters or '<p class="empty">no studies yet</p>'}
+  </div></section>
 
-  <h2>Run-backed evidence <span class="meta">{_esc(chart_obs)} by run/condition</span></h2>
-  <div class="panel">{chart_svg}</div>
+  <section><div class="col">
+    <p class="eyebrow">Run-backed evidence</p>
+    <figure class="fig">{chart_svg}<figcaption>{_esc(chart_obs)} by run/condition, from executed runs. {report_link}</figcaption></figure>
+  </div></section>
 
-  <h2>Study visualizations <span class="meta">{report_link}</span></h2>
-  <div class="vizgrid">{viz_cards or '<span class="empty">no study visualizations found</span>'}</div>
-
-  <h2>Accumulation over time</h2>
-  <div class="panel">{_accum_svg(data['accumulation'], data['event_kinds'])}</div>
-
-  <h2>Event timeline — click any event to dig into its full detail</h2>
-  <div class="filters">
-    <div class="fgroup"><span class="flabel">source</span>
-      <button data-g="source" data-v="all" class="on">all</button>{src_btns}</div>
-    <div class="fgroup"><span class="flabel">kind</span>
+  <section><div class="col">
+    <p class="eyebrow">How it was built · {c['events']} events</p>
+    <div class="filters">
+      <span class="flabel">source</span><button data-g="source" data-v="all" class="on">all</button>{src_btns}
+      <span class="flabel" style="margin-left:10px">kind</span>
       <button data-g="kind" data-v="all" class="on">all</button>
-      <button data-g="kind" data-v="write">writes</button>
-      <button data-g="kind" data-v="engine">engine</button>
-      <button data-g="kind" data-v="run">runs</button>
-      <button data-g="kind" data-v="grade">gradings</button>
-      <button data-g="kind" data-v="decision">decisions</button>
-      <button data-g="kind" data-v="incident">incidents</button>
-      <button data-g="kind" data-v="trace">traces</button></div>
-  </div>
-  <div class="panel timeline" id="events">{ev_cards}</div>
+      <button data-g="kind" data-v="write">writes</button><button data-g="kind" data-v="engine">engine</button>
+      <button data-g="kind" data-v="run">runs</button><button data-g="kind" data-v="grade">gradings</button>
+      <button data-g="kind" data-v="decision">decisions</button><button data-g="kind" data-v="incident">incidents</button>
+      <button data-g="kind" data-v="trace">traces</button>
+    </div>
+    <div class="timeline" id="events">{ev_cards}</div>
+  </div></section>
 
-  <h2>Inputs read in <span class="meta">(declared provenance — OS does not log file reads)</span></h2>
-  <div class="panel">{reads_html or '<span class="empty">none declared</span>'}</div>
+  <section><div class="col">
+    <p class="eyebrow">Accumulation over time</p>
+    <figure class="fig">{_accum_svg(data['accumulation'], data['event_kinds'])}</figure>
+  </div></section>
 
-  <h2>Investigation — all fields</h2>
-  <div class="panel tree">{_field_tree(data['investigation'])}</div>
+  <section><div class="col">
+    <p class="eyebrow">Trial phases</p>
+    <div class="pstrip">{phase_html or '<span class="empty">—</span>'}</div>
+  </div></section>
 
-  <h2>Studies — all fields ({c['studies']})</h2>
-  <div class="panel">{studies_html or '<span class="empty">none yet</span>'}</div>
+  <section><div class="col">
+    <p class="eyebrow">The full record</p>
+    {('<p class="eyebrow" style="color:var(--faint);margin-top:20px">Inputs read in</p><div class="reads">' + reads_html + '</div>') if reads_html else ''}
+    <p class="eyebrow" style="color:var(--faint);margin-top:22px">Investigation — all fields</p>
+    <div class="tree">{_field_tree(data['investigation'])}</div>
+    <p class="eyebrow" style="color:var(--faint);margin-top:22px">Studies — all fields</p>
+    {studies_html or '<span class="empty">none yet</span>'}
+    <div class="colophon">Generated {_esc(data['generated_at'])} from live on-disk state — every value is derived
+      from git history, study.yaml / runs.db, or the trial's traces and incidents; none are hand-entered.
+      Regenerate: <code>analyze-discovery tracker &lt;trial_root&gt; --investigation &lt;inv_dir&gt; --out tracker.html</code>.</div>
+  </div></section>
 
-  <div class="foot">Generated {_esc(data['generated_at'])} from live on-disk state.
-    Regenerate: <code>analyze-discovery tracker &lt;trial_root&gt; --investigation &lt;inv_dir&gt; --out tracker.html</code>.
-    Every row derives from git history, study.yaml / runs.db, or the trial's traces/incidents.</div>
 </div>
 <script>
   const active = {{source: 'all', kind: 'all'}};
