@@ -542,7 +542,8 @@ def render_tracker_html(data: dict, *, refresh_seconds: int = 0) -> str:
             f"<span class='etime'>{_esc(e['ts'][:19].replace('T',' '))}</span>"
             f"<span class='src {_esc(e['source'])}'>{_esc(e['source'])}</span>"
             f"<span class='tag {_esc(e['kind'])}'>{_esc(e['op'])}</span>"
-            f"<span class='esum'>{_esc(e['summary'])}{sha}</span></summary>"
+            f"<span class='esum'>{_esc(e['summary'])}{sha}</span>"
+            f"<span class='caret'>▸</span></summary>"
             f"<div class='exp'>{exp or '<span class=\"empty\">(no further detail)</span>'}</div>"
             f"</details>")
     src_btns = "".join(f'<button data-g="source" data-v="{_esc(s)}">{_esc(s)}</button>'
@@ -716,6 +717,9 @@ def render_tracker_html(data: dict, *, refresh_seconds: int = 0) -> str:
   details.ev[data-source=developer]>summary::before{{background:var(--c-inc)}}
   details.ev[data-source=operator]>summary::before{{background:var(--c-dec)}}
   details.ev[open]{{background:var(--surf2)}}
+  details.ev>summary:hover{{background:var(--surf2)}}
+  .caret{{flex:0 0 auto;color:var(--faint);font-size:.7rem;transition:transform .12s}}
+  details.ev[open] .caret{{transform:rotate(90deg);color:var(--accent)}}
   .etime{{font-family:var(--mono);font-size:.72rem;color:var(--faint);white-space:nowrap;flex:0 0 auto}}
   .src{{font-size:.58rem;text-transform:uppercase;letter-spacing:.05em;font-weight:700;color:var(--muted);flex:0 0 auto}}
   .tag{{font-size:.62rem;font-weight:600;color:var(--muted);flex:0 0 auto;font-family:var(--mono)}}
@@ -765,16 +769,16 @@ def render_tracker_html(data: dict, *, refresh_seconds: int = 0) -> str:
       <button class="iconbtn" id="theme" aria-label="toggle light/dark" title="toggle light/dark">◐</button></div>
   </div>
   <nav class="tabs" id="tabs">
-    <button class="tab on" data-tab="pane-overview">Overview</button>
+    <button class="tab on" data-tab="pane-timeline">Timeline</button>
+    <button class="tab" data-tab="pane-overview">Overview</button>
     <button class="tab" data-tab="pane-studies">Studies</button>
-    <button class="tab" data-tab="pane-timeline">Timeline</button>
     <button class="tab" data-tab="pane-evidence">Evidence</button>
     <button class="tab" data-tab="pane-record">Record</button>
   </nav>
 </header>
 <main>
 
-  <section class="tabpane" id="pane-overview">
+  <section class="tabpane" id="pane-overview" hidden>
     <div class="grid kpis">
       <div class="tile"><b class="ac">{base_total}</b><span>process integrity · pi-1.0</span></div>
       <div class="tile"><b class="am">{amb_total}</b><span>ambition · {amb_status[:26]}</span></div>
@@ -800,7 +804,7 @@ def render_tracker_html(data: dict, *, refresh_seconds: int = 0) -> str:
     <div class="grid cols">{viz_cards or '<p class="empty">no studies with visualizations yet</p>'}</div>
   </section>
 
-  <section class="tabpane" id="pane-timeline" hidden>
+  <section class="tabpane" id="pane-timeline">
     <div class="panel">
       <div class="filters">
         <span class="flabel">source</span><button data-g="source" data-v="all" class="on">all</button>{src_btns}
