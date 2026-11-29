@@ -13,9 +13,67 @@ import html
 import json
 from pathlib import Path
 
+from discovery_engine.trials.ambition import assess_ambition
 from discovery_engine.trials.scientific_state import scientific_state
 from discovery_engine.trials.status import trial_status
 from discovery_engine.trials.study_trajectory import reconstruct_study_trajectory
+
+try:
+    from discovery_engine.study.io import load_yaml as _load_yaml  # type: ignore
+except Exception:  # pragma: no cover
+    import yaml as _yaml
+
+    def _load_yaml(path):
+        p = Path(path)
+        return _yaml.safe_load(p.read_text(encoding="utf-8")) if p.exists() else None
+
+
+def _collect_science(investigation_dir) -> dict:
+    """Pull the narrative, discovery arc, run-backed evidence, and visuals from the workspace."""
+    d = Path(investigation_dir)
+    inv = _load_yaml(d / "investigation.yaml") or {}
+    arg = inv.get("scientific_argument") or {}
+    execu = inv.get("executive") or {}
+    narrative = {
+        "main_claim": arg.get("main_claim"),
+        "hypothesis": inv.get("hypothesis"),
+        "background": (inv.get("background") or "")[:700],
+        "verdict_detail": execu.get("verdict_detail"),
+        "decisions": [{"question": x.get("question"), "context": (x.get("context") or "")[:220]}
+                      for x in (execu.get("decisions_needed") or [])],
+    }
+    arc, evidence, chart, visuals = [], [], [], []
+    seen = set()
+    for sdir in sorted((d / "studies").glob("*")) if (d / "studies").is_dir() else []:
+        doc = _load_yaml(sdir / "study.yaml") or {}
+        if not doc:
+            continue
+        arc.append({"slug": doc.get("name"), "question": doc.get("question"),
+                    "claim": doc.get("claim"),
+                    "verdict": (doc.get("report") or {}).get("verdict"),
+                    "verdict_detail": (doc.get("report") or {}).get("verdict_detail"),
+                    "remaining": (doc.get("discovery_implications") or {}).get("remaining")})
+        for f in (doc.get("findings") or []):
+            ev = f.get("evidence") or {}
+            prov = f.get("provenance") or {}
+            if ev.get("observed") is not None:
+                evidence.append({"study": doc.get("name"), "tier": f.get("tier"),
+                                 "statement": (f.get("statement") or f.get("summary") or "")[:200],
+                                 "observed": ev.get("observed"),
+                                 "run_ids": prov.get("run_ids") or [],
+                                 "model_version": prov.get("model_version")})
+        for r in (doc.get("runs") or []):
+            o = (r or {}).get("outcomes") or {}
+            name = (r or {}).get("name")
+            if o.get("final_butyrate_mM") is not None and name not in seen:
+                seen.add(name)
+                chart.append({"label": name, "butyrate": float(o["final_butyrate_mM"]),
+                              "acetate": float(o.get("final_acetate_mM") or 0.0)})
+        vz = [v.get("name") if isinstance(v, dict) else v for v in (doc.get("visualizations") or [])]
+        if vz:
+            visuals.append({"study": doc.get("name"), "charts": vz})
+    return {"narrative": narrative, "arc": arc, "evidence": evidence, "chart": chart,
+            "visuals": visuals, "report_html": (d / "reports" / "report.html").exists()}
 
 # the paired-trial run schedule (Field Protocol §9); `done`/`active` are inferred from state
 _PHASES = [
@@ -50,9 +108,15 @@ def build_report_data(trial_root, investigation_dir=None, *, engine_repo=None) -
     incidents = _list_md(root / "developer" / "issues")
 
     sci = study = None
+    science = ambition = None
     if investigation_dir and (Path(investigation_dir) / "investigation.yaml").exists():
         sci = scientific_state(investigation_dir)
         study = reconstruct_study_trajectory(investigation_dir)
+        science = _collect_science(investigation_dir)
+        try:
+            ambition = assess_ambition(investigation_dir).to_dict()
+        except Exception:  # pragma: no cover
+            ambition = None
 
     # the evaluator's frozen baseline score, if recorded
     baseline = None
@@ -88,6 +152,8 @@ def build_report_data(trial_root, investigation_dir=None, *, engine_repo=None) -
         "phases": [{"num": n, "name": nm, "detail": d, "state": phase_state[n]} for n, nm, d in _PHASES],
         "scientific_state": sci.to_dict() if sci else None,
         "study_trajectory": study.to_dict() if study else None,
+        "science": science,
+        "ambition": ambition,
         "baseline_evaluation": baseline,
         "findings": {
             "traces": traces,
@@ -107,6 +173,46 @@ def _pct(v) -> str:
         return f"{float(v) * 100:.0f}%"
     except (TypeError, ValueError):
         return "—"
+
+
+def _svg_bars(chart: list) -> str:
+    """Inline, theme-aware horizontal bar chart of run-backed butyrate (mM) by condition."""
+    if not chart:
+        return '<div class="sub">no run outcomes yet</div>'
+    rows = chart[:12]
+    maxv = max((c["butyrate"] for c in rows), default=1.0) or 1.0
+    labelw, barw, rowh, pad = 186, 330, 24, 8
+    w = labelw + barw + 52
+    h = len(rows) * rowh + pad * 2
+    parts = [f'<svg viewBox="0 0 {w} {h}" width="100%" role="img" '
+             f'aria-label="Final butyrate by condition" style="max-width:100%">']
+    for i, c in enumerate(rows):
+        y = pad + i * rowh
+        bw = max(1.0, (c["butyrate"] / maxv) * barw)
+        parts.append(
+            f'<text x="{labelw-6}" y="{y+rowh/2+4}" text-anchor="end" '
+            f'font-size="11" font-family="monospace" fill="var(--muted)">{_esc(c["label"])}</text>'
+            f'<rect x="{labelw}" y="{y+4}" width="{bw:.1f}" height="{rowh-10}" rx="2" '
+            f'fill="var(--accent)"/>'
+            f'<text x="{labelw+bw+6:.1f}" y="{y+rowh/2+4}" font-size="11" '
+            f'font-family="monospace" fill="var(--fg)">{c["butyrate"]:.2f}</text>')
+    parts.append('</svg>')
+    return "".join(parts)
+
+
+def _ambition_bars(ambition: dict) -> str:
+    if not ambition:
+        return '<div class="sub">—</div>'
+    out = ""
+    for dim, dv in (ambition.get("dimensions") or {}).items():
+        val, tgt = dv.get("value", 0), dv.get("target", 1)
+        out += (f'<div class="bar-row"><div class="bar-label">{_esc(dim)}</div>'
+                f'<div class="bar-track"><div class="bar-fill amb" style="width:{_pct(val)}"></div></div>'
+                f'<div class="bar-val">{val:.2f}</div></div>'
+                f'<div class="bar-basis">{_esc(dv.get("basis",""))} <b>· target {tgt:.2f}</b></div>')
+    for g in (ambition.get("gap") or []):
+        out += f'<div class="gap-move">→ {_esc(g)}</div>'
+    return out
 
 
 def render_dashboard_html(data: dict) -> str:
@@ -178,6 +284,37 @@ def render_dashboard_html(data: dict) -> str:
             out += f'<tr><td><span class="pill {("trace" if kind=="trace" else "inc")}">{kind}</span></td><td class="mono">{_esc(name)}</td></tr>'
         return out
     findings_rows = _rows(data["findings"]["incidents"], "incident") + _rows(data["findings"]["traces"], "trace")
+
+    # narrative + discovery arc + evidence (from the science collector)
+    science = data.get("science") or {}
+    ambition = data.get("ambition") or {}
+    narr = science.get("narrative") or {}
+
+    dec_html = "".join(
+        f'<li><b>{_esc(x.get("question"))}</b><br><span class="sub">{_esc(x.get("context"))}</span></li>'
+        for x in (narr.get("decisions") or []))
+    arc_html = ""
+    for a in (science.get("arc") or []):
+        vcls = "ok" if a.get("verdict") == "passed" else "warn"
+        arc_html += (
+            f'<div class="arc-step"><div class="arc-head"><span class="mono">{_esc(a.get("slug"))}</span>'
+            f'<span class="pill {vcls}">{_esc(a.get("verdict") or "—")}</span></div>'
+            f'<div class="arc-claim">{_esc(a.get("claim") or a.get("question") or "")}</div>'
+            + (f'<div class="arc-next">↳ open: {_esc(a.get("remaining"))}</div>' if a.get("remaining") else "")
+            + '</div>')
+    ev_rows = ""
+    for e in (science.get("evidence") or [])[:10]:
+        runs = ",".join(e.get("run_ids") or [])
+        ev_rows += (f'<tr><td class="mono">{_esc(e.get("study"))}</td>'
+                    f'<td><span class="tier">{_esc(e.get("tier"))}</span> {_esc(e.get("statement"))}</td>'
+                    f'<td class="mono">{_esc(e.get("observed"))}</td>'
+                    f'<td class="mono sub">{_esc(runs)}</td></tr>')
+    viz_names = ", ".join(v for grp in (science.get("visuals") or []) for v in grp.get("charts", []))
+    chart_svg = _svg_bars(science.get("chart") or [])
+    ambition_html = _ambition_bars(ambition)
+    amb_total = (ambition.get("total") if ambition else None)
+    amb_badge = (f'{amb_total:.2f}' if amb_total is not None else '—')
+    amb_ms = "multiscale" if (ambition or {}).get("is_multiscale") else "single-scale"
 
     prov_cls = "ok" if t.get("provenance_ok") else "warn"
     prov_txt = "verified" if t.get("provenance_ok") else "see findings"
@@ -252,6 +389,20 @@ def render_dashboard_html(data: dict) -> str:
   .foot{{color:var(--muted);font-size:.74rem;margin-top:28px;border-top:1px solid var(--line);padding-top:14px}}
   code{{font-family:var(--mono);font-size:.78rem;background:color-mix(in srgb,var(--fg) 7%,transparent);padding:1px 5px;border-radius:5px}}
   .scroll{{overflow-x:auto}}
+  .bar-fill.amb{{background:var(--warn)}}
+  .gap-move{{font-size:.8rem;background:color-mix(in srgb,var(--accent) 9%,transparent);
+    border-left:3px solid var(--accent);padding:8px 11px;border-radius:0 7px 7px 0;margin-top:9px}}
+  .arc{{display:grid;gap:12px}}
+  .arc-step{{border-left:3px solid var(--accent);padding:2px 0 2px 13px}}
+  .arc-head{{display:flex;gap:8px;align-items:center}}
+  .arc-claim{{font-size:.86rem;margin-top:4px}}
+  .arc-next{{font-size:.76rem;color:var(--muted);margin-top:3px}}
+  .tier{{font-size:.64rem;text-transform:uppercase;letter-spacing:.05em;color:var(--accent);font-weight:700;margin-right:5px}}
+  .narr .claim{{font-size:1rem;font-weight:600;font-family:var(--head);margin:0 0 8px}}
+  .narr p{{margin:7px 0;font-size:.86rem;color:var(--muted)}} .narr p b{{color:var(--fg)}}
+  ul.dec{{margin:8px 0 0;padding-left:18px;font-size:.84rem}} ul.dec li{{margin:6px 0}}
+  .viz-note{{font-size:.78rem;color:var(--muted);margin-top:10px}}
+  .amb-badge{{font-family:var(--head);font-weight:700;color:var(--warn)}}
 </style>
 
 <div class="wrap">
@@ -289,6 +440,39 @@ def render_dashboard_html(data: dict) -> str:
   <div class="panel scroll">
     <table><thead><tr><th>Study</th><th>Runs</th><th>Tests</th><th>Verdict</th><th>Conclusion axes</th></tr></thead>
     <tbody>{study_rows or '<tr><td colspan="5">no studies yet</td></tr>'}</tbody></table>
+  </div>
+
+  <div class="cols" style="margin-top:16px">
+    <div class="panel narr">
+      <h2 style="margin-top:0">Explanation</h2>
+      <p class="claim">{_esc(narr.get('main_claim') or '—')}</p>
+      <p><b>Hypothesis.</b> {_esc(narr.get('hypothesis') or '—')}</p>
+      <p><b>Verdict.</b> {_esc(narr.get('verdict_detail') or '—')}</p>
+      {('<p><b>Open decisions.</b></p><ul class="dec">' + dec_html + '</ul>') if dec_html else ''}
+    </div>
+    <div class="panel">
+      <h2 style="margin-top:0">Discovery arc</h2>
+      <div class="arc">{arc_html or '<div class="sub">—</div>'}</div>
+    </div>
+  </div>
+
+  <h2>Run-backed evidence</h2>
+  <div class="cols">
+    <div class="panel">
+      <div class="sub" style="margin-bottom:8px">Final butyrate (mM) by condition — from executed runs</div>
+      {chart_svg}
+    </div>
+    <div class="panel scroll">
+      <table><thead><tr><th>Study</th><th>Finding</th><th>Δ / value</th><th>run</th></tr></thead>
+      <tbody>{ev_rows or '<tr><td colspan="4">no run-backed findings yet</td></tr>'}</tbody></table>
+      {f'<div class="viz-note">Investigator charts: {_esc(viz_names)}' + (' · report.html rendered' if science.get('report_html') else '') + '</div>' if viz_names else ''}
+    </div>
+  </div>
+
+  <h2>Scientific ambition <span class="amb-badge">{amb_badge}</span> <span class="pill warn">{amb_ms}</span></h2>
+  <div class="panel">
+    <div class="sub" style="margin-bottom:6px">The raised bar (operator-directed): sophisticated explanation + true multiscale. Scored on model structure, not narrative. Amber = current; target noted per dimension.</div>
+    {ambition_html}
   </div>
 
   <h2>Findings routed to the developer / operator side</h2>

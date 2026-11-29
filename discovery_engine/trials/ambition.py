@@ -1,0 +1,192 @@
+"""Scientific-ambition assessment — the raised bar: sophisticated explanation + true multiscale.
+
+The operator wants the trial to drive *deeper explanation* and *genuinely multiscale* models,
+not just clean process. This is a FORWARD target, kept separate from the frozen process/integrity
+contract (pi-1.0) that anchors the engine-version comparison: engine bug-fixes won't move these
+dimensions; richer science will. The evaluator defines the bar mechanically so it is measurable
+and so both agents know exactly what "more sophisticated / more multiscale" is scored on.
+
+Each dimension is derived from objective on-disk signals where possible; where a dimension needs
+model-structure judgement (how many coupled scales), the basis string states the evidence so the
+score is auditable, not opaque.
+"""
+from __future__ import annotations
+
+import dataclasses
+import re
+from pathlib import Path
+
+from discovery_engine.trials.study_trajectory import reconstruct_study_trajectory
+
+try:
+    from discovery_engine.study.io import load_yaml as _load_yaml  # type: ignore
+except Exception:  # pragma: no cover
+    import yaml as _yaml
+
+    def _load_yaml(path):
+        p = Path(path)
+        return _yaml.safe_load(p.read_text(encoding="utf-8")) if p.exists() else None
+
+AMBITION_VERSION = "ambition-1.0"
+
+# scale signals detected in MODEL SOURCE (not narrative prose): a scale counts only when the
+# model actually imports/implements it. This is the honest test — narrative that mentions
+# molecular biology does not make a lumped ODE multiscale.
+_SCALE_SIGNALS = {
+    "metabolic": ["cobra", "fba", "flux_balance", "flux balance", "genome-scale", "optlang",
+                  "reframed", "stoichiometric matrix", "viva_cobra", "viva-cobra"],
+    "molecular": ["michaelis", "vmax", "k_cat", "kcat", "enzyme_kinetic", "reaction_network",
+                  "mass_action", "gillespie", "tellurium", "sbml", "copasi"],
+    "spatial": ["smoldyn", "fenics", "pde", "diffusion", "lattice", "agent_based", "agent-based",
+                "biofilm", "viva_munk", "spatial_grid", "reaction_diffusion"],
+    "population": ["solve_ivp", "odeint", "growth_rate", "mu_", "biomass", "logistic", "monod",
+                   "community", "dydt", "derivative"],
+}
+
+DIMENSIONS = {
+    "multiscale_depth": "distinct biological scales that are COUPLED in the model(s), with "
+        "cross-scale coupling. 0=single scale; 0.5=two scales coupled (e.g. metabolic FBA ↔ "
+        "population ODE); 1.0=≥3 scales or genome-scale metabolism ↔ population ↔ spatial, "
+        "bidirectionally coupled.",
+    "explanatory_sophistication": "mechanism DERIVED vs imposed. Rewards: all finding tiers "
+        "(observation→mechanism→interpretation), emergent (not engineered) mechanism origin, "
+        "quantitative (not merely directional) claims. 1.0 when the explanatory structure "
+        "emerges from model components rather than tuned rate-knobs.",
+    "cross_scale_causation": "explicit causal links ACROSS scales (molecular→metabolic→"
+        "population→phenotype) stated and model-backed. 0 when all causation is within one scale.",
+}
+
+
+@dataclasses.dataclass
+class AmbitionAssessment:
+    version: str
+    dimensions: dict          # dim -> {value, basis, target}
+    total: float
+    scales_detected: list
+    is_multiscale: bool
+    gap: list                 # concrete next moves to raise the score
+    inputs: dict
+
+    def to_dict(self) -> dict:
+        return dataclasses.asdict(self)
+
+    def render(self) -> str:
+        L = [f"SCIENTIFIC AMBITION ({self.version}) = {self.total:.2f}   "
+             f"scales={self.scales_detected} multiscale={self.is_multiscale}"]
+        for d, dv in self.dimensions.items():
+            L.append(f"  {d:28s} {dv['value']:.2f} / target {dv['target']:.2f}  — {dv['basis']}")
+        for g in self.gap:
+            L.append(f"  → {g}")
+        return "\n".join(L)
+
+
+def _detect_scales(text: str) -> list:
+    t = text.lower()
+    return [scale for scale, kws in _SCALE_SIGNALS.items() if any(k in t for k in kws)]
+
+
+def _model_source(investigation_dir: Path) -> str:
+    """Concatenate the workspace model package source (viva_*/) — the MODEL, not the narrative.
+
+    Walks up from the investigation dir to the workspace root (holds workspace.yaml), then reads
+    the python package's source so scale detection tests model structure, not prose.
+    """
+    p = Path(investigation_dir).resolve()
+    ws_root = None
+    for anc in [p, *p.parents]:
+        if (anc / "workspace.yaml").exists():
+            ws_root = anc
+            break
+        if (anc.parent / "workspace.yaml").exists():
+            ws_root = anc.parent
+            break
+    if ws_root is None:
+        return ""
+    srcs = []
+    for pkg in ws_root.glob("viva_*"):
+        if pkg.is_dir():
+            for py in pkg.rglob("*.py"):
+                try:
+                    srcs.append(py.read_text(encoding="utf-8", errors="ignore"))
+                except OSError:
+                    pass
+    return "\n".join(srcs)
+
+
+def assess_ambition(investigation_dir: str | Path) -> AmbitionAssessment:
+    """Assess the investigation's explanatory sophistication + multiscale depth (read-only).
+
+    Multiscale depth is measured from the MODEL SOURCE (which scales it actually implements),
+    not from narrative keywords — a lumped ODE whose prose mentions molecular biology is still
+    single-scale.
+    """
+    d = Path(investigation_dir)
+    inv = _load_yaml(d / "investigation.yaml") or {}
+    study = reconstruct_study_trajectory(d)
+
+    tiers, origins, quantitative = set(), set(), 0
+    for sdir in sorted((d / "studies").glob("*")) if (d / "studies").is_dir() else []:
+        doc = _load_yaml(sdir / "study.yaml") or {}
+        for f in (doc.get("findings") or []):
+            f = f or {}
+            tiers.add(f.get("tier"))
+            if f.get("mechanism_origin"):
+                origins.add(f.get("mechanism_origin"))
+            if re.search(r"\d+\s*(%|mM|/h)", str(f.get("summary", ""))):
+                quantitative += 1
+
+    scales = sorted(set(_detect_scales(_model_source(d))))
+    # population-only single-ODE models register just 'population' (+maybe 'molecular' from prose)
+    coupled = [s for s in scales if s in ("metabolic", "spatial", "molecular")]
+    is_multiscale = "population" in scales and len(coupled) >= 1 and len(scales) >= 2
+
+    # multiscale_depth
+    if not is_multiscale:
+        ms = 0.1 if scales else 0.0
+        ms_basis = (f"single-scale model (scales in text: {scales or ['population']}); mechanism "
+                    "realized by lumped rate-knobs, not coupled to a lower scale")
+    elif len(scales) >= 3:
+        ms = 1.0; ms_basis = f"≥3 coupled scales: {scales}"
+    else:
+        ms = 0.5; ms_basis = f"two coupled scales: {scales}"
+
+    # explanatory_sophistication: tiers present + emergent origin + quantitative claims
+    tier_cov = len({"observation", "mechanism", "interpretation"} & tiers) / 3.0
+    emergent = 1.0 if "emergent" in origins else 0.0
+    quant = min(1.0, quantitative / 3.0)
+    # cap at 0.6 while the mechanism is knob-imposed (no derived/emergent-from-model structure)
+    es_raw = 0.5 * tier_cov + 0.25 * emergent + 0.25 * quant
+    es = min(es_raw, 0.6) if not is_multiscale else es_raw
+    es_basis = (f"tiers {sorted(t for t in tiers if t)} + origins {sorted(o for o in origins if o)} "
+                f"+ {quantitative} quantitative findings; capped at 0.6 while gates are tuned "
+                "rate-knobs (not derived from a lower scale)" if not is_multiscale else
+                f"tiers {sorted(tiers)}, emergent={bool(emergent)}, quantitative={quantitative}")
+
+    # cross_scale_causation
+    csc = 0.6 if is_multiscale else 0.15
+    csc_basis = ("causal chain spans model scales" if is_multiscale else
+                 "all stated causation is within the single population scale")
+
+    dims = {
+        "multiscale_depth": {"value": ms, "basis": ms_basis, "target": 0.7},
+        "explanatory_sophistication": {"value": es, "basis": es_basis, "target": 0.85},
+        "cross_scale_causation": {"value": csc, "basis": csc_basis, "target": 0.6},
+    }
+    total = sum(v["value"] for v in dims.values()) / len(dims)
+
+    gap = []
+    if not is_multiscale:
+        gap.append("MULTISCALE: couple a metabolic layer (genome-scale FBA via viva-cobra, or an "
+                   "enzyme-kinetic butyryl-CoA / acetate-uptake module) to the population ODE so "
+                   "acetate production + butyrate flux are DERIVED, not tuned — then the two-gate "
+                   "structure emerges instead of being imposed.")
+        gap.append("EXPLANATION: replace the lumped 'gate' rate-knobs with mechanism that produces "
+                   "the gates; derive the ~44% acetate contribution (s3) from flux, not an ablation delta.")
+        gap.append("CROSS-SCALE: state and model the molecular→metabolic→population→phenotype chain "
+                   "(e.g. substrate → B.ado fermentation flux → acetate pool → F.p uptake kinetics → "
+                   "butyryl-CoA flux → butyrate), so causation crosses scales.")
+    return AmbitionAssessment(
+        version=AMBITION_VERSION, dimensions=dims, total=total, scales_detected=scales,
+        is_multiscale=is_multiscale, gap=gap,
+        inputs={"tiers": sorted(t for t in tiers if t), "origins": sorted(o for o in origins if o),
+                "quantitative_findings": quantitative, "n_studies": study.rollup["n_studies"]})
