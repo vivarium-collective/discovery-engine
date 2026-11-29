@@ -57,35 +57,82 @@ def _op_for(subject: str) -> tuple[str, str]:
     return (subject.split(":")[0][:24], "")
 
 
-def _git_events(ws: Path) -> list[dict]:
-    """One event per commit: timestamp, author, operation (skill), subject, files written."""
-    if not (ws / ".git").exists():
+_US, _RS = "\x1f", "\x1e"   # field / record separators for robust git parsing
+
+
+def _commits(repo: Path, *, source: str, kind: str, rev_range: str | None = None,
+             pr_in_subject: bool = False) -> list[dict]:
+    """One event per commit, with body + all files. Reused for workspace + engine history."""
+    git_dir = repo / ".git"
+    if not git_dir.exists():
         return []
+    base = ["git", "-C", str(repo), "log", "--no-merges"]
+    rng = [rev_range] if rev_range else []
     try:
-        out = subprocess.run(
-            ["git", "-C", str(ws), "log", "--no-merges", "--date=iso-strict",
-             "--pretty=format:@@%H|%aI|%an|%s", "--numstat"],
-            capture_output=True, text=True, timeout=30)
+        meta = subprocess.run(base + rng + ["--date=iso-strict",
+                              f"--pretty=format:%H{_US}%aI{_US}%an{_US}%s{_US}%b{_RS}"],
+                              capture_output=True, text=True, timeout=30)
+        fstat = subprocess.run(base + rng + ["--numstat", f"--pretty=format:{_RS}%H"],
+                               capture_output=True, text=True, timeout=30)
     except (OSError, subprocess.SubprocessError):
         return []
-    if out.returncode != 0:
+    if meta.returncode != 0:
         return []
-    events, cur = [], None
-    for line in out.stdout.splitlines():
-        if line.startswith("@@"):
-            if cur:
-                events.append(cur)
-            h, ts, author, subj = line[2:].split("|", 3)
-            op, opdesc = _op_for(subj)
-            cur = {"ts": ts, "kind": "write", "actor": author, "op": op,
-                   "summary": subj, "detail": opdesc, "sha": h[:9], "files": []}
-        elif line.strip() and cur is not None:
-            parts = line.split("\t")
-            if len(parts) == 3:
-                add, dele, path = parts
-                cur["files"].append({"path": path, "add": add, "del": dele})
-    if cur:
-        events.append(cur)
+    # files per hash
+    files: dict = {}
+    for chunk in fstat.stdout.split(_RS):
+        lines = [l for l in chunk.splitlines() if l.strip()]
+        if not lines:
+            continue
+        h = lines[0].strip()
+        files[h] = [dict(zip(("add", "del", "path"), p.split("\t")))
+                    for p in lines[1:] if len(p.split("\t")) == 3]
+    events = []
+    for rec in meta.stdout.split(_RS):
+        if _US not in rec:
+            continue
+        parts = rec.strip("\n").split(_US)
+        if len(parts) < 4:
+            continue
+        h, ts, author, subj = parts[0], parts[1], parts[2], parts[3]
+        body = parts[4].strip() if len(parts) > 4 else ""
+        op, opdesc = _op_for(subj)
+        pr = ""
+        if pr_in_subject:
+            m = re.search(r"#(\d+)", subj)
+            pr = f"PR #{m.group(1)}" if m else ""
+        events.append({"ts": ts, "kind": kind, "source": source, "actor": author, "op": op,
+                       "summary": subj, "detail": opdesc or pr, "body": body,
+                       "sha": h[:9], "pr": pr, "files": files.get(h, [])})
+    return events
+
+
+def _git_events(ws: Path) -> list[dict]:
+    return _commits(ws, source="investigator", kind="write")
+
+
+def _engine_events(engine_repo: Path, rev_range: str) -> list[dict]:
+    """Engine-side commits (Agent 1's merged PRs) over a range, e.g. 99532ba..origin/main."""
+    return _commits(engine_repo, source="engine", kind="engine", rev_range=rev_range,
+                    pr_in_subject=True)
+
+
+def _decision_events(inv: dict) -> list[dict]:
+    """Campaign decision_log[] + agent_captures[] — present on campaign-driven runs."""
+    events = []
+    for drec in (inv.get("decision_log") or []):
+        d = drec or {}
+        events.append({"ts": str(d.get("at") or ""), "kind": "decision", "source": "operator",
+                       "actor": d.get("actor") or "engine", "op": d.get("consequence") or "decide",
+                       "summary": f"{d.get('consequence','decide')} {d.get('target') or ''}".strip(),
+                       "detail": d.get("rationale") or "", "body": json.dumps(d, default=str, indent=2),
+                       "files": []})
+    for cap in (inv.get("agent_captures") or []):
+        c = cap or {}
+        events.append({"ts": str(c.get("at") or ""), "kind": "capture", "source": "investigator",
+                       "actor": "agent", "op": "capture",
+                       "summary": f"proposal {c.get('id','')}: {c.get('outcome','')}",
+                       "detail": "", "body": json.dumps(c, default=str, indent=2), "files": []})
     return events
 
 
@@ -126,9 +173,14 @@ def _run_and_grade_events(inv_dir: Path) -> list[dict]:
             r = r or {}
             rid = r.get("run_id") or r.get("name")
             started, completed, status = run_ts.get(rid, (None, None, r.get("status")))
-            events.append({"ts": completed or started or fallback, "kind": "run", "actor": slug,
-                           "op": "run", "summary": f"{slug}/{rid} → {status or 'run'}",
-                           "detail": ", ".join(f"{k}={v}" for k, v in (r.get("outcomes") or {}).items()),
+            outs = r.get("outcomes") or {}
+            events.append({"ts": completed or started or fallback, "kind": "run",
+                           "source": "investigator", "actor": slug, "op": "run",
+                           "summary": f"{slug}/{rid} → {status or 'run'}",
+                           "detail": ", ".join(f"{k}={v}" for k, v in outs.items()),
+                           "body": json.dumps({"spec_id": r.get("spec_id"), "n_steps": r.get("n_steps"),
+                                               "variant": r.get("variant"), "outcomes": outs,
+                                               "store": r.get("store")}, default=str, indent=2),
                            "files": []})
             # grading events
             for tname, co in (r.get("computed_outcomes") or {}).items():
@@ -136,54 +188,71 @@ def _run_and_grade_events(inv_dir: Path) -> list[dict]:
                     continue
                 if isinstance(co, dict) and "result" in co:
                     g = (r.get("computed_outcomes") or {}).get("_grader") or {}
-                    events.append({"ts": g.get("graded_at", ""), "kind": "grade", "actor": slug,
-                                   "op": "grade", "summary": f"{slug}: {tname} = {co.get('result')}",
+                    events.append({"ts": g.get("graded_at", ""), "kind": "grade",
+                                   "source": "investigator", "actor": slug, "op": "grade",
+                                   "summary": f"{slug}: {tname} = {co.get('result')}",
                                    "detail": f"measured {co.get('measured_value')} · by {co.get('evaluated_by')}",
-                                   "files": []})
+                                   "body": json.dumps(co, default=str, indent=2), "files": []})
     return events
 
 
 def _trial_events(trial_root: Path) -> list[dict]:
     """Analyst traces + developer incidents (timestamp parsed from content, else mtime)."""
     events = []
-    for kind, folder in (("trace", trial_root / "exchange" / "traces"),
-                         ("incident", trial_root / "developer" / "issues")):
+    for kind, source, folder in (("trace", "analyst", trial_root / "exchange" / "traces"),
+                                 ("incident", "developer", trial_root / "developer" / "issues")):
         if not folder.is_dir():
             continue
         for f in sorted(folder.glob("*.md")):
-            txt = f.read_text(encoding="utf-8", errors="ignore")[:2000]
-            m = re.search(r"(?:observed_at|date|decided_at|at):\**\s*\"?(\d{4}-\d{2}-\d{2}[T0-9:+-]*)", txt)
+            txt = f.read_text(encoding="utf-8", errors="ignore")
+            head = txt[:2500]
+            m = re.search(r"(?:observed_at|date|decided_at|at):\**\s*\"?(\d{4}-\d{2}-\d{2}[T0-9:+-]*)", head)
             ts = m.group(1) if m else datetime.datetime.fromtimestamp(
                 f.stat().st_mtime, datetime.timezone.utc).isoformat()
-            title = next((ln.lstrip("# ").strip() for ln in txt.splitlines() if ln.startswith("#")), f.name)
-            events.append({"ts": ts, "kind": kind, "actor": "analyst" if kind == "trace" else "trial",
-                           "op": kind, "summary": title[:120], "detail": f.name, "files": []})
+            title = next((ln.lstrip("# ").strip() for ln in head.splitlines() if ln.startswith("#")), f.name)
+            events.append({"ts": ts, "kind": kind, "source": source,
+                           "actor": "analyst" if kind == "trace" else "developer",
+                           "op": kind, "summary": title[:120], "detail": f.name,
+                           "body": txt[:4000], "files": []})
     return events
 
 
-def build_tracker_data(trial_root, investigation_dir, workspace_root=None) -> dict:
-    """Assemble the full tracker snapshot (events + accumulation + full fields) from live state."""
+def build_tracker_data(trial_root, investigation_dir, workspace_root=None, *,
+                       engine_repo=None, engine_since="99532ba") -> dict:
+    """Assemble the full tracker snapshot (events + accumulation + full fields) from live state.
+
+    Folds in BOTH timelines: the investigator workspace (writes/runs/grades/decisions) AND the
+    engine side (``engine_repo`` commits over ``engine_since``..origin/main = Agent 1's merged PRs),
+    plus the trial's analyst traces + developer incidents — one browsable, source-tagged timeline.
+    """
     trial_root = Path(trial_root)
     inv_dir = Path(investigation_dir)
     ws = Path(workspace_root) if workspace_root else _find_ws(inv_dir)
+    inv = _load_yaml(inv_dir / "investigation.yaml") or {}
 
     events = []
     events += _git_events(ws) if ws else []
     events += _run_and_grade_events(inv_dir)
+    events += _decision_events(inv)
     events += _trial_events(trial_root)
+    if engine_repo:
+        rng = f"{engine_since}..origin/main" if engine_since else "origin/main"
+        events += _engine_events(Path(engine_repo), rng)
     for e in events:                       # normalise every ts to a comparable ISO string
         e["ts"] = _norm_ts(e.get("ts"))
+        e.setdefault("source", "investigator")
+        e.setdefault("body", "")
     events = [e for e in events if e["ts"]]
     events.sort(key=lambda e: e["ts"])
 
     # accumulation: cumulative count by kind over the ordered events
-    kinds = ["write", "run", "grade", "incident", "trace"]
+    kinds = ["write", "engine", "run", "grade", "decision", "incident", "trace"]
     accum, running = [], {k: 0 for k in kinds}
     for e in events:
         running[e["kind"]] = running.get(e["kind"], 0) + 1
-        accum.append({"ts": e["ts"], **dict(running), "total": sum(running.values())})
-
-    inv = _load_yaml(inv_dir / "investigation.yaml") or {}
+        accum.append({"ts": e["ts"], **{k: running.get(k, 0) for k in kinds},
+                      "total": sum(running.values())})
+    sources = sorted({e["source"] for e in events})
     studies = {}
     if (inv_dir / "studies").is_dir():
         for s in sorted((inv_dir / "studies").glob("*")):
@@ -200,11 +269,12 @@ def build_tracker_data(trial_root, investigation_dir, workspace_root=None) -> di
         "generated_at": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
         "trial_root": str(trial_root), "investigation_dir": str(inv_dir),
         "workspace": str(ws) if ws else None,
-        "events": events, "accumulation": accum, "event_kinds": kinds,
+        "events": events, "accumulation": accum, "event_kinds": kinds, "sources": sources,
         "investigation": inv, "studies": studies, "reads": reads,
         "counts": {"events": len(events), "studies": len(studies),
-                   "writes": running.get("write", 0), "runs": running.get("run", 0),
-                   "grades": running.get("grade", 0)},
+                   "writes": running.get("write", 0), "engine": running.get("engine", 0),
+                   "runs": running.get("run", 0), "grades": running.get("grade", 0),
+                   "decisions": running.get("decision", 0)},
     }
 
 
@@ -286,8 +356,9 @@ def _kind(v) -> str:
 def _accum_svg(accum: list, kinds: list) -> str:
     if len(accum) < 2:
         return '<div class="empty">not enough events yet</div>'
-    colors = {"write": "var(--c-write)", "run": "var(--c-run)", "grade": "var(--c-grade)",
-              "incident": "var(--c-inc)", "trace": "var(--c-trace)"}
+    colors = {"write": "var(--c-write)", "engine": "var(--c-eng)", "run": "var(--c-run)",
+              "grade": "var(--c-grade)", "decision": "var(--c-dec)", "incident": "var(--c-inc)",
+              "trace": "var(--c-trace)"}
     w, h, pad = 820, 220, 30
     n = len(accum)
     maxv = max(a["total"] for a in accum) or 1
@@ -311,18 +382,26 @@ def _accum_svg(accum: list, kinds: list) -> str:
 
 
 def render_tracker_html(data: dict, *, refresh_seconds: int = 0) -> str:
-    ev_rows = ""
+    ev_cards = ""
     for e in reversed(data["events"]):   # newest first
-        files = ""
-        if e.get("files"):
-            files = "<div class='files'>" + " ".join(
-                f"<span class='file'>{_esc(f['path'])} <i>+{_esc(f['add'])}/-{_esc(f['del'])}</i></span>"
-                for f in e["files"][:12]) + "</div>"
-        detail = f"<div class='ed'>{_esc(e['detail'])}</div>" if e.get("detail") else ""
-        ev_rows += (f"<tr class='ev {_esc(e['kind'])}'><td class='ts'>{_esc(e['ts'][:19])}</td>"
-                    f"<td><span class='tag {_esc(e['kind'])}'>{_esc(e['op'])}</span></td>"
-                    f"<td class='actor'>{_esc(e['actor'])}</td>"
-                    f"<td class='summ'>{_esc(e['summary'])}{detail}{files}</td></tr>")
+        files_html = ("<div class='files'>" + "".join(
+            f"<span class='file'>{_esc(f['path'])} <i>+{_esc(f.get('add','?'))}/-{_esc(f.get('del','?'))}</i></span>"
+            for f in (e.get("files") or [])) + "</div>") if e.get("files") else ""
+        body_html = f"<pre class='body'>{_esc(e['body'])}</pre>" if e.get("body") else ""
+        detail_html = f"<div class='ed'>{_esc(e['detail'])}</div>" if e.get("detail") else ""
+        sha = f" <span class='sha'>{_esc(e.get('sha',''))}</span>" if e.get("sha") else ""
+        exp = detail_html + files_html + body_html
+        ev_cards += (
+            f"<details class='ev' data-source='{_esc(e['source'])}' data-kind='{_esc(e['kind'])}'>"
+            f"<summary><span class='dot {_esc(e['source'])}'></span>"
+            f"<span class='etime'>{_esc(e['ts'][:19].replace('T',' '))}</span>"
+            f"<span class='src {_esc(e['source'])}'>{_esc(e['source'])}</span>"
+            f"<span class='tag {_esc(e['kind'])}'>{_esc(e['op'])}</span>"
+            f"<span class='esum'>{_esc(e['summary'])}{sha}</span></summary>"
+            f"<div class='exp'>{exp or '<span class=\"empty\">(no further detail)</span>'}</div>"
+            f"</details>")
+    src_btns = "".join(f'<button data-g="source" data-v="{_esc(s)}">{_esc(s)}</button>'
+                       for s in data.get("sources", []))
 
     reads = data["reads"]
     reads_html = ""
@@ -345,8 +424,8 @@ def render_tracker_html(data: dict, *, refresh_seconds: int = 0) -> str:
 <title>Investigation Tracker — {_esc((data['investigation'].get('name') or 'investigation'))}</title>
 <style>
   :root {{ --bg:#0e1216; --panel:#161c23; --panel2:#1b222b; --fg:#e8eef4; --muted:#8c9bab;
-    --line:#2a333d; --accent:#5bb5ac; --c-write:#6ba9ff; --c-run:#59c08a; --c-grade:#d6a84a;
-    --c-inc:#e2795f; --c-trace:#9a86e8;
+    --line:#2a333d; --accent:#5bb5ac; --c-write:#6ba9ff; --c-eng:#4fc4d6; --c-run:#59c08a;
+    --c-grade:#d6a84a; --c-dec:#d57fb8; --c-inc:#e2795f; --c-trace:#9a86e8;
     --mono:ui-monospace,Menlo,Consolas,monospace; --sans:Inter,system-ui,sans-serif; }}
   @media (prefers-color-scheme:light){{ :root{{ --bg:#f5f7f9; --panel:#fff; --panel2:#eef2f6;
     --fg:#17202a; --muted:#5a6775; --line:#dde3ea; }} }}
@@ -387,29 +466,69 @@ def render_tracker_html(data: dict, *, refresh_seconds: int = 0) -> str:
   .empty{{color:var(--muted);font-style:italic}}
   .foot{{color:var(--muted);font-size:.72rem;margin-top:30px;border-top:1px solid var(--line);padding-top:12px}}
   code{{font-family:var(--mono);background:var(--panel2);padding:1px 5px;border-radius:4px}}
+  /* timeline */
+  .filters{{display:flex;flex-wrap:wrap;gap:16px;margin:10px 0}}
+  .fgroup{{display:flex;flex-wrap:wrap;gap:5px;align-items:center}}
+  .flabel{{font-size:.68rem;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin-right:3px}}
+  .filters button{{background:var(--panel);color:var(--muted);border:1px solid var(--line);
+    border-radius:6px;padding:3px 10px;font-size:.73rem;cursor:pointer}}
+  .filters button.on{{color:var(--fg);border-color:var(--accent);background:var(--panel2)}}
+  .timeline{{padding:4px 0}}
+  details.ev{{border-left:2px solid var(--line);margin:0 0 1px;padding:0}}
+  details.ev>summary{{display:flex;gap:9px;align-items:center;cursor:pointer;padding:7px 12px;
+    list-style:none;border-bottom:1px solid var(--line)}}
+  details.ev>summary::-webkit-details-marker{{display:none}}
+  details.ev[open]{{background:var(--panel2);border-left-color:var(--accent)}}
+  .dot{{width:8px;height:8px;border-radius:50%;flex:0 0 auto;background:var(--muted)}}
+  .dot.investigator{{background:var(--c-write)}} .dot.engine{{background:var(--c-eng)}}
+  .dot.analyst{{background:var(--c-trace)}} .dot.developer{{background:var(--c-inc)}}
+  .dot.operator{{background:var(--c-dec)}}
+  .etime{{font-family:var(--mono);font-size:.72rem;color:var(--muted);white-space:nowrap;flex:0 0 auto}}
+  .src{{font-size:.62rem;text-transform:uppercase;letter-spacing:.04em;font-weight:700;
+    padding:1px 6px;border-radius:4px;flex:0 0 auto}}
+  .src.investigator{{color:var(--c-write);background:color-mix(in srgb,var(--c-write) 16%,transparent)}}
+  .src.engine{{color:var(--c-eng);background:color-mix(in srgb,var(--c-eng) 16%,transparent)}}
+  .src.analyst{{color:var(--c-trace);background:color-mix(in srgb,var(--c-trace) 16%,transparent)}}
+  .src.developer{{color:var(--c-inc);background:color-mix(in srgb,var(--c-inc) 16%,transparent)}}
+  .src.operator{{color:var(--c-dec);background:color-mix(in srgb,var(--c-dec) 16%,transparent)}}
+  .esum{{flex:1 1 auto;min-width:0;font-size:.84rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}}
+  details.ev[open] .esum{{white-space:normal}}
+  .sha{{font-family:var(--mono);font-size:.68rem;color:var(--muted)}}
+  .exp{{padding:10px 14px 14px 29px}}
+  .body{{font-family:var(--mono);font-size:.72rem;white-space:pre-wrap;word-break:break-word;
+    background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:10px;margin:6px 0 0;max-height:360px;overflow:auto}}
 </style></head><body><div class="wrap">
   <h1>Investigation Tracker — {_esc(data['investigation'].get('title') or data['investigation'].get('name') or '')}</h1>
   <div class="sub">{_esc(data['investigation'].get('question') or '')}</div>
   <div class="sub">live local analysis · {_esc(data['workspace'] or '')}</div>
   <div class="kpis">
     <div class="kpi"><b>{c['events']}</b><span>events</span></div>
-    <div class="kpi"><b>{c['writes']}</b><span>writes (commits)</span></div>
+    <div class="kpi"><b>{c['writes']}</b><span>workspace writes</span></div>
+    <div class="kpi"><b>{c['engine']}</b><span>engine commits</span></div>
     <div class="kpi"><b>{c['runs']}</b><span>runs</span></div>
     <div class="kpi"><b>{c['grades']}</b><span>test gradings</span></div>
+    <div class="kpi"><b>{c['decisions']}</b><span>decisions</span></div>
     <div class="kpi"><b>{c['studies']}</b><span>studies</span></div>
   </div>
 
   <h2>Accumulation over time</h2>
   <div class="panel">{_accum_svg(data['accumulation'], data['event_kinds'])}</div>
 
-  <h2>Event stream — when things happened, who did them, what they wrote</h2>
-  <div class="filter" id="filter">
-    <button data-k="all" class="on">all</button>
-    <button data-k="write">writes</button><button data-k="run">runs</button>
-    <button data-k="grade">gradings</button><button data-k="incident">incidents</button>
-    <button data-k="trace">traces</button>
+  <h2>Event timeline — click any event to dig into its full detail</h2>
+  <div class="filters">
+    <div class="fgroup"><span class="flabel">source</span>
+      <button data-g="source" data-v="all" class="on">all</button>{src_btns}</div>
+    <div class="fgroup"><span class="flabel">kind</span>
+      <button data-g="kind" data-v="all" class="on">all</button>
+      <button data-g="kind" data-v="write">writes</button>
+      <button data-g="kind" data-v="engine">engine</button>
+      <button data-g="kind" data-v="run">runs</button>
+      <button data-g="kind" data-v="grade">gradings</button>
+      <button data-g="kind" data-v="decision">decisions</button>
+      <button data-g="kind" data-v="incident">incidents</button>
+      <button data-g="kind" data-v="trace">traces</button></div>
   </div>
-  <div class="panel"><table id="events"><tbody>{ev_rows}</tbody></table></div>
+  <div class="panel timeline" id="events">{ev_cards}</div>
 
   <h2>Inputs read in <span class="meta">(declared provenance — OS does not log file reads)</span></h2>
   <div class="panel">{reads_html or '<span class="empty">none declared</span>'}</div>
@@ -425,11 +544,16 @@ def render_tracker_html(data: dict, *, refresh_seconds: int = 0) -> str:
     Every row derives from git history, study.yaml / runs.db, or the trial's traces/incidents.</div>
 </div>
 <script>
-  const btns = document.querySelectorAll('#filter button');
-  btns.forEach(b => b.onclick = () => {{
-    btns.forEach(x => x.classList.remove('on')); b.classList.add('on');
-    const k = b.dataset.k;
-    document.querySelectorAll('#events tr.ev').forEach(tr =>
-      tr.style.display = (k === 'all' || tr.classList.contains(k)) ? '' : 'none');
+  const active = {{source: 'all', kind: 'all'}};
+  document.querySelectorAll('.filters button').forEach(b => b.onclick = () => {{
+    const g = b.dataset.g;
+    active[g] = b.dataset.v;
+    document.querySelectorAll('.filters button[data-g="' + g + '"]').forEach(x => x.classList.remove('on'));
+    b.classList.add('on');
+    document.querySelectorAll('#events .ev').forEach(ev => {{
+      const okS = active.source === 'all' || ev.dataset.source === active.source;
+      const okK = active.kind === 'all' || ev.dataset.kind === active.kind;
+      ev.style.display = (okS && okK) ? '' : 'none';
+    }});
   }});
 </script></body></html>"""

@@ -71,8 +71,9 @@ def test_build_and_render(tmp_path):
     html = render_tracker_html(data, refresh_seconds=15)
     assert "<!doctype html>" in html
     assert 'http-equiv="refresh" content="15"' in html
-    assert "Event stream" in html and "all fields" in html
+    assert "Event timeline" in html and "all fields" in html
     assert "s1" in html and "butyrate" in html   # full study fields embedded
+    assert "data-source=" in html                # events are source-tagged for filtering
 
 
 def test_render_handles_empty_investigation(tmp_path):

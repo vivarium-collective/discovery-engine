@@ -44,6 +44,8 @@ def main(argv: list[str] | None = None) -> int:
     p_trk.add_argument("trial_root")
     p_trk.add_argument("--investigation", required=True)
     p_trk.add_argument("--workspace", default=None)
+    p_trk.add_argument("--engine-repo", default=None, help="discovery-engine repo to fold in engine commits")
+    p_trk.add_argument("--engine-since", default="99532ba", help="engine rev range start (…..origin/main)")
     p_trk.add_argument("--out", required=True, help="local .html path to write")
     p_trk.add_argument("--refresh", type=int, default=0, help="auto-refresh seconds (0 = off)")
     p_trk.add_argument("--json", action="store_true")
@@ -94,7 +96,8 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.cmd == "tracker":
         import pathlib
-        data = build_tracker_data(args.trial_root, args.investigation, workspace_root=args.workspace)
+        data = build_tracker_data(args.trial_root, args.investigation, workspace_root=args.workspace,
+                                  engine_repo=args.engine_repo, engine_since=args.engine_since)
         if args.json:
             print(json.dumps(data, indent=2, default=str))
             return 0
