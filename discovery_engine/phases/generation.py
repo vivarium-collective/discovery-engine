@@ -49,13 +49,13 @@ GATES = ("auto", "review")
 # ``critique`` name the engine's own authoring skills (discovery_engine/skills/*);
 # the rest route to the /viva-* skill that authors that artifact.
 _KIND_TO_SKILL = {
-    "propose_study": "viva-investigation",
-    "acquire_model": "viva-expert",
-    "author_tests": "viva-study",
-    "interpret_finding": "viva-biology-forward",
-    "resolve_decision": "viva-navigate",
-    "explain": "viva-biology-forward",
-    "visualize": "viva-viz",
+    "propose_study": "investigate",
+    "acquire_model": "model",
+    "author_tests": "study",
+    "interpret_finding": "tests",
+    "resolve_decision": "explore",
+    "explain": "tests",
+    "visualize": "viz",
     "hypothesize": "hypothesize",
     "critique": "critique",
 }

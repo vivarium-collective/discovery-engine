@@ -22,12 +22,12 @@ _HTML_PATH = _DOCS / "cycle-map.html"
 
 # Current viva plugin skills (viva-superpowers/skills/, 0.29 — Phase-2 renames:
 # investigation→investigate, fill→reason, expert→model,
-# harden-investigation→validate, navigate→explore, drive-engine→discover). Kept
+# harden-investigation→harden, navigate→explore, drive-engine→discover). Kept
 # here because the engine CI cannot import the sibling plugin repo. UPDATE IN
 # LOCKSTEP when a skill is added/removed/renamed.
 _KNOWN_SKILLS = {
-    "apply-cli-verb", "benchmark", "catalog", "consolidate", "discover",
-    "model", "reason", "validate", "init", "investigate",
+    "benchmark", "catalog", "consolidate", "discover",
+    "model", "reason", "harden", "init", "investigate",
     "model-build", "explore", "orient", "remote-run", "report", "run",
     "study", "suggest", "tests", "viz", "workbench", "workspace",
 }
