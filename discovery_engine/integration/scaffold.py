@@ -97,6 +97,24 @@ def _render(target: Path, workspace_name: str) -> None:
         ) from e
 
 
+def _reconcile_plugin_version(target: Path) -> None:
+    """Make ``plugin_version`` in the scaffolded ``workspace.yaml`` authoritative —
+    equal to the installed engine version (``_plugin_version()``), regardless of any
+    value ``template-init.sh`` hardcoded. The fresh-scaffold path runs the shell
+    ``template-init.sh`` (which carries its own ``PLUGIN_VERSION`` constant) while the
+    in-place path derives the version in Python; without this they drift (INC-002).
+    This keeps both paths in parity and pins the single source of truth to the engine."""
+    import re
+    ws_yaml = target / "workspace.yaml"
+    if not ws_yaml.exists():
+        return
+    want = _plugin_version()
+    text = ws_yaml.read_text()
+    new_text, n = re.subn(r"(?m)^(plugin_version:[ \t]*).*$", rf"\g<1>{want}", text)
+    if n and new_text != text:
+        ws_yaml.write_text(new_text)
+
+
 def scaffold_workspace(target: Path, workspace_name: str, source: str | None = None) -> Path:
     """Public entry point. Returns the target path on success."""
     if target.exists() and any(target.iterdir()):
@@ -105,6 +123,7 @@ def scaffold_workspace(target: Path, workspace_name: str, source: str | None = N
     src = _resolve_source(source)
     _acquire(src, target)
     _render(target, workspace_name)
+    _reconcile_plugin_version(target)  # INC-002: engine version is authoritative
     return target
 
 
@@ -130,9 +149,10 @@ _INPLACE_PLACEHOLDERS = ("workspace_name", "package_path", "today",
 
 
 def _plugin_version() -> str:
-    """Read viva-superpowers' own __version__ — replaces template-init.sh's
-    hardcoded constant. Falls back to a literal if the package didn't expose
-    one (shouldn't happen but defensive)."""
+    """Read the engine's own ``discovery_engine.__version__`` (itself derived from
+    the installed dist metadata, INC-001) — the single source of truth that replaces
+    template-init.sh's hardcoded constant. Falls back to a literal if the package
+    didn't expose one (shouldn't happen but defensive)."""
     try:
         from discovery_engine import __version__  # type: ignore[attr-defined]
         return str(__version__)

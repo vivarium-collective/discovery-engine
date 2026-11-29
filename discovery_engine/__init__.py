@@ -67,4 +67,11 @@ from .projection.knowledge import (  # noqa: F401
     merge_knowledge,
 )
 
-__version__ = "0.7.5"
+# Derive the version from the installed distribution metadata rather than a
+# hand-maintained literal, so dist / __version__ can never drift (INC-001).
+from importlib.metadata import PackageNotFoundError, version as _dist_version  # noqa: E402
+
+try:
+    __version__ = _dist_version("viva-discovery-engine")
+except PackageNotFoundError:  # running from a source tree with no installed dist
+    __version__ = "0.0.0+unknown"
