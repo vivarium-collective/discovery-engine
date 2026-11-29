@@ -324,7 +324,7 @@ footer{color:var(--faint);font-size:.72rem;text-align:center;padding:4px 0 26px;
 <script type="application/json" id="cycle-spec">
 {
   "_comment": "CANONICAL source of truth for the Discovery Engine cycle map. The interactive map (docs/cycle-map.html) and the PDF map (docs/discovery-engine-cycle-map.tex) render from this; docs/build_cycle_map.py injects it into the HTML as an inline JSON block; tests/test_cycle_spec_drift.py asserts every referenced function/skill/CLI-verb actually exists in the engine. Public six-stage vocabulary per docs/glossary.md. Edit this file, not the embedded copy in the HTML.",
-  "version": "0.7.7",
+  "version": "0.7.8",
   "public_cycle": [
     "Question",
     "Hypothesize",
@@ -685,7 +685,7 @@ footer{color:var(--faint);font-size:.72rem;text-align:center;padding:4px 0 26px;
       ],
       "writes": [],
       "consumes": "authored knowledge/argument (H/AI) merged over derived (D); runs[].outcomes; behavior_tests; relation edges",
-      "produces": "the bundle: knowledge, argument, narrative, audit, gates, open_calls, validations, suggestions, signals, revision_proposals, viz_proposals, capability_gaps",
+      "produces": "the bundle: knowledge, argument, narrative, audit, gates, open_calls, validations, suggestions, signals, cycle_proposals[]{kind: viz|capability|model_acquisition|revision} (back-compat mirror of the deprecated per-kind arrays)",
       "blurb": "The pure core. Projects one full cycle under the merge rule — authored wins, derived fills. The validators leave scientific_judgment null: the engine asserts no scientific truth, only consistency. For an evidence-complete study the coded roll-up leaves unassessed, the knowledge projection attaches a derived candidate verdict (candidate_source: derived) from gate_status + findings — a proposal surfaced in status, never the authored verdict and never closing a criterion; a human promotes it with set-verdict."
     },
     {
