@@ -501,3 +501,17 @@ def test_filler_json_tolerates_fences_and_prose_and_diagnoses_garbage():
     with pytest.raises(ValueError) as ei:
         _filler_json("I cannot fill this honestly for author_tests.", context="$VIVA_FILLER_CMD")
     assert "first 200 chars" in str(ei.value) and "author_tests" in str(ei.value)
+
+
+def test_subprocess_filler_injects_request_id_when_llm_omits_it():
+    """The engine echoes the request_id it already knows (it sent the request) rather than
+    rejecting an otherwise-valid GenerationResult for a field the LLM failed to round-trip —
+    the residual after #238 killed the char-0 crash (a filler emitted valid JSON sans request_id)."""
+    from discovery_engine.phases.generation_apply import subprocess_filler
+    from discovery_engine.phases.generation import GenerationRequest
+    cmd = r'''printf '```json\n{"artifact": {"study": "s1"}, "status": "applied"}\n```' '''  # fenced + no request_id
+    fill = subprocess_filler(cmd)
+    req = GenerationRequest(id="gr-xyz", kind="author_tests", target="s1",
+                            produces="behavior_tests[]", gate="auto")
+    res = fill(req)
+    assert res is not None and res.request_id == "gr-xyz"

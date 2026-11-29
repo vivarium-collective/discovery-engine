@@ -459,6 +459,12 @@ def subprocess_filler(cmd: str | None = None, *, timeout: float = 1800):
         if not out:
             return None
         doc = _filler_json(out, context="$VIVA_FILLER_CMD")
+        if not doc.get("request_id"):
+            # The engine KNOWS the request_id — it sent the request — so echo it rather than
+            # rejecting an otherwise-valid result because the LLM failed to round-trip a field
+            # the engine can supply authoritatively. Content the engine cannot supply (the
+            # artifact, status) still validates normally below.
+            doc["request_id"] = request.id
         validate_result(doc)                       # reject a malformed artifact loudly
         return GenerationResult(
             request_id=doc.get("request_id") or request.id,
