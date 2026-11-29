@@ -536,6 +536,12 @@ def persist_cycle(inv_path: Path | str, inv_spec: dict, result: dict, *, studies
     # (the field the readers prefer). No-op when the investigation has no discovery data.
     from discovery_engine.discover.discovery_ledger import sync_discovery_ledger
     sync_discovery_ledger(on_disk)
+    # Slice ②-2: mirror the four legacy proposal arrays (viz/capability/model_acquisition/
+    # revision — all appended + status-closed above) into the unified `cycle_proposals` (the
+    # field the frontier prefers). No-op when the investigation has no proposal data.
+    # TODO(②-2 phase F): make `cycle_proposals` authoritative + drop the legacy arrays.
+    from discovery_engine.discover.cycle_proposals import sync_cycle_proposals
+    sync_cycle_proposals(on_disk)
     _validate_extensions({"cycle_state": on_disk["cycle_state"]})
     _save_roundtrip(path, on_disk)
     return on_disk["cycle_state"]
