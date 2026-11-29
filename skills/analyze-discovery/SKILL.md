@@ -7,7 +7,8 @@ description: >
   configurations. This is the Agent-3 (Discovery Systems Analyst) observation-only layer.
   Triggers: "analyze the trial", "trajectory of <investigation>", "trial status",
   "is the baseline provenance right", "what's the telemetry coverage", "compare baseline
-  vs improved engine", "instrument the discovery run".
+  vs improved engine", "instrument the discovery run", "build the tracker / dashboard",
+  "live timeline of the trial", "export results/figures for the paper".
 owner: agent-3-discovery-systems-analyst
 posture: observation-only
 verb: python -m discovery_engine.trials.cli
@@ -54,9 +55,36 @@ python -m discovery_engine.trials.cli status <trial_root> [--json] [--engine-rep
 # DAG, NEVER wall-clock), with telemetry-coverage + lineage-gap flags. --json = machine export.
 python -m discovery_engine.trials.cli trajectory <investigation_dir> [--json]
 
+# Snapshot an investigation's AUTHORED scientific/epistemic state (question, hypotheses,
+# claims, open decisions) as the investigator wrote it — read-only, no grading.
+python -m discovery_engine.trials.cli science <investigation_dir> [--json]
+
+# DASHBOARD / live analysis platform (the tracker). Writes a single self-contained HTML file:
+# a horizontal event timeline (time left-to-right, per-source swimlanes, click a marker for
+# detail), an Overview, Studies, Evidence and Record tabs, light/dark toggle, all study/
+# investigation fields, and accumulation over time. Folds in engine git history + decisions.
+#   The .html is a per-trial OUTPUT (write it under the trial tree, NOT into this repo).
+python -m discovery_engine.trials.cli tracker <trial_root> --investigation <dir> --out FILE.html \
+    [--workspace DIR] [--engine-repo DIR] [--engine-since REV] [--refresh SECONDS] [--json]
+
+# Reproducible progress dashboard (a lighter report than `tracker`), HTML or JSON, from live state.
+python -m discovery_engine.trials.cli report <trial_root> [--investigation DIR] [--html FILE] [--json]
+
+# Consolidated results bundle for a paper write-up: writes paper-results.{json,md} +
+# fig-ambition-progression.svg + fig-pi1-engine-fix.svg (all DERIVED + source-tagged) into
+# <trial_root>/evaluation/results (or --out-dir). Re-run at each milestone to refresh figures.
+python -m discovery_engine.trials.cli export <trial_root> --investigation <dir> [--out-dir DIR] [--json]
+
+# Formal evaluation: integrity gates (+ held-out / fixed-version comparison when available).
+# exit 0 if integrity_ok, else 2. --evaluation-mode defaults to literature_grounded_first.
+python -m discovery_engine.trials.cli evaluate <investigation_dir> [--json] [--evaluation-mode MODE]
+
 # Standing form of TRACE-001: verify the manifest's engine_pkg_version == the pinned commit's.
 python -m discovery_engine.trials.cli provenance <trial_root> [--engine-repo DIR]
 ```
+
+All verbs are **observation-only** and **reusable across any trial** — point them at a different
+`<trial_root>` / `<investigation_dir>`. Nothing here is specific to one investigation.
 
 ## Outputs
 
@@ -67,6 +95,11 @@ python -m discovery_engine.trials.cli provenance <trial_root> [--engine-repo DIR
   facts (baseline, provenance, investigations) kept separate from **advisories** (pending
   commitments, leakage risks on record, broken lineage).
 - **Provenance audit** (`trials.manifest.ProvenanceAudit`): `ok` + findings.
+- **Tracker** (`trials.tracker`): a self-contained HTML dashboard — horizontal event timeline
+  (per-source swimlanes, clickable markers), Overview / Studies / Evidence / Record tabs,
+  light/dark, every study & investigation field, accumulation over time. Regenerable from state.
+- **Results export** (`trials.export`): `paper-results.{json,md}` + derived, source-tagged SVG
+  figures (ambition progression; pi-1.0 engine-fix before/after) for a paper write-up.
 
 ## What to reuse (do NOT reimplement)
 

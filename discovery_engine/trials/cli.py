@@ -5,7 +5,16 @@ what the `analyze-discovery` skill invokes.
 
     python -m discovery_engine.trials.cli status      <trial_root> [--json] [--engine-repo DIR]
     python -m discovery_engine.trials.cli trajectory  <investigation_dir> [--json]
-    python -m discovery_engine.trials.cli provenance   <trial_root> [--engine-repo DIR]
+    python -m discovery_engine.trials.cli science     <investigation_dir> [--json]
+    python -m discovery_engine.trials.cli tracker     <trial_root> --investigation <dir> --out FILE.html
+    python -m discovery_engine.trials.cli report      <trial_root> [--investigation DIR] [--html FILE] [--json]
+    python -m discovery_engine.trials.cli export      <trial_root> --investigation <dir> [--out-dir DIR]
+    python -m discovery_engine.trials.cli evaluate    <investigation_dir> [--json] [--evaluation-mode MODE]
+    python -m discovery_engine.trials.cli provenance  <trial_root> [--engine-repo DIR]
+
+The `tracker` verb writes the live HTML dashboard (event timeline + all fields); `export`
+writes the paper results bundle + derived figures. Both outputs belong in the trial tree,
+not this repo. All verbs are observation-only and reusable across any trial.
 """
 from __future__ import annotations
 
