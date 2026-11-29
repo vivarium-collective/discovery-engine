@@ -100,8 +100,11 @@ def resolve_composite(composite: str, ws_root) -> dict:
 
 def _resolve_ecosystem_index(explicit=None):
     """Locate the viva- ecosystem-index.json (the registry of reusable ecosystem modules):
-    an explicit path, then $VIVA_ECOSYSTEM_INDEX, then the installed viva_marketplace /
-    viva_catalog package data. Returns a Path or None (None → the cycle behaves as before)."""
+    an explicit path, then $VIVA_ECOSYSTEM_INDEX, then the user cache
+    (~/.viva/ecosystem-index.json, populated by ``discover ecosystem-refresh`` — machine-wide
+    and independent of what each workspace venv has installed), then the installed
+    viva_marketplace / viva_catalog package data. Returns a Path or None (None → the cycle
+    behaves as before)."""
     import os
     from pathlib import Path
     cands = []
@@ -110,6 +113,7 @@ def _resolve_ecosystem_index(explicit=None):
     env = os.environ.get("VIVA_ECOSYSTEM_INDEX")
     if env:
         cands.append(Path(env))
+    cands.append(_ecosystem_cache_path())  # user cache: machine-wide, venv-independent
     for pkg in ("viva_marketplace", "viva_catalog"):
         try:
             import importlib.resources as _ir
@@ -125,6 +129,47 @@ def _resolve_ecosystem_index(explicit=None):
         except Exception:  # noqa: BLE001
             continue
     return None
+
+
+def _ecosystem_cache_path():
+    from pathlib import Path
+    return Path.home() / ".viva" / "ecosystem-index.json"
+
+
+def refresh_ecosystem_index(source=None, dest=None):
+    """Populate the user ecosystem-index cache so EVERY workspace on this machine resolves it,
+    independent of what each venv has installed (this is the provisioning step that makes the
+    reuse-preference gate fire in practice). Copies the index from ``source`` (an explicit path)
+    or, failing that, the installed viva_catalog / viva_marketplace package data, into ``dest``
+    (default ~/.viva/ecosystem-index.json). Keeping the SOURCE current — re-scanning the
+    ecosystem — is viva-catalog's job; this pulls the latest available snapshot into the cache.
+    Returns the written path (str) or None when no readable source was found."""
+    import json
+    import shutil
+    from pathlib import Path
+    src = None
+    if source and Path(source).is_file():
+        src = Path(source)
+    if src is None:
+        for pkg in ("viva_catalog", "viva_marketplace"):
+            try:
+                import importlib.resources as _ir
+                p = _ir.files(pkg) / "ecosystem-index.json"
+                if p.is_file():
+                    src = Path(str(p))
+                    break
+            except Exception:  # noqa: BLE001
+                continue
+    if src is None:
+        return None
+    try:
+        json.loads(src.read_text())  # refuse to cache a non-JSON source
+    except Exception:  # noqa: BLE001
+        return None
+    out = Path(dest) if dest else _ecosystem_cache_path()
+    out.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(src, out)
+    return str(out)
 
 
 def ecosystem_catalog(index_path=None) -> list[dict]:

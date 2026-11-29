@@ -848,8 +848,26 @@ def main(argv: list[str] | None = None) -> int:
                       help="authorize promotion under an autonomous AutonomyPolicy (for --all)")
     p_rf.add_argument("--json", action="store_true", help="emit as JSON")
 
+    p_eco = sub.add_parser("ecosystem-refresh",
+                           help="cache the viva- ecosystem-index into ~/.viva so model-sourcing "
+                                "can reuse existing ecosystem modules (provisioning for the reuse gate)")
+    p_eco.add_argument("--source", default=None, metavar="PATH",
+                       help="explicit ecosystem-index.json to cache (default: installed "
+                            "viva_catalog / viva_marketplace package data)")
+
     args = parser.parse_args(argv)
     ws = Path(args.workspace).resolve()
+
+    if args.cmd == "ecosystem-refresh":
+        import sys as _sys
+        from discovery_engine.phases.model_architect import refresh_ecosystem_index
+        out = refresh_ecosystem_index(source=args.source)
+        if out:
+            print(f"ecosystem-index cached at {out}")
+            return 0
+        print("no ecosystem-index source found — install viva-catalog / viva-marketplace, "
+              "or pass --source PATH", file=_sys.stderr)
+        return 1
 
     if args.cmd == "backfill-sim-names":
         from discovery_engine.study.run_registry import backfill_sim_names
