@@ -526,6 +526,57 @@ def _chapters(sdata: dict, visualizations: list) -> str:
     return out
 
 
+def _timeline_viz(events: list, sources: list) -> tuple[str, str]:
+    """A horizontal swimlane timeline: time left→right, events as clickable markers per source.
+    Returns (viz_html, detail_store_html) — clicking a marker reveals that event's detail."""
+    def ep(ts):
+        try:
+            return datetime.datetime.fromisoformat(str(ts).replace("Z", "+00:00")).timestamp()
+        except Exception:
+            return None
+    pts = [(i, e, ep(e["ts"])) for i, e in enumerate(events)]
+    eps = [x for _, _, x in pts if x is not None]
+    if not eps:
+        return ('<p class="empty">no timed events</p>', "")
+    t0, t1 = min(eps), max(eps)
+    span = (t1 - t0) or 1
+    src = sources or sorted({e["source"] for e in events})
+    lanes: dict = {s: [] for s in src}
+    store = []
+    for i, e, x in pts:
+        if x is None:
+            continue
+        left = (x - t0) / span * 100
+        files = "".join(
+            f"<span class='file'>{_esc(f['path'])} <i>+{_esc(f.get('add','?'))}/-{_esc(f.get('del','?'))}</i></span>"
+            for f in (e.get("files") or []))
+        body = f"<pre class='body'>{_esc(e['body'])}</pre>" if e.get("body") else ""
+        det = ((f"<div class='ed'>{_esc(e.get('detail'))}</div>" if e.get("detail") else "")
+               + (f"<div class='files'>{files}</div>" if files else "") + body)
+        lanes.setdefault(e["source"], []).append(
+            f"<button class='mk' data-ev='{i}' data-source='{_esc(e['source'])}' data-kind='{_esc(e['kind'])}' "
+            f"style='left:{left:.2f}%;top:{5 + (i % 3) * 6}px' "
+            f"title='{_esc(e['ts'][:16].replace('T',' '))} · {_esc(e['op'])} · {_esc(e['summary'][:90])}'></button>")
+        store.append(
+            f"<div data-det='{i}'><div class='dethead'><span class='src {_esc(e['source'])}'>{_esc(e['source'])}</span>"
+            f"<span class='tag {_esc(e['kind'])}'>{_esc(e['op'])}</span>"
+            f"<span class='etime'>{_esc(e['ts'][:19].replace('T',' '))}</span>"
+            + (f"<span class='sha'>{_esc(e.get('sha'))}</span>" if e.get("sha") else "")
+            + f"</div><div class='detsum'>{_esc(e['summary'])}</div>"
+            f"<div class='exp'>{det or '<span class=\"empty\">(no further detail recorded)</span>'}</div></div>")
+
+    def lab(t):
+        return datetime.datetime.fromtimestamp(t, datetime.timezone.utc).strftime("%b %d %H:%M")
+    ticks = "".join(f"<span class='tick' style='left:{(tt - t0) / span * 100:.1f}%'>{lab(tt)}</span>"
+                    for tt in (t0, t0 + span * 0.25, t0 + span * 0.5, t0 + span * 0.75, t1))
+    lane_html = "".join(
+        f"<div class='lane'><div class='lanelab src {s}'>{_esc(s)}</div>"
+        f"<div class='lanetrack'>{''.join(lanes.get(s, []))}</div></div>" for s in src)
+    viz = f"<div class='tlviz'>{lane_html}<div class='lane axis'><div class='lanelab'></div>" \
+          f"<div class='axistrack'>{ticks}</div></div></div>"
+    return viz, "".join(store)
+
+
 def render_tracker_html(data: dict, *, refresh_seconds: int = 0) -> str:
     ev_cards = ""
     for e in reversed(data["events"]):   # newest first
@@ -548,6 +599,7 @@ def render_tracker_html(data: dict, *, refresh_seconds: int = 0) -> str:
             f"</details>")
     src_btns = "".join(f'<button data-g="source" data-v="{_esc(s)}">{_esc(s)}</button>'
                        for s in data.get("sources", []))
+    tl_viz, tl_store = _timeline_viz(data["events"], data.get("sources", []))
 
     # --- overview (migrated dashboard features) ---
     ov = data.get("overview") or {}
@@ -752,6 +804,27 @@ def render_tracker_html(data: dict, *, refresh_seconds: int = 0) -> str:
   .colophon{{color:var(--faint);font-size:.74rem;margin-top:16px}}
   code{{font-family:var(--mono);font-size:.82em;background:var(--surf2);padding:1px 5px;border-radius:4px}}
   a{{color:var(--accent)}}
+  /* horizontal swimlane timeline */
+  .tlviz{{overflow-x:auto;padding:2px 0 0}}
+  .lane{{display:grid;grid-template-columns:96px 1fr;align-items:center;border-top:1px solid var(--line);min-width:1180px}}
+  .lanelab{{font-size:.62rem;text-transform:uppercase;letter-spacing:.04em;padding-right:10px;text-align:right;white-space:nowrap;color:var(--muted)}}
+  .lanelab.src{{background:none}}
+  .lanetrack{{position:relative;height:30px}}
+  .mk{{position:absolute;width:11px;height:11px;border-radius:50%;border:2px solid var(--surf);padding:0;cursor:pointer;transform:translate(-50%,0);transition:transform .1s;box-shadow:0 0 0 1px var(--line)}}
+  .mk:hover{{transform:translate(-50%,0) scale(1.55);z-index:3}}
+  .mk.on{{outline:2px solid var(--fg);outline-offset:1px;z-index:4}}
+  .mk[data-source=investigator]{{background:var(--c-write)}} .mk[data-source=engine]{{background:var(--c-eng)}}
+  .mk[data-source=analyst]{{background:var(--c-trace)}} .mk[data-source=developer]{{background:var(--c-inc)}}
+  .mk[data-source=operator]{{background:var(--c-dec)}}
+  .axis{{min-height:20px}} .axistrack{{position:relative;height:16px}}
+  .tick{{position:absolute;top:2px;font-size:.61rem;color:var(--faint);transform:translateX(-50%);white-space:nowrap}}
+  .tick::before{{content:"";position:absolute;top:-6px;left:50%;width:1px;height:5px;background:var(--line)}}
+  .tldetail{{margin-top:16px;border-top:1px solid var(--line);padding-top:13px;min-height:50px}}
+  .dethead{{display:flex;gap:8px;align-items:center;margin-bottom:5px}}
+  .detsum{{font-size:.92rem;font-weight:500;margin-bottom:8px}}
+  .listwrap{{margin-top:14px}} .listwrap>summary{{cursor:pointer;color:var(--muted);font-size:.8rem;padding:6px 0;list-style:none}}
+  .listwrap>summary::-webkit-details-marker{{display:none}} .listwrap>summary::before{{content:"▸ "}}
+  .listwrap[open]>summary::before{{content:"▾ "}}
 </style></head><body>
 <header class="hd">
   <div class="bar">
@@ -769,8 +842,8 @@ def render_tracker_html(data: dict, *, refresh_seconds: int = 0) -> str:
       <button class="iconbtn" id="theme" aria-label="toggle light/dark" title="toggle light/dark">◐</button></div>
   </div>
   <nav class="tabs" id="tabs">
-    <button class="tab on" data-tab="pane-timeline">Timeline</button>
-    <button class="tab" data-tab="pane-overview">Overview</button>
+    <button class="tab on" data-tab="pane-overview">Overview</button>
+    <button class="tab" data-tab="pane-timeline">Timeline</button>
     <button class="tab" data-tab="pane-studies">Studies</button>
     <button class="tab" data-tab="pane-evidence">Evidence</button>
     <button class="tab" data-tab="pane-record">Record</button>
@@ -778,7 +851,7 @@ def render_tracker_html(data: dict, *, refresh_seconds: int = 0) -> str:
 </header>
 <main>
 
-  <section class="tabpane" id="pane-overview" hidden>
+  <section class="tabpane" id="pane-overview">
     <div class="grid kpis">
       <div class="tile"><b class="ac">{base_total}</b><span>process integrity · pi-1.0</span></div>
       <div class="tile"><b class="am">{amb_total}</b><span>ambition · {amb_status[:26]}</span></div>
@@ -804,7 +877,7 @@ def render_tracker_html(data: dict, *, refresh_seconds: int = 0) -> str:
     <div class="grid cols">{viz_cards or '<p class="empty">no studies with visualizations yet</p>'}</div>
   </section>
 
-  <section class="tabpane" id="pane-timeline">
+  <section class="tabpane" id="pane-timeline" hidden>
     <div class="panel">
       <div class="filters">
         <span class="flabel">source</span><button data-g="source" data-v="all" class="on">all</button>{src_btns}
@@ -815,8 +888,13 @@ def render_tracker_html(data: dict, *, refresh_seconds: int = 0) -> str:
         <button data-g="kind" data-v="decision">decisions</button><button data-g="kind" data-v="incident">incidents</button>
         <button data-g="kind" data-v="trace">traces</button>
       </div>
-      <div class="timeline" id="events">{ev_cards}</div>
+      <h3 style="margin:4px 0 8px">Event timeline <span class="meta">time →, by source · click a marker</span></h3>
+      {tl_viz}
+      <div class="tldetail" id="tldetail"><p class="empty">Click any event marker above to see its full detail here.</p></div>
+      <div id="evstore" hidden>{tl_store}</div>
     </div>
+    <details class="listwrap"><summary>full event list ({c['events']})</summary>
+      <div class="panel"><div class="timeline" id="events">{ev_cards}</div></div></details>
   </section>
 
   <section class="tabpane" id="pane-evidence" hidden>
@@ -858,14 +936,23 @@ def render_tracker_html(data: dict, *, refresh_seconds: int = 0) -> str:
   const h = (location.hash || '').replace('#', '');
   if (h && document.getElementById(h)) showTab(h);
   const active = {{source: 'all', kind: 'all'}};
+  function match(el){{
+    const okS = active.source === 'all' || el.dataset.source === active.source;
+    const okK = active.kind === 'all' || el.dataset.kind === active.kind;
+    return okS && okK;
+  }}
   document.querySelectorAll('.filters button').forEach(b => b.onclick = () => {{
     const g = b.dataset.g; active[g] = b.dataset.v;
     document.querySelectorAll('.filters button[data-g="' + g + '"]').forEach(x => x.classList.remove('on'));
     b.classList.add('on');
-    document.querySelectorAll('#events .ev').forEach(ev => {{
-      const okS = active.source === 'all' || ev.dataset.source === active.source;
-      const okK = active.kind === 'all' || ev.dataset.kind === active.kind;
-      ev.style.display = (okS && okK) ? '' : 'none';
-    }});
+    document.querySelectorAll('#events .ev').forEach(ev => {{ ev.style.display = match(ev) ? '' : 'none'; }});
+    document.querySelectorAll('.mk').forEach(mk => {{ mk.style.display = match(mk) ? '' : 'none'; }});
+  }});
+  const _store = document.getElementById('evstore'), _detail = document.getElementById('tldetail');
+  document.querySelectorAll('.mk').forEach(m => m.onclick = () => {{
+    document.querySelectorAll('.mk.on').forEach(x => x.classList.remove('on'));
+    m.classList.add('on');
+    const d = _store && _store.querySelector('[data-det="' + m.dataset.ev + '"]');
+    if (d && _detail) _detail.innerHTML = d.innerHTML;
   }});
 </script></body></html>"""
