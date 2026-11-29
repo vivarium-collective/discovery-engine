@@ -471,7 +471,7 @@ def render_dashboard_html(data: dict) -> str:
 
   <h2>Scientific ambition <span class="amb-badge">{amb_badge}</span> <span class="pill warn">{amb_ms}</span></h2>
   <div class="panel">
-    <div class="sub" style="margin-bottom:6px">The raised bar (operator-directed): sophisticated explanation + true multiscale. Scored on model structure, not narrative. Amber = current; target noted per dimension.</div>
+    <div class="sub" style="margin-bottom:6px">The raised bar: sophisticated explanation + true multiscale. Scored on model structure, not narrative. <b>Operator-DIRECTED (TRACE-005), not autonomous discovery</b> — the before/after measures a directed improvement, and makes no claim the engine chose multiscale unaided. Amber = current; target noted per dimension.</div>
     {ambition_html}
   </div>
 
