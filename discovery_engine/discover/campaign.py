@@ -128,10 +128,10 @@ def run_discovery_campaign(ws_root: Path | str, inv_slug: str, *, autonomous: bo
         persist_cycle, run_cycle)
     from discovery_engine.phases import evidence_integrity as ei
     from discovery_engine.phases.generation_apply import run_requests
-    from discovery_engine.projection.closure_states import closure_states_from_cycle
     from discovery_engine.phases.generation_emit import generation_requests
     from discovery_engine.projection import engine as de
     from discovery_engine.discover.fill_isolation import isolate_fill
+    from discovery_engine.discover._resolved import resolved_now
 
     # Isolation tool (shared with `discover investigate`): ground every generation request in the
     # author-declared resources and record each (request, result) to the transcript. Identity when
@@ -230,9 +230,14 @@ def run_discovery_campaign(ws_root: Path | str, inv_slug: str, *, autonomous: bo
         #     `fill` the campaign is a safe projection that applies no generated content;
         #     the engine itself never runs an LLM (generation lives only behind `fill`).
         if fill is not None:
+            # §7: on a genuinely-resolved investigation, author_tests is emitted as
+            # `review` (queued) not `auto`, so the filter below drops it — no wasted
+            # generation call to have the filler abstain on a resolved model.
+            resolved = resolved_now(ws_root, inv_slug, cyc, inv_spec, studies)
             reqs = [r for r in generation_requests(
                         de.opportunities(cyc, inv_spec), gates=gates, inv_spec=inv_spec,
-                        discrepancies=cyc.get("discrepancies"), studies=studies)
+                        discrepancies=cyc.get("discrepancies"), studies=studies,
+                        resolved=resolved)
                     if r.gate == "auto" and r.id not in applied_gen_ids]   # don't re-apply what landed
             for o in run_requests(reqs, fill=fill, ws_root=ws_root, inv_slug=inv_slug,
                                   budget=budget, apply_cli_verb=apply_cli_verb) if reqs else []:
@@ -310,12 +315,7 @@ def run_discovery_campaign(ws_root: Path | str, inv_slug: str, *, autonomous: bo
             # provisional-only evidence — reporting that as `closed` would hide a live frontier.
             # Only a genuinely resolved investigation stops `closed`; otherwise the controller made
             # no informative move this iteration, which is an honest, non-closing halt.
-            evs = ei.reconcile_evidence_state(
-                inv_spec, studies, _load_runs_by_study(Path(ws_root), inv_slug, studies))
-            cs = closure_states_from_cycle(de.closure(cyc, inv_spec), inv_spec,
-                                           studies=studies, evidence_state=evs)["states"]
-            truly_closed = (cs["workflow_complete"] and cs["evidence_sufficient"]
-                            and cs["model_adequate"] and cs["scientifically_resolved"])
+            truly_closed = resolved_now(ws_root, inv_slug, cyc, inv_spec, studies)
             stop_reason = "closed" if truly_closed else "no_informative_experiment"
             break
 

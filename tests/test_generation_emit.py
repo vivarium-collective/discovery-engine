@@ -33,6 +33,30 @@ def test_skips_revalidate_and_unknown_ops():
     assert [r.kind for r in reqs] == ["propose_study"]   # revalidate = deterministic re-run, not a request
 
 
+def test_resolved_investigation_gates_author_tests_to_review():
+    """§7: on a genuinely-resolved investigation (``resolved=True``) author_tests is
+    emitted as ``review`` (queued) instead of its ``auto`` default, so a resolved /
+    model-adequate investigation stops AUTO-proposing new behavior tests — the
+    frontier no longer pays a generation call for the filler to (correctly) abstain.
+    It is the ONLY kind the flag changes; an unresolved investigation and every other
+    kind keep their configured gate, and the request is queued, never dropped."""
+    author = _opp("test")                                       # op "test" -> author_tests
+    # default / explicitly-open: author_tests keeps its auto default
+    assert generation_requests([author])[0].gate == "auto"
+    assert generation_requests([author], resolved=False)[0].gate == "auto"
+    # resolved: author_tests flips to review (queued — nothing lost, a human can approve)
+    r = generation_requests([author], resolved=True)[0]
+    assert r.kind == "author_tests" and r.gate == "review"
+    # the flag touches ONLY author_tests — other kinds are unchanged under resolved
+    assert generation_requests([_opp("build_viz")], resolved=True)[0].gate == "auto"     # visualize stays auto
+    assert generation_requests([_opp("synthesize")], resolved=True)[0].gate == "review"  # interpret_finding already review
+    # an EXPLICIT per-investigation author_tests gate wins over the §7 default (the gate
+    # is a default, not a mandate — a deliberate override is honoured even when resolved).
+    forced = generation_requests([author], gates=GateConfig(by_kind={"author_tests": "auto"}),
+                                 resolved=True)[0]
+    assert forced.gate == "auto"
+
+
 def test_carries_target_value_rationale_provenance_and_gate():
     opp = _opp("steer", source="og-decide", value={"score": 0.9, "info": 0.3},
                oid="open_decision:og-decide", question="which prior?")

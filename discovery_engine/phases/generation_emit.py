@@ -113,10 +113,33 @@ def _declared_model_contract(study_spec) -> "dict | None":
     return out or None
 
 
+def _gate_for(rkind: str, gates: GateConfig, *, resolved: bool) -> str:
+    """The gate for ``rkind``, with the §7 resolved-investigation rule applied.
+
+    On a GENUINELY-resolved investigation (``resolved``), don't AUTO-propose
+    authoring new behavior tests: a resolved/model-adequate investigation needs no
+    more tests authored, so emitting ``author_tests`` as ``auto`` just pays a
+    generation call for the filler to (correctly) abstain. Flip it to ``review`` so
+    it is QUEUED rather than auto-filled — nothing is lost (a human can still
+    approve it), it is simply no longer autonomous work. Every other kind keeps its
+    configured gate; interpreting findings / resolving decisions on a resolved
+    investigation is still valid. ``resolved`` is supplied by the caller from its
+    closure signal (see ``investigate`` / ``campaign``).
+
+    The §7 rule is a DEFAULT, not a mandate: an EXPLICIT per-investigation gate for
+    ``author_tests`` (``gates.by_kind["author_tests"]``) still wins — an author who
+    deliberately set it ``auto`` knows their investigation, so we don't override it."""
+    if (resolved and rkind == "author_tests"
+            and "author_tests" not in (gates.by_kind or {})):
+        return "review"
+    return gates.resolve(rkind)
+
+
 def generation_requests(opportunities, *, gates: GateConfig | None = None,
                         inv_spec: dict | None = None,
                         discrepancies: list | None = None,
-                        studies: dict | None = None) -> list[GenerationRequest]:
+                        studies: dict | None = None,
+                        resolved: bool = False) -> list[GenerationRequest]:
     """Project the frontier ``opportunities`` into typed :class:`GenerationRequest`s.
 
     Pure. ``opportunities`` is the list from ``discovery_engine.opportunities``.
@@ -130,7 +153,10 @@ def generation_requests(opportunities, *, gates: GateConfig | None = None,
     that targets a study with that study's DECLARED model contract (baseline
     composite, observables, authored process contracts), so the filler reasons from
     the model's real interface rather than guessing — declared fields only, nothing
-    resolved or fabricated. Order follows the opportunities' own ranking.
+    resolved or fabricated. ``resolved`` (the caller's genuinely-resolved closure
+    signal) flips ``author_tests`` from ``auto`` to ``review`` so a resolved
+    investigation no longer auto-proposes authoring new tests (see :func:`_gate_for`);
+    it never changes any other kind. Order follows the opportunities' own ranking.
     """
     gates = gates or GateConfig()
     # Per-workspace skill-map override (inv_spec["discovery"]["skill_map"]); falls
@@ -168,7 +194,7 @@ def generation_requests(opportunities, *, gates: GateConfig | None = None,
             value=opp["value"] if isinstance(opp.get("value"), dict) else {},
             provenance={"source": "opportunities", "op": opp.get("action_type") or "",
                         "opportunity_id": opp.get("id") or ""},
-            gate=gates.resolve(rkind),
+            gate=_gate_for(rkind, gates, resolved=resolved),
             skill=skill_for(rkind, skill_overrides),
         ))
     return out
