@@ -58,7 +58,7 @@ the stages, the functions, the skills, and the flow into investigations, studies
 \vspace{1.1em}
 {\large\color{ink}\textbf{Question \,$\rightarrow$\, Hypothesize \,$\rightarrow$\, Model \,$\rightarrow$\, Experiment \,$\rightarrow$\, Evaluate \,$\rightarrow$\, Synthesize}\par}
 \vspace{2.4cm}
-{\large discovery-engine \textbf{0.8.0} \; (\code{main})\par}
+{\large discovery-engine \textbf{0.9.0} \; (\code{main})\par}
 \vspace{0.4em}
 {\color{muted} 2026-11-27\par}
 \vspace{2cm}
@@ -186,7 +186,7 @@ run-log entry) surfaces an advisory \code{reproducibility\_gap} --- the run-side
 verdict --- instead of being silently trusted as ``ran''. \textbf{Closure coupling:} evidence
 sufficiency is now a precondition for resolution, so \code{scientifically\_resolved} can no longer read
 true while \code{evidence\_sufficient} is false --- the fix that stops the autonomous controller from
-closing over a live frontier. \textbf{The campaign converges:} it forwards the gate policy into
+closing over a live frontier. \textbf{Figure completeness} is first-class in that frontier: a declared visualization with no real rendered figure --- or only a render-error stub (a ``Failed to render'' placeholder counts as \emph{unrendered}, not a figure) --- surfaces as \code{viz\_missing}, and a run study that declares viz but renders none fails loudly as a report-card finding. \textbf{The campaign converges:} it forwards the gate policy into
 generation (so \code{-{}-free-run} reaches the frontier and native kinds route through the filler),
 applies each generation target once, never re-attempts a run that already failed, stops honestly on
 the five closure states, reports \code{applied\_generations}/\code{applied\_total}, and carries a failed
@@ -566,8 +566,8 @@ Where the engine needs a judgement it cannot derive, it does not call an LLM inl
 \toprule
 \textbf{step} & \textbf{function} \scriptsize(module) & \textbf{what it does}\\
 \midrule
-emit  & \code{generation\_requests} \scriptsize(phases/generation\_emit.py) & maps each frontier opportunity's \code{action\_type} to a \code{GenerationRequest.kind} + its \code{produces} contract and a \code{gate} (\code{auto}/\code{review}), and grounds the request's \code{context} from declared evidence (Discrepancy, model contract). Pure, no LLM.\\
-fill  & \code{subprocess\_filler} \scriptsize(phases/generation\_apply.py) & shells out to \code{\$VIVA\_FILLER\_CMD}, request JSON on stdin, result JSON on stdout; validates the result shape. The one place an LLM runs. No command $\rightarrow$ \code{None} (nothing auto-fills). An optional isolation seam (\code{isolate\_fill}) grounds the request in \code{-{}-resources} and records a \code{-{}-transcript}.\\
+emit  & \code{generation\_requests} \scriptsize(phases/generation\_emit.py) & maps each frontier opportunity's \code{action\_type} to a \code{GenerationRequest.kind} + its \code{produces} contract and a \code{gate} (\code{auto}/\code{review}) --- \code{author\_tests} flips to \code{review} once the investigation is genuinely resolved (\code{truly\_closed}), so a resolved model stops auto-proposing new tests --- and grounds the request's \code{context} from declared evidence (Discrepancy, model contract). Pure, no LLM.\\
+fill  & \code{subprocess\_filler} \scriptsize(phases/generation\_apply.py) & shells out to \code{\$VIVA\_FILLER\_CMD}, request JSON on stdin, result JSON on stdout; parses + validates the result shape, tolerant of a markdown fence / prose around the JSON and echoing \code{request\_id} + \code{author\_tests} \code{study} from the request, raising a diagnostic error (with a stdout snippet) on non-JSON rather than an opaque \code{json.loads} failure. The one place an LLM runs. No command $\rightarrow$ \code{None} (nothing auto-fills). An optional isolation seam (\code{isolate\_fill}) grounds the request in \code{-{}-resources} and records a \code{-{}-transcript}.\\
 apply & \code{apply\_result} / \code{run\_requests} \scriptsize(generation\_apply.py) & gates each: \code{review} $\rightarrow$ \code{queued\_for\_review}; \code{auto} $\rightarrow$ fill + apply via a native handler or the SkillRegistry adapter. A malformed artifact is recorded \code{error}, never applied.\\
 \bottomrule
 \end{tabularx}
@@ -958,7 +958,7 @@ reopen.
 
 \vfill
 \begin{center}\footnotesize\color{muted}
-discovery-engine 0.8.0 \;$\cdot$\; derive-first \;$\cdot$\; one measured input \;$\cdot$\; one LLM seam \;$\cdot$\; the loop closes
+discovery-engine 0.9.0 \;$\cdot$\; derive-first \;$\cdot$\; one measured input \;$\cdot$\; one LLM seam \;$\cdot$\; the loop closes
 \end{center}
 
 \end{document}
