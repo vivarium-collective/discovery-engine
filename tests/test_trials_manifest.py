@@ -10,6 +10,7 @@ from discovery_engine.trials.manifest import (
     TrialManifest,
     audit_engine_runtime,
     audit_provenance,
+    audit_workspace_provenance,
     load_trial_manifest,
 )
 
@@ -136,3 +137,34 @@ def test_provenance_includes_runtime_skew():
         dunder_version="0.7.5", dist_version="0.7.6")
     assert not a.ok
     assert any("runtime skew" in f for f in a.findings)
+
+
+# --- workspace template provenance (INC-002) ---------------------------------
+
+def test_workspace_plugin_version_skew_detected(tmp_path):
+    # the exact INC-002 bug: scaffolded plugin_version 0.4.16 vs engine 0.7.5
+    (tmp_path / "workspace.yaml").write_text(
+        "schema_version: 2\nname: crossfeeding\nplugin_version: 0.4.16\n", encoding="utf-8")
+    findings = audit_workspace_provenance(tmp_path, "0.7.5")
+    assert findings and "plugin_version skew" in findings[0] and "INC-002" in findings[0]
+
+
+def test_workspace_plugin_version_match_clean(tmp_path):
+    (tmp_path / "workspace.yaml").write_text(
+        "plugin_version: 0.7.6\n", encoding="utf-8")
+    assert audit_workspace_provenance(tmp_path, "0.7.6") == []
+
+
+def test_workspace_provenance_absent_is_noop(tmp_path):
+    # pre-instantiation: no workspace.yaml -> nothing to check, not a failure
+    assert audit_workspace_provenance(tmp_path, "0.7.6") == []
+
+
+def test_provenance_includes_workspace_skew(tmp_path):
+    (tmp_path / "workspace.yaml").write_text("plugin_version: 0.4.16\n", encoding="utf-8")
+    a = audit_provenance(
+        _manifest(), ".", version_at_commit=lambda r, c: "0.7.6",
+        dunder_version="0.7.5", dist_version="0.7.6",
+        workspace_yaml=tmp_path / "workspace.yaml")
+    assert not a.ok
+    assert any("plugin_version skew" in f for f in a.findings)

@@ -154,6 +154,35 @@ def audit_engine_runtime(dunder_version: str | None, dist_version: str | None) -
     return []
 
 
+def audit_workspace_provenance(
+    workspace_yaml: str | Path, engine_version: str | None
+) -> list[str]:
+    """Contract (verified against engine source): a scaffolded ``workspace.yaml``'s
+    ``plugin_version`` must equal the engine's ``discovery_engine.__version__`` —
+    ``integration/scaffold.py::_plugin_version()`` derives it from ``__version__`` and its
+    docstring says it "replaces template-init.sh's hardcoded constant".
+
+    A divergence means the workspace was scaffolded via a path that BYPASSED that derivation
+    (INC-002: viva-template ``template/template-init.sh`` hardcodes ``PLUGIN_VERSION``), so the
+    workspace self-reports a stale plugin version. ``engine_version`` is the authoritative
+    engine version to check against (the runtime ``__version__``; post-INC-001 the dist version).
+    """
+    p = Path(workspace_yaml)
+    if p.is_dir():
+        p = p / "workspace.yaml"
+    if not p.exists():
+        return []  # no scaffolded workspace to check (e.g. pre-instantiation)
+    data = _load_yaml(p) or {}
+    plugin = _as_str(data.get("plugin_version"))
+    eng = _as_str(engine_version)
+    if plugin and eng and plugin != eng:
+        return [f"workspace plugin_version skew: workspace.yaml plugin_version={plugin!r} but "
+                f"engine version is {eng!r} — the workspace was scaffolded via a path that "
+                "bypassed scaffold.py::_plugin_version() (see INC-002); plugin_version is "
+                "contracted to track discovery_engine.__version__"]
+    return []
+
+
 def audit_provenance(
     manifest: TrialManifest,
     repo_dir: str | Path,
@@ -161,6 +190,7 @@ def audit_provenance(
     version_at_commit: Callable[[str | Path, str], str | None] = _git_version_at_commit,
     dunder_version: str | None = None,
     dist_version: str | None = None,
+    workspace_yaml: str | Path | None = None,
 ) -> ProvenanceAudit:
     """Verify the manifest's recorded engine_pkg_version matches the pinned commit.
 
@@ -193,6 +223,10 @@ def audit_provenance(
 
     # runtime packaging integrity (INC-001): installed __version__ vs distribution version
     findings += audit_engine_runtime(dunder_version, dist_version)
+
+    # workspace template provenance (INC-002): scaffolded plugin_version vs engine __version__
+    if workspace_yaml is not None:
+        findings += audit_workspace_provenance(workspace_yaml, dunder_version or dist_version)
 
     return ProvenanceAudit(
         ok=not findings, findings=findings,
