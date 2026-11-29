@@ -25,13 +25,36 @@ no write path into an investigator workspace).
   it that way even while `evaluation_mode == literature_grounded_first` (no sealed holdout
   yet) so the discipline is reflexive once a holdout IS sealed.
 
-## Evaluation-role split
+## Evaluation-role split (updated by operator, 2026-11-29)
 
-Per the written two-session plan, the developer/coordinator owns the *formal* evaluation and
-the fixed-version comparison. The analyst produces a **second, corroborating** instrumentation
-read — valuable precisely because it is independent — but does not assert the formal evaluator
-role unless the operator (Eran) reassigns it. Report scores as corroboration, flag divergence
-from the formal eval rather than overriding it.
+The operator (Eran) assigned Agent 3 **both** roles for now: the instrumentation layer AND the
+formal evaluator (independent scorer, fixed-version comparison, integrity gates). This is the
+*stronger* independence arrangement, not a weaker one: the evaluator now lives in a session that
+does **not** write engine source, so developer ≠ evaluator. The developer (Agent 1) owns engine
+source, trial infra, and holdout *sealing mechanics* with the operator; the sealed holdout lives
+with the analyst/evaluator + operator, out of the developer's view (the developer must not see
+held-out outcomes, or it could tune the engine to them).
+
+The scorer never reimplements scoring: it reuses `benchmark/gates.py::check_gates`,
+`benchmark/rubric.py::score_rubric`, `benchmark/holdout.py::evaluate_holdout`, and
+`discover lint`/`reconcile-evidence` — a separate process, outside the writable engine env.
+
+### Dual-role predictive-validity invariant (NON-NEGOTIABLE)
+
+Because Agent 3 is *both* deep-instrumentation (it knows the investigator's trajectory and
+predictions) AND the scorer, a blind predictive score stays valid **only if all three hold**:
+
+1. **Operator seals the holdout.** Eran *chooses* what outcomes are withheld — not the analyst.
+   The analyst *holds* and *scores* the sealed artifact; it does not select it.
+2. **Scoring contract frozen before predictions.** The scorer version + acceptance bands are
+   frozen and hashed *before* the investigator submits predictions.
+3. **Predictions precede any outcome reveal.** The investigator submits predictions for the
+   designated conditions before any held-out outcome is revealed to anyone.
+
+With (1)–(3), having watched the trajectory cannot bias the blind predictive score. The
+evaluator must refuse to score a predictive challenge whose ordering it cannot verify
+(contract-frozen-at ≤ predictions-submitted-at ≤ outcome-revealed-at), and record the gap
+instead of emitting a score.
 
 ## Where analyst output goes
 

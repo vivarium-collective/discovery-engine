@@ -13,6 +13,7 @@ import argparse
 import json
 import sys
 
+from discovery_engine.trials.evaluate import evaluate
 from discovery_engine.trials.manifest import audit_provenance, load_trial_manifest
 from discovery_engine.trials.scientific_state import scientific_state
 from discovery_engine.trials.status import trial_status
@@ -36,6 +37,11 @@ def main(argv: list[str] | None = None) -> int:
     p_sc = sub.add_parser("science", help="snapshot an investigation's authored scientific/epistemic state")
     p_sc.add_argument("investigation_dir")
     p_sc.add_argument("--json", action="store_true")
+
+    p_ev = sub.add_parser("evaluate", help="formal evaluation (integrity gates; held-out + comparison when available)")
+    p_ev.add_argument("investigation_dir")
+    p_ev.add_argument("--json", action="store_true")
+    p_ev.add_argument("--evaluation-mode", default="literature_grounded_first")
 
     p_pr = sub.add_parser("provenance", help="audit the trial manifest's engine-version provenance")
     p_pr.add_argument("trial_root")
@@ -68,6 +74,11 @@ def main(argv: list[str] | None = None) -> int:
         else:
             print(st.render())
         return 0
+
+    if args.cmd == "evaluate":
+        rep = evaluate(args.investigation_dir, evaluation_mode=args.evaluation_mode)
+        print(json.dumps(rep.to_dict(), indent=2, default=str) if args.json else rep.render())
+        return 0 if rep.integrity_ok else 2
 
     if args.cmd == "provenance":
         m = load_trial_manifest(args.trial_root)
