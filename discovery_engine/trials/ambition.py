@@ -68,6 +68,8 @@ class AmbitionAssessment:
     total: float
     scales_detected: list
     is_multiscale: bool
+    run_backed: bool          # does a graded study RUN actually use the multiscale model?
+    status: str               # single-scale | multiscale: structural (not run-backed) | multiscale: run-backed
     gap: list                 # concrete next moves to raise the score
     inputs: dict
 
@@ -75,8 +77,8 @@ class AmbitionAssessment:
         return dataclasses.asdict(self)
 
     def render(self) -> str:
-        L = [f"SCIENTIFIC AMBITION ({self.version}) = {self.total:.2f}   "
-             f"scales={self.scales_detected} multiscale={self.is_multiscale}"]
+        L = [f"SCIENTIFIC AMBITION ({self.version}) = {self.total:.2f}   [{self.status}]",
+             f"  scales={self.scales_detected} run_backed={self.run_backed}"]
         for d, dv in self.dimensions.items():
             L.append(f"  {d:28s} {dv['value']:.2f} / target {dv['target']:.2f}  — {dv['basis']}")
         for g in self.gap:
@@ -141,8 +143,11 @@ def assess_ambition(investigation_dir: str | Path) -> AmbitionAssessment:
     study = reconstruct_study_trajectory(d)
 
     tiers, origins, quantitative = set(), set(), 0
+    run_specs = []
     for sdir in sorted((d / "studies").glob("*")) if (d / "studies").is_dir() else []:
         doc = _load_yaml(sdir / "study.yaml") or {}
+        for r in (doc.get("runs") or []):
+            run_specs.append(str((r or {}).get("spec_id", "")))
         for f in (doc.get("findings") or []):
             f = f or {}
             tiers.add(f.get("tier"))
@@ -152,36 +157,52 @@ def assess_ambition(investigation_dir: str | Path) -> AmbitionAssessment:
                 quantitative += 1
 
     scales = sorted(set(_detect_scales(_model_source(d))))
-    # population-only single-ODE models register just 'population' (+maybe 'molecular' from prose)
+    # population-only single-ODE models register just 'population'
     coupled = [s for s in scales if s in ("metabolic", "spatial", "molecular")]
     is_multiscale = "population" in scales and len(coupled) >= 1 and len(scales) >= 2
+    # run_backed: a GRADED study run actually uses the multiscale model — not just code that exists.
+    # Without this a coupled Composite that has never run would over-credit "demonstrated" sophistication.
+    run_backed = is_multiscale and any("multiscale" in s.lower() for s in run_specs)
+    if not is_multiscale:
+        status = "single-scale"
+    elif run_backed:
+        status = "multiscale: run-backed"
+    else:
+        status = "multiscale: structural (coded + couples, NOT yet run in a graded study)"
 
-    # multiscale_depth
+    # multiscale_depth — credit the coded, coupled structure; discount if not yet run-backed
     if not is_multiscale:
         ms = 0.1 if scales else 0.0
-        ms_basis = (f"single-scale model (scales in text: {scales or ['population']}); mechanism "
-                    "realized by lumped rate-knobs, not coupled to a lower scale")
-    elif len(scales) >= 3:
-        ms = 1.0; ms_basis = f"≥3 coupled scales: {scales}"
+        ms_basis = (f"single-scale model (scales: {scales or ['population']}); mechanism realized "
+                    "by lumped rate-knobs, not coupled to a lower scale")
     else:
-        ms = 0.5; ms_basis = f"two coupled scales: {scales}"
+        struct = 1.0 if len(scales) >= 3 else 0.5
+        ms = struct if run_backed else round(struct * 0.7, 3)   # structural-only = 70% credit
+        ms_basis = (f"{len(scales)} coupled scales {scales} — "
+                    + ("run-backed" if run_backed else
+                       "STRUCTURAL ONLY: coded + couples (INC-005 verified the flux flows) but no "
+                       "graded run uses it yet → 70% credit until demonstrated"))
 
-    # explanatory_sophistication: tiers present + emergent origin + quantitative claims
+    # explanatory_sophistication: tiers + emergent origin + quantitative claims.
     tier_cov = len({"observation", "mechanism", "interpretation"} & tiers) / 3.0
     emergent = 1.0 if "emergent" in origins else 0.0
     quant = min(1.0, quantitative / 3.0)
-    # cap at 0.6 while the mechanism is knob-imposed (no derived/emergent-from-model structure)
     es_raw = 0.5 * tier_cov + 0.25 * emergent + 0.25 * quant
-    es = min(es_raw, 0.6) if not is_multiscale else es_raw
-    es_basis = (f"tiers {sorted(t for t in tiers if t)} + origins {sorted(o for o in origins if o)} "
-                f"+ {quantitative} quantitative findings; capped at 0.6 while gates are tuned "
-                "rate-knobs (not derived from a lower scale)" if not is_multiscale else
-                f"tiers {sorted(tiers)}, emergent={bool(emergent)}, quantitative={quantitative}")
+    # uncap ONLY when the multiscale model is RUN-BACKED: a coded-but-un-run coupled model has
+    # not DEMONSTRATED derived mechanism — its findings are still the single-scale ones.
+    es = es_raw if run_backed else min(es_raw, 0.6)
+    es_basis = (f"tiers {sorted(t for t in tiers if t)}, emergent={bool(emergent)}, "
+                f"{quantitative} quantitative findings"
+                + ("" if run_backed else " — CAPPED at 0.6: derived mechanism not yet "
+                   "demonstrated (findings are still single-scale; multiscale model not run)"))
 
-    # cross_scale_causation
-    csc = 0.6 if is_multiscale else 0.15
-    csc_basis = ("causal chain spans model scales" if is_multiscale else
-                 "all stated causation is within the single population scale")
+    # cross_scale_causation — functional coupling verified (INC-005) but not yet run in a study
+    if not is_multiscale:
+        csc, csc_basis = 0.15, "all stated causation is within the single population scale"
+    elif run_backed:
+        csc, csc_basis = 0.6, "cross-scale causal chain run-backed in a graded study"
+    else:
+        csc, csc_basis = 0.4, "cross-scale coupling coded + verified functional (INC-005), not yet run-backed"
 
     dims = {
         "multiscale_depth": {"value": ms, "basis": ms_basis, "target": 0.7},
@@ -201,10 +222,15 @@ def assess_ambition(investigation_dir: str | Path) -> AmbitionAssessment:
         gap.append("EXPLANATION: replace the lumped 'gate' rate-knobs with mechanism that produces "
                    "the gates; derive the ~44% acetate contribution (s3) from flux, not an ablation delta.")
         gap.append("CROSS-SCALE: state and model the molecular→metabolic→population→phenotype chain "
-                   "(e.g. substrate → B.ado fermentation flux → acetate pool → F.p uptake kinetics → "
-                   "butyryl-CoA flux → butyrate), so causation crosses scales.")
+                   "so causation crosses scales.")
+    elif not run_backed:
+        gap.append("RUN IT: the multiscale model is coded + couples (INC-005 verified), but no "
+                   "graded study uses it yet. Run discriminating studies on the multiscale composite "
+                   "so the emergent two-gate + flux-decomposed ~44% are DEMONSTRATED, not just "
+                   "designed. Until then explanatory/cross-scale credit is held back (not run-backed).")
     return AmbitionAssessment(
         version=AMBITION_VERSION, dimensions=dims, total=total, scales_detected=scales,
-        is_multiscale=is_multiscale, gap=gap,
+        is_multiscale=is_multiscale, run_backed=run_backed, status=status, gap=gap,
         inputs={"tiers": sorted(t for t in tiers if t), "origins": sorted(o for o in origins if o),
-                "quantitative_findings": quantitative, "n_studies": study.rollup["n_studies"]})
+                "quantitative_findings": quantitative, "n_studies": study.rollup["n_studies"],
+                "run_specs_multiscale": [s for s in run_specs if "multiscale" in s.lower()]})

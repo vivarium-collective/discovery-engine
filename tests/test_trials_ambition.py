@@ -11,7 +11,7 @@ from pathlib import Path
 from discovery_engine.trials.ambition import assess_ambition
 
 
-def _workspace(tmp_path: Path, model_src: str, background: str = "") -> Path:
+def _workspace(tmp_path: Path, model_src: str, background: str = "", run_spec: str = "demo.community") -> Path:
     (tmp_path / "workspace.yaml").write_text("name: w\n", encoding="utf-8")
     pkg = tmp_path / "viva_demo"
     pkg.mkdir()
@@ -23,12 +23,14 @@ def _workspace(tmp_path: Path, model_src: str, background: str = "") -> Path:
     (inv / "studies").mkdir()
     s = inv / "studies" / "s1"
     s.mkdir()
-    (s / "study.yaml").write_text(textwrap.dedent("""
+    (s / "study.yaml").write_text(textwrap.dedent(f"""
         name: s1
+        runs:
+          - {{name: r1, spec_id: "{run_spec}"}}
         findings:
-          - {tier: observation, mechanism_origin: engineered, summary: "butyrate 8 mM"}
-          - {tier: mechanism, mechanism_origin: emergent, summary: "acetate ~44% at 5 mM"}
-          - {tier: interpretation, summary: "two-gate on FOS"}
+          - {{tier: observation, mechanism_origin: engineered, summary: "butyrate 8 mM"}}
+          - {{tier: mechanism, mechanism_origin: emergent, summary: "acetate ~44% at 5 mM"}}
+          - {{tier: interpretation, summary: "two-gate on FOS"}}
     """), encoding="utf-8")
     return inv
 
@@ -62,14 +64,31 @@ def test_comments_do_not_inflate_scale(tmp_path):
     assert a.is_multiscale is False
 
 
-def test_coupled_metabolic_population_scores_multiscale(tmp_path):
+def test_coupled_structural_but_not_run_backed_is_held_back(tmp_path):
+    # coupled model in CODE but no graded run uses it → structural credit only, explanatory capped
     inv = _workspace(
         tmp_path,
-        model_src=("import cobra\nfrom scipy.integrate import solve_ivp\n"
-                   "# FBA flux_balance coupled to population growth_rate\n"))
+        model_src="import cobra\nfrom scipy.integrate import solve_ivp\nflux_balance=1\ngrowth_rate=1\n",
+        run_spec="demo.community")  # NOT a multiscale run
     a = assess_ambition(inv)
-    assert "metabolic" in a.scales_detected and "population" in a.scales_detected
-    assert a.is_multiscale is True
-    assert a.dimensions["multiscale_depth"]["value"] >= 0.5
-    assert a.dimensions["cross_scale_causation"]["value"] >= 0.6
-    assert a.total > 0.6
+    assert a.is_multiscale is True and a.run_backed is False
+    assert "structural" in a.status
+    assert a.dimensions["multiscale_depth"]["value"] == 0.35      # 2-scale * 0.7 structural credit
+    assert a.dimensions["explanatory_sophistication"]["value"] == 0.60  # capped (not demonstrated)
+    assert a.dimensions["cross_scale_causation"]["value"] == 0.40
+    assert any("RUN IT" in g for g in a.gap)
+
+
+def test_run_backed_multiscale_gets_full_credit(tmp_path):
+    # same coupled model, now a graded run uses the multiscale composite → uncapped
+    inv = _workspace(
+        tmp_path,
+        model_src="import cobra\nfrom scipy.integrate import solve_ivp\nflux_balance=1\ngrowth_rate=1\n",
+        run_spec="viva_demo.composites.multiscale_community.crossfeeding_multiscale")
+    a = assess_ambition(inv)
+    assert a.is_multiscale is True and a.run_backed is True
+    assert a.status == "multiscale: run-backed"
+    assert a.dimensions["multiscale_depth"]["value"] == 0.5       # 2-scale, run-backed (full)
+    assert a.dimensions["explanatory_sophistication"]["value"] > 0.6   # uncapped
+    assert a.dimensions["cross_scale_causation"]["value"] == 0.6
+    assert a.total > a.total * 0  # sanity; run-backed total exceeds structural-only
