@@ -15,6 +15,28 @@ _FIGURE_SCHEMES = ("svg", "png", "gif", "image", "file", "html", "threejs")
 _FIGURE_SUFFIXES = (".svg", ".png", ".gif", ".jpg", ".jpeg", ".webp", ".html", ".htm")
 _POINTER_FIELDS = ("chart", "file", "path", "src")
 
+#: markers a renderer writes into a placeholder when it CANNOT produce the figure.
+_ERROR_STUB_MARKERS = ("failed to render", "could not render", "render failed",
+                       "error rendering", "traceback (most recent call last)", "render-error")
+
+
+def is_error_stub_html(path) -> bool:
+    """True iff a figure file is a RENDER-ERROR placeholder, not a real figure.
+
+    A renderer that cannot produce a chart may still write a "Failed to render" stub to
+    ``viz/<name>.html``. An existence-only check (``any(viz/*.html)``) then counts that stub
+    as a rendered figure, so a study reads Completed / an investigation reads CLOSED while its
+    Visualizations tab is empty — the silent gap this guards. Detected solely by a known
+    render-error marker in the head of the file (NOT by size — a valid figure can be small, and
+    an empty placeholder is a different concern). Fail-safe: an unreadable file is NOT called a
+    stub, so a transient read error never hides a real figure."""
+    try:
+        head = Path(path).read_text(encoding="utf-8", errors="ignore")[:4096]
+    except Exception:  # noqa: BLE001 — a read problem is not a render verdict
+        return False
+    low = head.lower()
+    return any(m in low for m in _ERROR_STUB_MARKERS)
+
 
 def _split_address(address) -> tuple[str | None, str]:
     if not isinstance(address, str) or ":" not in address:

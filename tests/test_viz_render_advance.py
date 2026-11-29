@@ -60,6 +60,17 @@ VIS = [{"name": "a", "address": "local:x.A"},   # missing
        {"name": "c", "address": "local:x.C"}]
 
 
+def test_error_stub_file_counts_as_unrendered_not_fresh(tmp_path, monkeypatch):
+    """A 'Failed to render' stub sitting at viz/<name>.html is NOT a rendered figure: it must
+    surface as viz_missing, not be silently counted as present (#8 — the gap that let a study
+    ship an empty Visualizations tab while reading Completed/CLOSED)."""
+    ws, sd = _ws(tmp_path, monkeypatch, [{"name": "c", "address": "local:x.C"}])
+    (sd / "viz" / "c.html").write_text(
+        "<html><body><h2>Failed to render figure</h2><pre>Traceback (most recent call last)</pre></body></html>")
+    kinds = [i["kind"] for i in _items(ws)]
+    assert kinds == ["viz_missing"], f"a render-error stub must read as viz_missing, got {kinds}"
+
+
 def test_render_command_template_and_executor_mapping():
     assert render_command("s", "n", "/w") == "vivarium-workbench render-viz s --viz n --workspace /w"
     set_render_command_template("{runner} r {slug}/{name} {ws}")
