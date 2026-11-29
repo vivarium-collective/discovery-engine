@@ -244,7 +244,8 @@ def run_discovery_campaign(ws_root: Path | str, inv_slug: str, *, autonomous: bo
                     kind=f"generate:{o.get('kind')}", target=o.get("request_id"),
                     cycle_index=i, policy_decision="autonomous", execution_status=es,
                     input_hash=_hash(o.get("request_id")),
-                    artifacts=o.get("applied_to") or [], depends_on=[]))
+                    artifacts=o.get("applied_to") or [], depends_on=[],
+                    detail=o.get("reason")))   # the filler exception / apply rejection — self-diagnosing
                 if es == "applied":
                     progressed = True
                     applied_gen_ids.add(o.get("request_id"))   # converge: apply each target once
