@@ -14,6 +14,7 @@ import json
 import sys
 
 from discovery_engine.trials.manifest import audit_provenance, load_trial_manifest
+from discovery_engine.trials.scientific_state import scientific_state
 from discovery_engine.trials.status import trial_status
 from discovery_engine.trials.trajectory import reconstruct_trajectory
 
@@ -31,6 +32,10 @@ def main(argv: list[str] | None = None) -> int:
     p_tr = sub.add_parser("trajectory", help="reconstruct one investigation's causal trajectory")
     p_tr.add_argument("investigation_dir")
     p_tr.add_argument("--json", action="store_true")
+
+    p_sc = sub.add_parser("science", help="snapshot an investigation's authored scientific/epistemic state")
+    p_sc.add_argument("investigation_dir")
+    p_sc.add_argument("--json", action="store_true")
 
     p_pr = sub.add_parser("provenance", help="audit the trial manifest's engine-version provenance")
     p_pr.add_argument("trial_root")
@@ -54,6 +59,14 @@ def main(argv: list[str] | None = None) -> int:
             print(f"  closure: {cs['closure_states']}  missing: {traj.coverage.missing}")
             if traj.coverage.lineage_gaps:
                 print(f"  LINEAGE GAPS: {traj.coverage.lineage_gaps}")
+        return 0
+
+    if args.cmd == "science":
+        st = scientific_state(args.investigation_dir)
+        if args.json:
+            print(json.dumps(st.to_dict(), indent=2, default=str))
+        else:
+            print(st.render())
         return 0
 
     if args.cmd == "provenance":
