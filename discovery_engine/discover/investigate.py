@@ -140,14 +140,20 @@ def investigate(ws_root, inv_slug, *, fill, budget=None, policy=None, gates=None
         # Explicit goal wins; else the investigation's durable discovery.goal.
         eff_goal = goal or (inv_spec.get("discovery") or {}).get("goal")
         cyc = _cycle_with_evidence(ws_root, inv_slug, inv_spec, studies)
+        # §7: on a genuinely-resolved investigation, don't AUTO-propose authoring new
+        # behavior tests (the frontier queues them for review instead). `closed` — no
+        # unmet criterion / open gap / open challenge — is the cheap resolved signal,
+        # and it already drives this loop's stop below, so compute it once and reuse.
+        resolved = bool(de.closure(cyc, inv_spec).get("closed"))
         # Act on the frontier while there is auto-gated generative work — anomalies and other
         # non-blocking items count, so `closed` (no blocking kinds) does not pre-empt the loop.
         reqs = [r for r in generation_requests(de.opportunities(cyc, inv_spec),
                                                gates=_gates_for(inv_spec, gates), inv_spec=inv_spec,
-                                               discrepancies=cyc.get("discrepancies"), studies=studies)
+                                               discrepancies=cyc.get("discrepancies"), studies=studies,
+                                               resolved=resolved)
                 if r.gate == "auto"]
         if not reqs:
-            stop_reason = "closed" if de.closure(cyc, inv_spec).get("closed") else NO_INFORMATIVE_EXPERIMENT
+            stop_reason = "closed" if resolved else NO_INFORMATIVE_EXPERIMENT
             break
         reqs = _goal_order(reqs, eff_goal)       # on-goal requests fill first under the budget
         # Compose the seam wrappers so the transcript captures the fully-injected request:
