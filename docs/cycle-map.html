@@ -1,6 +1,6 @@
 <title>Discovery Engine Map</title>
 <meta name="claude:viewport-fit-sides" content="cover">
-<meta name="description" content="An interactive map of the discovery-engine 0.8.0 cycle: stages, functions, skills, and the flow into investigations, studies, and models.">
+<meta name="description" content="An interactive map of the discovery-engine 0.9.0 cycle: stages, functions, skills, and the flow into investigations, studies, and models.">
 <style>
 /* Layout: a clockwise racetrack loop of the cycle's stages around a central engine core
    (the four substrate artifacts). Every edge runs along the perimeter — no crossings. */
@@ -239,7 +239,7 @@ footer{color:var(--faint);font-size:.72rem;text-align:center;padding:4px 0 26px;
     <h1>The Discovery Engine</h1>
     <nav class="stages-nav" id="stagesNav" aria-label="Cycle stages — click a stage to highlight its nodes"></nav>
     <p class="stage-cap" id="stageCap" hidden></p>
-    <p class="sub">A clickable map of the derive-first cycle — click a stage above to highlight it, or any node for its functions, skills &amp; I/O. <span class="mono" style="color:var(--muted)">discovery-engine 0.8.0</span> &nbsp;·&nbsp; <button class="linkbtn" data-pop="intro">How to read this ⌄</button></p>
+    <p class="sub">A clickable map of the derive-first cycle — click a stage above to highlight it, or any node for its functions, skills &amp; I/O. <span class="mono" style="color:var(--muted)">discovery-engine 0.9.0</span> &nbsp;·&nbsp; <button class="linkbtn" data-pop="intro">How to read this ⌄</button></p>
     <div class="toolbar">
       <div class="search"><span style="color:var(--faint);font-size:.8rem">⌕</span><input id="q" placeholder="Search stages, functions, skills…" aria-label="Search" autocomplete="off"></div>
       <button class="iconbtn" id="play" aria-pressed="false">▶ Play the cycle</button>
@@ -310,7 +310,7 @@ footer{color:var(--faint);font-size:.72rem;text-align:center;padding:4px 0 26px;
     <span class="lk"><span class="sw" style="background:var(--b-discovery)"></span> discovery</span>
   </div>
 
-  <footer>discovery-engine 0.8.0 · derive-first · one measured input · one LLM seam · the loop closes</footer>
+  <footer>discovery-engine 0.9.0 · derive-first · one measured input · one LLM seam · the loop closes</footer>
 </div>
 
 <div class="scrim" id="scrim"></div>
@@ -328,7 +328,7 @@ footer{color:var(--faint);font-size:.72rem;text-align:center;padding:4px 0 26px;
 <script type="application/json" id="cycle-spec">
 {
   "_comment": "CANONICAL source of truth for the Discovery Engine cycle map. The interactive map (docs/cycle-map.html) and the PDF map (docs/discovery-engine-cycle-map.tex) render from this; docs/build_cycle_map.py injects it into the HTML as an inline JSON block; tests/test_cycle_spec_drift.py asserts every referenced function/skill/CLI-verb actually exists in the engine. Public six-stage vocabulary per docs/glossary.md. Edit this file, not the embedded copy in the HTML.",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "public_cycle": [
     "Question",
     "Hypothesize",
@@ -985,7 +985,7 @@ footer{color:var(--faint);font-size:.72rem;text-align:center;padding:4px 0 26px;
       "writes": [],
       "consumes": "the cycle bundle + resolutions set",
       "produces": "frontier items; closure boolean; the five closure states + reasons; value-ranked opportunities; executor plan",
-      "blurb": "One function frontier() builds the list of unresolved items; closure(), next_action(), opportunities() and execute_plan() are re-rankings over it. Closure blocks on exactly three kinds. It then dispatches the frontier three ways — Generate (the seam), Grow, and Execute — each gated by one AutonomyPolicy. Beyond the boolean, closure_states (R4) resolves five explicit axes — workflow_complete, evidence_sufficient, model_adequate, scientifically_resolved, discovery_active — each with a stated reason, so a 'closed' investigation can no longer hide an unmet evidence or adequacy gap. Evidence sufficiency is a PRECONDITION for resolution: a claim on provisional-only evidence can no longer read scientifically_resolved while evidence_sufficient is false — the coupling that stops the autonomous controller from closing over a live frontier.",
+      "blurb": "One function frontier() builds the list of unresolved items; closure(), next_action(), opportunities() and execute_plan() are re-rankings over it. Closure blocks on exactly three kinds. It then dispatches the frontier three ways — Generate (the seam), Grow, and Execute — each gated by one AutonomyPolicy. Beyond the boolean, closure_states (R4) resolves five explicit axes — workflow_complete, evidence_sufficient, model_adequate, scientifically_resolved, discovery_active — each with a stated reason, so a 'closed' investigation can no longer hide an unmet evidence or adequacy gap. Evidence sufficiency is a PRECONDITION for resolution: a claim on provisional-only evidence can no longer read scientifically_resolved while evidence_sufficient is false — the coupling that stops the autonomous controller from closing over a live frontier. Figure completeness is first-class in that frontier: a declared visualization with no real rendered figure — or only a render-error stub (is_error_stub_html treats a ‘Failed to render’ placeholder as UNRENDERED, not a figure) — surfaces as viz_missing, and a run study that declares viz but renders none fails loudly as a report-card finding, so a study can no longer read Completed with an empty Visualizations tab.",
       "extra": "gate"
     },
     {
@@ -1013,7 +1013,7 @@ footer{color:var(--faint);font-size:.72rem;text-align:center;padding:4px 0 26px;
       "writes": [],
       "consumes": "each frontier opportunity's action_type",
       "produces": "a typed GenerationRequest {kind, produces, gate, context}",
-      "blurb": "Maps every frontier opportunity to one of nine typed GenerationRequest kinds and its produces-contract, with a gate of auto or review. Pure, no LLM. It also GROUNDS each request's context from declared evidence: a hypothesize request carries the typed Discrepancy (the measured anomaly / model-disagreement it must explain), and a study-targeted request carries that study's declared model contract (baseline composite, observables, authored process_contracts) — so a generated alternative is tied to evidence and the filler reasons from the model's real interface, not a prompt. Declared fields only; nothing resolved or fabricated. The first of the three act-on-the-frontier moves: Generate."
+      "blurb": "Maps every frontier opportunity to one of nine typed GenerationRequest kinds and its produces-contract, with a gate of auto or review. On a GENUINELY-resolved investigation (truly_closed — all four closure states hold, via resolved_now), author_tests flips from auto to review so the frontier stops auto-proposing new behavior tests for an already-adequate model; an explicit per-workspace gate override still wins. Pure, no LLM. It also GROUNDS each request's context from declared evidence: a hypothesize request carries the typed Discrepancy (the measured anomaly / model-disagreement it must explain), and a study-targeted request carries that study's declared model contract (baseline composite, observables, authored process_contracts) — so a generated alternative is tied to evidence and the filler reasons from the model's real interface, not a prompt. Declared fields only; nothing resolved or fabricated. The first of the three act-on-the-frontier moves: Generate."
     },
     {
       "id": "fill",
@@ -1042,7 +1042,7 @@ footer{color:var(--faint);font-size:.72rem;text-align:center;padding:4px 0 26px;
       "writes": [],
       "consumes": "one GenerationRequest JSON (stdin)",
       "produces": "one GenerationResult JSON (stdout)",
-      "blurb": "The one place an LLM runs. Shells out to $VIVA_FILLER_CMD passing the request on stdin and reading the result on stdout, then validates the shape. No command configured → None, and nothing auto-fills. An isolation seam can wrap the filler (isolate_fill): inject author-declared --resources into the request's context as grounding, and append each (request, result) to a JSONL --transcript so the run's prompts + responses are an auditable, reproducible record — identity when unused, so a run without them is byte-identical. Honesty rules are non-negotiable: no fabricated numbers, provided-mechanisms-only, interpretation ≠ evidence."
+      "blurb": "The one place an LLM runs. Shells out to $VIVA_FILLER_CMD passing the request on stdin and reading the result on stdout, then parses + validates the shape, tolerant of the output quirks that break a bare json.loads: a surrounding markdown code fence or a prose preamble is stripped, and it echoes the fields the engine already owns — request_id from the request, and author_tests’ study from the request target — so a result that merely omits them still applies. Genuinely non-JSON output raises a DIAGNOSTIC error carrying a snippet of the raw stdout (not an opaque ‘char 0’), and that reason is recorded on the decision so a fill-side failure is self-explaining. Empty stdout is an honest abstention (→ None); no command configured → None, nothing auto-fills. An isolation seam can wrap the filler (isolate_fill): inject author-declared --resources into the request's context as grounding, and append each (request, result) to a JSONL --transcript so the run's prompts + responses are an auditable, reproducible record — identity when unused, so a run without them is byte-identical. Honesty rules are non-negotiable: no fabricated numbers, provided-mechanisms-only, interpretation ≠ evidence."
     },
     {
       "id": "apply",
@@ -1622,7 +1622,7 @@ const byId = Object.fromEntries(NODES.map(n=>[n.id,n]));
 const esc = s => s.replace(/[&<>]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]));
 
 /* exact investigation.yaml / study.yaml / runs.db fields each stage reads (r) & writes (w),
-   verified against discovery-engine 0.8.0 HEAD fc06009. keys: inv=investigation.yaml, study=study.yaml, runs=runs.db */
+   verified against discovery-engine 0.9.0 HEAD fc06009. keys: inv=investigation.yaml, study=study.yaml, runs=runs.db */
 const IO = {
  inputs:{r:{inv:["studies[] / members[]"],study:["— the whole study.yaml is loaded","investigation (back-ref, fallback)"],runs:["run_id, completed_at (via runs.db)"]},w:{}},
  core:{r:{inv:["knowledge, argument (authored blocks)","question, audience","plan_gates[]","executive.decisions_needed[]","hypotheses[].predictions[]","model_versions[]","validation_snapshot"],study:["verdict / conclusion_verdict","findings[].{id,status,statement}","behavior_tests[] / tests[]","runs[].outcomes / computed_outcomes","claim, title, question","parent_studies[].relation","baseline[] / variants[]"]},w:{}},
