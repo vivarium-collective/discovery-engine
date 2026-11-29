@@ -21,17 +21,20 @@
       }
     },
     "finding_candidates": {
-      "description": "DEPRECATED (slice ②-3): superseded by `discovery_ledger`; retained as a back-compat mirror. TODO(②-3 phase F): remove once all instances are migrated.",
+      "deprecated": true,
+      "description": "DEPRECATED (slice ②-3, phase F): `discovery_ledger` is now the authoritative representation the readers consume; this array is retained ONLY as a derived shadow (for the remaining un-migrated readers) and as the load-time migration input for old instances. Full removal is deferred until those readers + cross-workspace instances are migrated.",
       "type": "array",
       "items": {"type": "object"}
     },
     "discoveries": {
-      "description": "DEPRECATED (slice ②-3): superseded by `discovery_ledger[].discovery`; retained as a back-compat mirror. TODO(②-3 phase F): remove once all instances are migrated.",
+      "deprecated": true,
+      "description": "DEPRECATED (slice ②-3, phase F): superseded by `discovery_ledger[].discovery` (now authoritative); retained ONLY as a derived shadow + migration input. Full removal deferred.",
       "type": "array",
       "items": {"type": "object"}
     },
     "review_decisions": {
-      "description": "DEPRECATED (slice ②-3): superseded by `discovery_ledger[].decision`; retained as a back-compat mirror. TODO(②-3 phase F): remove once all instances are migrated.",
+      "deprecated": true,
+      "description": "DEPRECATED (slice ②-3, phase F): superseded by `discovery_ledger[].decision` (now authoritative); retained ONLY as a derived shadow + migration input. Full removal deferred.",
       "type": "array",
       "items": {"type": "object"}
     },
@@ -91,7 +94,8 @@
       }
     },
     "viz_proposals": {
-      "description": "DEPRECATED (slice ②-2): superseded by `cycle_proposals` (the rows with kind `viz`); retained as a back-compat mirror the frontier + the `viz`/`cli` helpers still read. TODO(②-2 phase F): remove once all instances + readers are migrated.",
+      "deprecated": true,
+      "description": "DEPRECATED (slice ②-2, phase F): `cycle_proposals` (the rows with kind `viz`) is now the authoritative representation the frontier reads; this array is retained ONLY as a derived shadow (for the remaining un-migrated `viz`/`cli`/display readers) and as the load-time migration input for old instances. Full removal deferred.",
       "type": "array",
       "items": {
         "type": "object",
@@ -111,7 +115,8 @@
       }
     },
     "capability_gaps": {
-      "description": "DEPRECATED (slice ②-2): superseded by `cycle_proposals` (the rows with kind `capability`); retained as a back-compat mirror the frontier + the `feedback`/`benchmark`/`cli` helpers still read. TODO(②-2 phase F): remove once all instances + readers are migrated.",
+      "deprecated": true,
+      "description": "DEPRECATED (slice ②-2, phase F): `cycle_proposals` (the rows with kind `capability`) is now the authoritative representation the frontier reads; this array is retained ONLY as a derived shadow (for the remaining un-migrated `feedback`/`benchmark`/`cli` readers) and as the load-time migration input for old instances. Full removal deferred.",
       "type": "array",
       "items": {
         "type": "object",
@@ -145,11 +150,13 @@
       }
     },
     "revision_proposals": {
-      "description": "DEPRECATED (slice ②-2): superseded by `cycle_proposals` (the rows with kind `revision`); retained as a back-compat mirror the frontier + the `campaign`/`phases` helpers still read. TODO(②-2 phase F): remove once all instances + readers are migrated.",
+      "deprecated": true,
+      "description": "DEPRECATED (slice ②-2, phase F): `cycle_proposals` (the rows with kind `revision`) is now the authoritative representation the frontier reads; this array is retained ONLY as a derived shadow (for the remaining un-migrated `campaign`/`phases` readers) and as the load-time migration input for old instances. Full removal deferred.",
       "type": "array", "items": {"type": "object"}
     },
     "model_acquisition_proposals": {
-      "description": "DEPRECATED (slice ②-2): superseded by `cycle_proposals` (the rows with kind `model_acquisition`); retained as a back-compat mirror the frontier + the benchmark runner still read. TODO(②-2 phase F): remove once all instances + readers are migrated.",
+      "deprecated": true,
+      "description": "DEPRECATED (slice ②-2, phase F): `cycle_proposals` (the rows with kind `model_acquisition`) is now the authoritative representation the frontier reads; this array is retained ONLY as a derived shadow (for the remaining un-migrated benchmark runner) and as the load-time migration input for old instances. Full removal deferred.",
       "type": "array", "items": {"type": "object"}
     },
     "cycle_proposals": {

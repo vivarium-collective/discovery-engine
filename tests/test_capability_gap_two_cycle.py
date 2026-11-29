@@ -208,9 +208,16 @@ def test_non_covering_reuse_is_failed_not_built(tmp_path, monkeypatch):
 
 
 def _set_status(ws, status):
+    # Phase F: `cycle_proposals` is the authoritative container the frontier reads; set the status
+    # there (the legacy `capability_gaps` array is kept as a deprecated shadow and set too, so the
+    # test's legacy-shaped reads stay consistent).
     ip = investigations_dir(ws) / "inv" / "investigation.yaml"
     d = yaml.safe_load(ip.read_text())
+    cg_id = d["capability_gaps"][0]["id"]
     d["capability_gaps"][0]["status"] = status
+    for row in d.get("cycle_proposals") or []:
+        if row.get("kind") == "capability" and row.get("id") == cg_id:
+            row["status"] = status
     ip.write_text(yaml.safe_dump(d))
 
 

@@ -398,7 +398,8 @@ def build_cycle_state(result: dict, inv_spec: dict, *, model_versions: list | No
             "broken": sum(1 for r in vrecs if crit(r) == "broken_stub"),
             "untracked_files": sum(1 for r in vrecs if crit(r) == "untracked"),
         }
-        vps = [p for p in inv_spec.get("viz_proposals") or [] if isinstance(p, dict)]
+        from discovery_engine.discover.cycle_proposals import cycle_proposals_view, by_kind
+        vps = by_kind(cycle_proposals_view(inv_spec), "viz")  # phase F: read the authoritative container
         state["viz_census"]["proposals"] = {
             "open": sum(1 for i in frontier if i["kind"] == "viz_proposed"),
             "accepted": sum(1 for p in vps if p.get("status") == "accepted"),
@@ -451,6 +452,14 @@ def persist_cycle(inv_path: Path | str, inv_spec: dict, result: dict, *, studies
     on_disk = _load_roundtrip(path) if path.exists() else dict(inv_spec)
     for dead in (*_RETIRED_INV_CACHES, *_DEPRECATED_INV_FIELDS):
         on_disk.pop(dead, None)  # retire bloat caches + deprecated fields (0 readers)
+    # Phase F (②-2/②-3): the `cycle_proposals` / `discovery_ledger` containers are authoritative.
+    # Hydrate the per-kind legacy-shaped working arrays from them so the append/close/promote logic
+    # below edits the CURRENT rows; `finalize_*` (below, pre-save) rebuilds the containers from the
+    # edited working arrays and drops the legacy arrays, so only the containers persist.
+    from discovery_engine.discover.cycle_proposals import hydrate_cycle_proposals
+    from discovery_engine.discover.discovery_ledger import hydrate_discovery_ledger
+    hydrate_cycle_proposals(on_disk)
+    hydrate_discovery_ledger(on_disk)
     # the prior evaluation snapshot, before build_cycle_state overwrites cycle_state —
     # detect_discoveries diffs it against the new one to record verdict flips (FR-08.02)
     _prev_snapshot = ((on_disk.get("cycle_state") or {}).get("evaluation_snapshot")
@@ -532,16 +541,14 @@ def persist_cycle(inv_path: Path | str, inv_spec: dict, result: dict, *, studies
                     _have.append(c)
                     _ids.add(c["id"])
             on_disk["finding_candidates"] = _have
-    # Slice ②-3: mirror the legacy discovery arrays into the unified `discovery_ledger`
-    # (the field the readers prefer). No-op when the investigation has no discovery data.
-    from discovery_engine.discover.discovery_ledger import sync_discovery_ledger
-    sync_discovery_ledger(on_disk)
-    # Slice ②-2: mirror the four legacy proposal arrays (viz/capability/model_acquisition/
-    # revision — all appended + status-closed above) into the unified `cycle_proposals` (the
-    # field the frontier prefers). No-op when the investigation has no proposal data.
-    # TODO(②-2 phase F): make `cycle_proposals` authoritative + drop the legacy arrays.
-    from discovery_engine.discover.cycle_proposals import sync_cycle_proposals
-    sync_cycle_proposals(on_disk)
+    # Phase F (②-2/②-3): rebuild the authoritative `discovery_ledger` / `cycle_proposals`
+    # containers from the edited legacy-shaped working arrays, then DROP the legacy arrays so only
+    # the containers persist (the legacy mirror-on-write is gone). No-op when the investigation has
+    # no discovery / proposal data.
+    from discovery_engine.discover.discovery_ledger import finalize_discovery_ledger
+    from discovery_engine.discover.cycle_proposals import finalize_cycle_proposals
+    finalize_discovery_ledger(on_disk)
+    finalize_cycle_proposals(on_disk)
     _validate_extensions({"cycle_state": on_disk["cycle_state"]})
     _save_roundtrip(path, on_disk)
     return on_disk["cycle_state"]
