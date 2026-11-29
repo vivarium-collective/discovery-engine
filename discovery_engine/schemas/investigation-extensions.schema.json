@@ -38,18 +38,6 @@
         }
       }
     },
-    "pending_feedback": {
-      "deprecated": true,
-      "description": "DEPRECATED (slice ②-1, phase F): `cycle_feedback` is now the authoritative representation the frontier reads (and the authoring target for staged feedback); this array is retained ONLY as a derived shadow and as the load-time migration input for an old / hand-authored instance (no external stager produces it). Full removal deferred.",
-      "type": "array",
-      "items": {"type": "object"}
-    },
-    "applied_feedback": {
-      "deprecated": true,
-      "description": "DEPRECATED (slice ②-1, phase F): superseded by `cycle_feedback[].applied` (now authoritative); retained ONLY as a derived shadow + migration input. Full removal deferred.",
-      "type": "array",
-      "items": {"type": "object"}
-    },
     "model_versions": {
       "type": "array",
       "items": {

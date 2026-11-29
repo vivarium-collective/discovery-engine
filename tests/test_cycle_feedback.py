@@ -79,26 +79,27 @@ def test_applied_entry_never_raised_in_either_shape():
 
 # ---- the apply path marks applied identically in both shapes --------------
 
-def test_mark_applied_old_shape_mirrors_both():
+def test_mark_applied_old_shape_stamps_container():
     spec = _old()
     mark_applied(spec, "fb2", "2026-02-02T00:00:00+00:00")
-    # new array materialised + fb2 stamped applied
+    # container materialised from the old-shape join + fb2 stamped applied
     row = next(r for r in spec["cycle_feedback"] if r["id"] == "fb2")
     assert row["applied"] == {"at": "2026-02-02T00:00:00+00:00"}
-    # legacy mirror carries both fb1 (pre-existing) and fb2
-    assert {a["feedback"] for a in spec["applied_feedback"]} == {"fb1", "fb2"}
+    # the applied set now carries both fb1 (pre-existing) and fb2 — read via the container
+    assert applied_ids(cycle_feedback_view(spec)) == {"fb1", "fb2"}
     # fb2 now drops out of the frontier (idempotent)
     assert all(i["target"] != "fb2" for i in _reopen_items(spec))
 
 
-def test_mark_applied_new_shape_mirrors_both():
+def test_mark_applied_new_shape_stamps_container():
     spec = _new_from(_old())
     mark_applied(spec, "fb2", "2026-02-02T00:00:00+00:00")
     row = next(r for r in spec["cycle_feedback"] if r["id"] == "fb2")
     assert row["applied"] == {"at": "2026-02-02T00:00:00+00:00"}
-    # a pure new-shape spec carries no legacy applied_feedback (fb1's applied state lives in
-    # cycle_feedback[].applied); mark_applied mirrors the JUST-applied id for un-migrated readers
-    assert {a["feedback"] for a in spec["applied_feedback"]} == {"fb2"}
+    # fb1's applied state lives in cycle_feedback[].applied; mark_applied adds fb2. No legacy
+    # applied_feedback array is written (the shadow is gone).
+    assert applied_ids(cycle_feedback_view(spec)) == {"fb1", "fb2"}
+    assert "applied_feedback" not in spec
     assert all(i["target"] != "fb2" for i in _reopen_items(spec))
 
 
@@ -106,7 +107,8 @@ def test_mark_applied_is_idempotent():
     spec = _old()
     mark_applied(spec, "fb2", "2026-02-02T00:00:00+00:00")
     mark_applied(spec, "fb2", "2026-03-03T00:00:00+00:00")
-    assert len([a for a in spec["applied_feedback"] if a["feedback"] == "fb2"]) == 1
+    rows = [r for r in spec["cycle_feedback"] if r["id"] == "fb2"]
+    assert len(rows) == 1 and rows[0]["applied"] is not None   # no duplicate row
 
 
 # ---- the writer-side mirror matches the view ------------------------------
