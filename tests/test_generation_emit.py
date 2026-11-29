@@ -104,28 +104,28 @@ def test_competing_predictions_carried_into_hypothesize_context():
 def test_each_request_is_stamped_with_its_filler_skill():
     # the op -> kind -> skill chain reaches the request envelope, so a filler
     # knows what to trigger instead of seeing skill=(none).
-    assert generation_requests([_opp("build_viz")])[0].skill == "viva-viz"
-    assert generation_requests([_opp("test")])[0].skill == "viva-study"
-    assert generation_requests([_opp("steer")])[0].skill == "viva-navigate"
-    assert generation_requests([_opp("branch")])[0].skill == "viva-investigation"
-    assert generation_requests([_opp("synthesize")])[0].skill == "viva-biology-forward"
+    assert generation_requests([_opp("build_viz")])[0].skill == "viz"
+    assert generation_requests([_opp("test")])[0].skill == "study"
+    assert generation_requests([_opp("steer")])[0].skill == "explore"
+    assert generation_requests([_opp("branch")])[0].skill == "investigate"
+    assert generation_requests([_opp("synthesize")])[0].skill == "tests"
     rp = {"id": "rp:1", "source": "rp1", "action_type": "revise_model",
           "kind": "revision_proposed", "value": {"score": 0.5}}
-    assert generation_requests([rp])[0].skill == "viva-expert"   # acquire_model
+    assert generation_requests([rp])[0].skill == "model"   # acquire_model
 
 
 def test_skill_map_is_overridable_per_workspace():
     inv = {"discovery": {"skill_map": {"visualize": "my-custom-viz"}}}
     assert generation_requests([_opp("build_viz")], inv_spec=inv)[0].skill == "my-custom-viz"
     # a kind the workspace did not remap still uses the default
-    assert generation_requests([_opp("test")], inv_spec=inv)[0].skill == "viva-study"
+    assert generation_requests([_opp("test")], inv_spec=inv)[0].skill == "study"
 
 
 def test_skill_for_default_override_and_unmapped():
-    assert skill_for("visualize") == "viva-viz"
+    assert skill_for("visualize") == "viz"
     assert skill_for("visualize", {"visualize": "x"}) == "x"
     assert skill_for("no_such_kind") == ""
-    assert skill_for("visualize", {"visualize": "  "}) == "viva-viz"   # blank override ignored
+    assert skill_for("visualize", {"visualize": "  "}) == "viz"   # blank override ignored
 
 
 # --- model contract into the generation context (declared interface, honest) ----------------
