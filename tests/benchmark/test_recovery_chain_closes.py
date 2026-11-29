@@ -21,6 +21,7 @@ Run:
 from __future__ import annotations
 
 import yaml
+from tests import _legacy_compat as _compat
 
 from discovery_engine import discover
 from discovery_engine.benchmark import recovery_build, recovery_run
@@ -43,7 +44,7 @@ def _accept_gap(ws, slug):
     res = discover._cycle_with_evidence(ws, slug, inv, st)
     discover.persist_cycle(inv_path, inv, res, studies=st)
     disk = yaml.safe_load(inv_path.read_text(encoding="utf-8"))
-    gaps = disk.get("capability_gaps") or []
+    gaps = _compat.capability_gaps(disk)
     assert gaps, "engine did not emit a capability_gap for the required mechanism"
     cg = gaps[0]["id"]
     assert gaps[0]["mechanism"] == MECH
@@ -53,7 +54,7 @@ def _accept_gap(ws, slug):
 
 def _load_gap(ws, slug):
     disk = yaml.safe_load((investigations_dir(ws) / slug / "investigation.yaml").read_text())
-    return disk["capability_gaps"][0]
+    return _compat.capability_gaps(disk)[0]
 
 
 def _scalar(observed):

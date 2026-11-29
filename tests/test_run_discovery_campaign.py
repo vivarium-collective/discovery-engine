@@ -20,6 +20,8 @@ import polars as pl
 
 from discovery_engine import discover
 from discovery_engine.discover.budget import Budget
+from discovery_engine.discover.cycle_feedback import applied_ids, cycle_feedback_view
+from tests import _legacy_compat as _compat
 from discovery_engine.study import run_registry as rr
 from discovery_engine.study.io import load_yaml, save_yaml_atomic
 
@@ -107,7 +109,7 @@ def test_campaign_drives_revision_to_graded_child_in_one_call(tmp_path):
 
     # ONE call auto-applied the model-revision proposal — no manual revise --approve/--apply
     spec = load_yaml(ip)
-    prop = spec["revision_proposals"][0]
+    prop = _compat.revision_proposals(spec)[0]
     assert prop["status"] in ("applied", "evaluated")
     child_slug = prop["history"][-1]["child_study"]
 
@@ -136,11 +138,11 @@ def test_campaign_is_idempotent_on_resume(tmp_path):
     ip, sp = _ws(tmp_path)
     runner1, _ = _run_campaign(tmp_path)
     studies_after_1 = sorted(p.name for p in (tmp_path / "studies").iterdir())
-    props_after_1 = [p["id"] for p in load_yaml(ip)["revision_proposals"]]
+    props_after_1 = [p["id"] for p in _compat.revision_proposals(load_yaml(ip))]
 
     runner2, res2 = _run_campaign(tmp_path)
     studies_after_2 = sorted(p.name for p in (tmp_path / "studies").iterdir())
-    props_after_2 = [p["id"] for p in load_yaml(ip)["revision_proposals"]]
+    props_after_2 = [p["id"] for p in _compat.revision_proposals(load_yaml(ip))]
 
     assert studies_after_2 == studies_after_1        # no duplicate child study
     assert props_after_2 == props_after_1            # no duplicate proposal
@@ -185,7 +187,7 @@ def test_campaign_applies_staged_feedback_to_reopen_closed_investigation(tmp_pat
     disk = load_yaml(ip)
     assert disk["status"] == "open"                                   # reopened
     assert disk["executive"]["verdict_status"] == "reopened"
-    assert any(a.get("feedback") == "fb1" for a in disk.get("applied_feedback") or [])
+    assert "fb1" in applied_ids(cycle_feedback_view(disk))             # applied in the container
 
     # the reopen is a typed action in the ledger, not mislabelled as a run.
     assert any(a["kind"] == "reopen" and a["execution_status"] == "executed"
@@ -199,7 +201,8 @@ def test_campaign_does_not_re_apply_feedback_on_resume(tmp_path):
     discover.run_discovery_campaign(tmp_path, "inv", **kw)
     discover.run_discovery_campaign(tmp_path, "inv", **kw)   # resume
     disk = load_yaml(ip)
-    assert len([a for a in disk.get("applied_feedback") or [] if a.get("feedback") == "fb1"]) == 1
+    fb1_rows = [r for r in (disk.get("cycle_feedback") or []) if r.get("id") == "fb1"]
+    assert len(fb1_rows) == 1 and fb1_rows[0].get("applied") is not None
 
 
 # --- the generation half: emit auto-gated GenerationRequests, fill, apply, in the same loop ---

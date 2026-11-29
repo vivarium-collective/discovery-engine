@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from discovery_engine import discover
 from discovery_engine.study.io import load_yaml, save_yaml_atomic
+from tests import _legacy_compat as _compat
 from tests.test_closed_loop_two_cycle import C2D, C3D, _ws
 
 
@@ -61,6 +62,6 @@ def test_composite_swap_applies_to_child_study(tmp_path):
     assert discover.main([*ws, "revise", "og", prop["id"], "--approve", "--rationale", "swap"]) == 0
     idx = [c["kind"] for c in prop["candidate_changes"]].index("composite")
     assert discover.main([*ws, "revise", "og", prop["id"], "--apply", "--change", str(idx)]) == 0
-    done = load_yaml(ip)["revision_proposals"][0]
+    done = _compat.revision_proposals(load_yaml(ip))[0]
     child = load_yaml(tmp_path / "studies" / done["history"][-1]["child_study"] / "study.yaml")
     assert any(a.get("composite") == C3D for a in child["baseline"] + child.get("variants", []))

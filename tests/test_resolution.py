@@ -126,11 +126,12 @@ def test_capability_gap_carries_a_valid_default_resolution_route():
 
 
 def test_capability_gap_with_resolution_route_passes_the_extensions_schema():
+    # resolution_route now lives on the cycle_proposals container's `capability` branch.
     from discovery_engine.discover import _validate_extensions
-    gap = {"id": "cg:inv:deadbeef", "status": "proposed", "mechanism": "m",
+    gap = {"kind": "capability", "id": "cg:inv:deadbeef", "status": "proposed", "mechanism": "m",
            "resolution_route": {"routes": ["acquire_data", "develop_method"], "mode": "all"}}
-    _validate_extensions({"capability_gaps": [gap]})            # valid → no raise
+    _validate_extensions({"cycle_proposals": [gap]})            # valid → no raise
     bad = {**gap, "resolution_route": {"routes": ["nope"], "mode": "all"}}
     import jsonschema
     with pytest.raises(jsonschema.ValidationError):
-        _validate_extensions({"capability_gaps": [bad]})
+        _validate_extensions({"cycle_proposals": [bad]})

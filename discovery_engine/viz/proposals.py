@@ -117,8 +117,9 @@ def propose_visualizations(inv_spec: dict, studies: dict, cycle_result: dict | N
     inv_spec = inv_spec or {}
     studies = studies or {}
     now = now or datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-    done = {p.get("id") for p in inv_spec.get("viz_proposals") or []
-            if isinstance(p, dict) and p.get("status", "proposed") != "proposed"}
+    from discovery_engine.discover.cycle_proposals import cycle_proposals_view, by_kind
+    done = {p.get("id") for p in by_kind(cycle_proposals_view(inv_spec), "viz")
+            if p.get("status", "proposed") != "proposed"}
     cands: dict[str, dict] = {}
 
     def add(p):

@@ -1162,9 +1162,11 @@ def main(argv: list[str] | None = None) -> int:
         from discovery_engine.discover._policy import AutonomyPolicy, AUTONOMOUS
         if not (args.promote or args.hold or args.all):          # list mode (read-only)
             spec = load_yaml_mapping(inv_path)
-            discs = spec.get("discoveries") or []
-            pending = [c for c in spec.get("finding_candidates") or []
-                       if isinstance(c, dict) and c.get("status") == CANDIDATE]
+            from discovery_engine.discover.discovery_ledger import (
+                discovery_ledger_view, candidates as _ledger_candidates, discoveries as _ledger_discoveries)
+            _view = discovery_ledger_view(spec)
+            discs = _ledger_discoveries(_view)
+            pending = [c for c in _ledger_candidates(_view) if c.get("phase") == CANDIDATE]
             rows = [{"id": c["id"], "study": c.get("study"), "to_verdict": c.get("to_verdict"),
                      "assessment": assess_finding_candidate(c, discs)} for c in pending]
             if args.json:
@@ -1220,8 +1222,9 @@ def main(argv: list[str] | None = None) -> int:
                 result = _cycle_with_evidence(ws, args.investigation, inv_spec, studies)
                 persist_cycle(inv_path, inv_spec, result, studies=studies,
                               viz_state=viz_inventory(ws, args.investigation, studies))
-                for g in load_yaml_mapping(inv_path).get("capability_gaps") or []:
-                    gst = g.get("status", "proposed") if isinstance(g, dict) else None
+                from discovery_engine.discover.cycle_proposals import cycle_proposals_view, by_kind
+                for g in by_kind(cycle_proposals_view(load_yaml_mapping(inv_path)), "capability"):
+                    gst = g.get("status", "proposed")
                     if gst in ("proposed", "needs_author", "failed"):
                         print(f"{g['id']}  {g.get('mechanism')}  "
                               f"[{'derivable' if g.get('derivable') else 'needs_author'}]"
@@ -1247,8 +1250,9 @@ def main(argv: list[str] | None = None) -> int:
                 result = _cycle_with_evidence(ws, args.investigation, inv_spec, studies)
                 persist_cycle(inv_path, inv_spec, result, studies=studies,
                               viz_state=viz_inventory(ws, args.investigation, studies))
-                for p in load_yaml_mapping(inv_path).get("viz_proposals") or []:
-                    if isinstance(p, dict) and p.get("status", "proposed") == "proposed":
+                from discovery_engine.discover.cycle_proposals import cycle_proposals_view, by_kind
+                for p in by_kind(cycle_proposals_view(load_yaml_mapping(inv_path)), "viz"):
+                    if p.get("status", "proposed") == "proposed":
                         sg = p.get("suggested") or {}
                         print(f"{p['id']}  {sg.get('form')}  {(p.get('source') or {}).get('observable')}  "
                               f"[{'needs_author' if sg.get('needs_author') else 'derivable'}]")

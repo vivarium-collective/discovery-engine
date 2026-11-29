@@ -142,7 +142,7 @@ def _cycle(ws):
     inv_path, inv, st = D.load_cycle_inputs(ws, "inv")
     res = D._cycle_with_evidence(ws, "inv", inv, st)
     D.persist_cycle(inv_path, inv, res, studies=st, viz_state=D.viz_inventory(ws, "inv", st))
-    return yaml.safe_load(inv_path.read_text()), res
+    return _disk(ws), res
 
 
 def _frontier(ws):
@@ -181,8 +181,7 @@ def test_accept_materializes_entry_and_item_becomes_viz_missing(tmp_path, monkey
     ent = yaml.safe_load((sd / "study.yaml").read_text())["visualizations"][0]
     assert ent["origin"] == {"kind": "viz_proposal", "ref": vp}
     assert ent["address"] == "local:BandOverlayViz" and ent["covers"] == ["pop/survivors"]
-    inv = yaml.safe_load((investigations_dir(ws) / "inv" / "investigation.yaml").read_text())
-    p = inv["viz_proposals"][0]
+    p = _disk(ws)["viz_proposals"][0]
     assert p["status"] == "accepted" and p["history"][-1]["event"] == "accepted"
     assert p["history"][-1]["rationale"] == "reviewer wants it"
     kinds = [(i["kind"], i["target"]) for i in _frontier(ws)]
@@ -228,7 +227,10 @@ def test_reject_is_terminal(tmp_path, monkeypatch):
 
 
 def _disk(ws):
-    return yaml.safe_load((investigations_dir(ws) / "inv" / "investigation.yaml").read_text())
+    from tests import _legacy_compat as _compat
+    d = yaml.safe_load((investigations_dir(ws) / "inv" / "investigation.yaml").read_text())
+    d["viz_proposals"] = _compat.viz_proposals(d)   # reconstruct from the container for assertions
+    return d
 
 
 def test_cli_propose_accept_reject(tmp_path, monkeypatch, capsys):
@@ -255,10 +257,13 @@ def test_cli_reject_persists_rejected(tmp_path, monkeypatch, capsys):
 
 
 def _make_derivable(ws, vp):
+    # out-of-band edit: make the viz proposal derivable in the authoritative cycle_proposals container
     path = investigations_dir(ws) / "inv" / "investigation.yaml"
     d = yaml.safe_load(path.read_text())
-    sug = d["viz_proposals"][0]["suggested"]
-    sug.update(address="local:BandOverlayViz", needs_author=False, inputs_map={"series": "pop/survivors"})
+    for row in d.get("cycle_proposals") or []:
+        if row.get("kind") == "viz" and row.get("id") == vp:
+            row["suggested"].update(address="local:BandOverlayViz", needs_author=False,
+                                    inputs_map={"series": "pop/survivors"})
     path.write_text(yaml.safe_dump(d))
 
 

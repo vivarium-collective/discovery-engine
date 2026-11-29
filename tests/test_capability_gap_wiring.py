@@ -5,6 +5,7 @@ import yaml
 from discovery_engine import discover as D
 from discovery_engine.projection import engine as de
 from discovery_engine.investigation.import_ import investigations_dir, studies_dir
+from tests import _legacy_compat as _compat
 
 MECH = "plasmid replication"
 
@@ -29,11 +30,14 @@ def _persist(ws):
     inv_path, inv, st = D.load_cycle_inputs(ws, "inv")
     res = D._cycle_with_evidence(ws, "inv", inv, st)
     D.persist_cycle(inv_path, inv, res, studies=st)
-    return yaml.safe_load(inv_path.read_text()), res
+    d = yaml.safe_load(inv_path.read_text())
+    d["capability_gaps"] = _compat.capability_gaps(d)   # reconstruct from the container for assertions
+    return d, res
 
 
 def _gaps(ws):
-    return yaml.safe_load((investigations_dir(ws) / "inv" / "investigation.yaml").read_text()).get("capability_gaps") or []
+    d = yaml.safe_load((investigations_dir(ws) / "inv" / "investigation.yaml").read_text())
+    return _compat.capability_gaps(d)
 
 
 def _hook(gap, ws_root):
@@ -146,9 +150,13 @@ def test_cli_gap_verb(tmp_path, monkeypatch, capsys):
 
 
 def _write_gaps(ws, mutate):
+    # out-of-band edit: mutate the first capability row in the authoritative cycle_proposals container
     p = investigations_dir(ws) / "inv" / "investigation.yaml"
     d = yaml.safe_load(p.read_text())
-    mutate(d["capability_gaps"][0])
+    for row in d.get("cycle_proposals") or []:
+        if row.get("kind") == "capability":
+            mutate(row)
+            break
     p.write_text(yaml.safe_dump(d))
 
 
@@ -160,7 +168,7 @@ def test_persist_rejects_malformed_gap(tmp_path, monkeypatch, bad):
     res["capability_gaps"] = [{**res["capability_gaps"][0], "id": "cg:inv:zz", **bad}]
     p = investigations_dir(ws) / "inv" / "investigation.yaml"
     d = yaml.safe_load(p.read_text())
-    d.pop("capability_gaps")
+    d.pop("capability_gaps", None)
     p.write_text(yaml.safe_dump(d))
     inv_path, inv, st = D.load_cycle_inputs(ws, "inv")
     with pytest.raises(jsonschema.ValidationError):

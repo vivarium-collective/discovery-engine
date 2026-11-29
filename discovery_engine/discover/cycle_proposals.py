@@ -17,23 +17,21 @@ proposal**, tagged with its ``kind``, every kind-specific field preserved VERBAT
 The accessors below (:func:`by_kind`) are what the frontier (``projection.engine``) consumes
 instead of the four raw arrays.
 
-**Phase F — ``cycle_proposals`` is the AUTHORITATIVE representation the frontier reads.**
-:func:`cycle_proposals_view` reads the ``cycle_proposals`` container as the source of truth when
-present (it no longer prefers the legacy arrays while they exist); the four legacy arrays are now
-a **migration fallback only** — an old-shape ``investigation.yaml`` that still has them (and no
-container yet) is joined on the fly so it behaves identically, and :func:`sync_cycle_proposals`
-performs the one-time legacy→container upgrade on load. The in-engine writers (``discover.cycle`` /
-``discover.actions``) edit the per-kind rows through a hydrate/finalize pair
-(:func:`hydrate_cycle_proposals` / :func:`finalize_cycle_proposals`) that keeps the container the
-authority a reader sees.
+**``cycle_proposals`` is the SOLE source of truth.** :func:`cycle_proposals_view` reads the
+``cycle_proposals`` container; every reader consumes it (or the :func:`by_kind` accessor). The four
+legacy arrays (``viz_proposals`` / ``capability_gaps`` / ``revision_proposals`` /
+``model_acquisition_proposals``) are **no longer written** — :func:`finalize_cycle_proposals` drops
+them, so the on-disk shadow is gone.
 
-The four legacy arrays are **deprecated** (so marked in the schema) but are still RETAINED on disk
-as a derived shadow: a large set of display / dedup readers (``viz.proposals``, ``feedback.
-capability_gaps``, ``phases.model_revision``/``evaluation``, ``discover.cli`` list modes,
-``benchmark`` runners, ``projection.workspace_profile``) and ~100 tests still read the raw arrays,
-and old instances are edited out-of-band as the raw arrays. Fully DROPPING the legacy arrays (and
-migrating those remaining readers + tests + cross-workspace on-disk instances) is the deferred
-step; until then the shadow is kept and rebuilt from the per-kind rows on every persist.
+The legacy arrays survive ONLY as a **one-time load-migration input**: :func:`sync_cycle_proposals`
+/ :func:`hydrate_cycle_proposals` still READ them → container, so an un-migrated old instance (and a
+one-off human hand-edit that re-authors a legacy array) is picked up once and upgraded on the next
+persist, then the arrays are dropped. The in-engine writers (``discover.cycle`` / ``discover.
+actions``) edit the per-kind rows that :func:`hydrate_cycle_proposals` projects from the container;
+:func:`finalize_cycle_proposals` folds them back into the container and drops the legacy keys. Every
+former raw reader (``viz.proposals`` / ``feedback.capability_gaps`` dedup, ``phases.model_revision``
+/ ``evaluation``, ``discover.cli`` list modes, ``benchmark`` runners, ``projection.
+workspace_profile``, ``discover.campaign``) now reads through :func:`cycle_proposals_view`.
 
 A cycle-proposal row:
 
@@ -148,12 +146,18 @@ def hydrate_cycle_proposals(spec: dict) -> None:
 
 
 def finalize_cycle_proposals(spec: dict) -> list[dict] | None:
-    """Phase-F persist step: rebuild the ``cycle_proposals`` container (the representation the view
-    reads) from the (edited) per-kind working arrays, so a reader always sees the current rows. The
-    four legacy arrays are RETAINED on disk as a **schema-deprecated shadow** for the remaining
-    un-migrated display / dedup readers (dropping them is the deferred migration). A spec with no
-    proposal data stays clean. Mutates ``spec``; returns the container rows (or ``None``)."""
-    if any(spec.get(_LEGACY[k]) for k in KINDS) or isinstance(spec.get("cycle_proposals"), list):
-        spec["cycle_proposals"] = _concat_legacy(spec)
-        return spec["cycle_proposals"]
+    """Persist step: rebuild the ``cycle_proposals`` container (the representation every reader
+    consumes) from the edited per-kind working arrays, then DROP the four legacy arrays so the
+    container is the SOLE on-disk shape (no shadow). An old instance or a one-off human hand-edit to
+    a legacy array is migrated here (its data is folded into the container before the keys are
+    dropped). A spec with no proposal data stays clean. Mutates ``spec``; returns the container rows
+    (or ``None``)."""
+    had = any(spec.get(_LEGACY[k]) for k in KINDS) or isinstance(spec.get("cycle_proposals"), list)
+    rows = _concat_legacy(spec)
+    for kind in KINDS:
+        spec.pop(_LEGACY[kind], None)
+    if had:
+        spec["cycle_proposals"] = rows
+        return rows
+    spec.pop("cycle_proposals", None)
     return None

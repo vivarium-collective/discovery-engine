@@ -14,6 +14,7 @@ import yaml
 from discovery_engine import discover as D
 from discovery_engine.investigation.import_ import investigations_dir, studies_dir
 from discovery_engine.phases.model_architect import build_catalog
+from tests import _legacy_compat as _compat
 
 MECH = "plasmid replication"
 BASE = "pkg.mod.GrowthComposite"          # does NOT cover MECH
@@ -44,7 +45,7 @@ def _accepted_gap(ws) -> str:
     res = D._cycle_with_evidence(ws, "inv", inv, st)
     D.persist_cycle(inv_path, inv, res, studies=st)
     disk = yaml.safe_load(inv_path.read_text())
-    cg = disk["capability_gaps"][0]["id"]
+    cg = _compat.capability_gaps(disk)[0]["id"]
     D.accept_capability_gap(ws, "inv", cg, rationale="needed for the plasmid question")
     return cg
 
@@ -75,7 +76,7 @@ def test_advance_builds_accepted_gap_with_hook(tmp_path, monkeypatch):
 
     assert calls == [cg], f"build_hook should have run once for {cg}; advance runs: {out['runs']}"
     disk = yaml.safe_load((investigations_dir(ws) / "inv" / "investigation.yaml").read_text())
-    built = next(g for g in disk["capability_gaps"] if g["id"] == cg)
+    built = next(g for g in _compat.capability_gaps(disk) if g["id"] == cg)
     assert built["status"] == "built" and built["built"]["process"] == COVER
     # the just-built process is now in the catalog (the mechanism is covered)
     assert COVER in {c["composite"] for c in build_catalog(D.load_cycle_inputs(ws, "inv")[2])}
@@ -87,7 +88,7 @@ def test_advance_does_not_build_without_a_hook(tmp_path, monkeypatch):
     # no build_hook injected and no workspace <pkg>.build_hook -> the engine never builds itself
     D.advance_cycle(ws, "inv", autonomous=True, runner=_stub_runner, max_runs=6)
     disk = yaml.safe_load((investigations_dir(ws) / "inv" / "investigation.yaml").read_text())
-    assert next(g for g in disk["capability_gaps"] if g["id"] == cg)["status"] == "accepted"
+    assert next(g for g in _compat.capability_gaps(disk) if g["id"] == cg)["status"] == "accepted"
 
 
 def test_advance_build_respects_allowlist_excluding_build(tmp_path, monkeypatch):
@@ -103,7 +104,7 @@ def test_advance_build_respects_allowlist_excluding_build(tmp_path, monkeypatch)
                     build_hook=_covering_hook(calls), max_runs=6)
     assert calls == []   # build is gated by the allowlist even under autonomous
     disk = yaml.safe_load((investigations_dir(ws) / "inv" / "investigation.yaml").read_text())
-    assert next(g for g in disk["capability_gaps"] if g["id"] == cg)["status"] == "accepted"  # not built
+    assert next(g for g in _compat.capability_gaps(disk) if g["id"] == cg)["status"] == "accepted"  # not built
 
 
 def test_advance_build_allowed_when_build_in_allowlist(tmp_path, monkeypatch):
@@ -131,7 +132,7 @@ def test_execute_action_builds_hitl_per_item_approved_gap(tmp_path, monkeypatch)
     rec = D.execute_action(ws, "inv", policy=pol, target=cg, build_hook=_covering_hook(calls))
     assert calls == [cg] and rec["status"] == "executed"
     disk = yaml.safe_load((investigations_dir(ws) / "inv" / "investigation.yaml").read_text())
-    assert next(g for g in disk["capability_gaps"] if g["id"] == cg)["status"] == "built"
+    assert next(g for g in _compat.capability_gaps(disk) if g["id"] == cg)["status"] == "built"
 
 
 def test_advance_does_not_build_an_unaccepted_gap(tmp_path, monkeypatch):
@@ -144,4 +145,4 @@ def test_advance_does_not_build_an_unaccepted_gap(tmp_path, monkeypatch):
                     build_hook=_covering_hook(calls), max_runs=6)
     assert calls == []   # a proposed (un-accepted) gap is not auto-built
     disk = yaml.safe_load((investigations_dir(ws) / "inv" / "investigation.yaml").read_text())
-    assert disk["capability_gaps"][0]["status"] == "proposed"
+    assert _compat.capability_gaps(disk)[0]["status"] == "proposed"

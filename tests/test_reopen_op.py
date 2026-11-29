@@ -11,6 +11,7 @@ from __future__ import annotations
 import yaml
 
 from discovery_engine.discover import advance_cycle
+from discovery_engine.discover.cycle_feedback import applied_ids, cycle_feedback_view
 from discovery_engine.projection import engine as de
 
 
@@ -82,12 +83,13 @@ def test_advance_applies_the_reopen_and_is_idempotent(tmp_path):
     disk = yaml.safe_load(inv_path.read_text())
     assert disk["status"] == "open"                                  # reopened
     assert disk["executive"]["verdict_status"] == "reopened"
-    assert any(a.get("feedback") == "fb1" for a in disk.get("applied_feedback") or [])
+    assert "fb1" in applied_ids(cycle_feedback_view(disk))            # applied in the container
 
     # second advance: the feedback is applied, so it is not re-applied (one record only)
     advance_cycle(ws, "inv", autonomous=True, runner=_noop, max_runs=4)
     disk2 = yaml.safe_load(inv_path.read_text())
-    assert len([a for a in disk2.get("applied_feedback") or [] if a.get("feedback") == "fb1"]) == 1
+    fb1_rows = [r for r in (disk2.get("cycle_feedback") or []) if r.get("id") == "fb1"]
+    assert len(fb1_rows) == 1 and fb1_rows[0].get("applied") is not None
 
 
 def test_non_autonomous_advance_does_not_reopen(tmp_path):

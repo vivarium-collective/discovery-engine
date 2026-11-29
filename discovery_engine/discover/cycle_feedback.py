@@ -10,17 +10,18 @@ Two arrays used to carry one staged-feedback lifecycle, joined on the feedback i
 This module collapses them into one ``cycle_feedback[]`` — **one row per feedback id** —
 each row carrying its own ``applied`` flag.
 
-**Phase F — ``cycle_feedback`` is the AUTHORITATIVE representation the readers consume.**
-:func:`cycle_feedback_view` reads the ``cycle_feedback`` container as the source of truth when
-present; the two legacy arrays are now a **migration fallback only** — an old-shape
-``investigation.yaml`` that still has them (and no container yet) is joined on the feedback id on
-the fly so it behaves identically, and :func:`sync_cycle_feedback` performs the one-time
-legacy→container upgrade on load. The authoring target going forward is ``cycle_feedback`` itself
-(the staged row IS the container row); the in-engine writer :func:`mark_applied` stamps the
-container row and the ``reopen`` path threads it through a hydrate/finalize pair
-(:func:`hydrate_cycle_feedback` / :func:`finalize_cycle_feedback`). The small accessors below are
-what the readers (the frontier ``projection.engine`` and the ``reopen`` apply in
-``discover.cycle``) consume.
+**``cycle_feedback`` is the SOLE source of truth.** :func:`cycle_feedback_view` reads the
+``cycle_feedback`` container; every reader consumes it (or the accessors below). The two legacy
+arrays (``pending_feedback`` / ``applied_feedback``) are **no longer written** —
+:func:`finalize_cycle_feedback` drops them, so the on-disk shadow is gone. The authoring target is
+``cycle_feedback`` itself (the staged row IS the container row); the in-engine writer
+:func:`mark_applied` stamps the container row directly.
+
+The legacy arrays survive ONLY as a **one-time load-migration input**: :func:`sync_cycle_feedback`
+(and :func:`finalize_cycle_feedback` on an old-shape instance) still JOIN them → container, so an
+un-migrated old instance — or a one-off hand-authored ``pending_feedback`` block (there is NO
+external stager; it is a plain authored input slot) — is picked up once and upgraded, then the
+arrays are dropped.
 
 A cycle-feedback row:
 
@@ -28,14 +29,8 @@ A cycle-feedback row:
       ...any other staged fields (summary, ...),
       applied: { at } | null }            # null while pending; the marker once applied
 
-The two legacy arrays are **deprecated** (so marked in the schema) but are still RETAINED on disk
-as a derived shadow: there is NO external stager producing ``pending_feedback`` (it is an unused
-authored input slot — a hand-authored ``pending_feedback`` block is migrated into ``cycle_feedback``
-on load), and ~existing tests still set / read the raw arrays. Fully DROPPING them (plus the
-cross-workspace on-disk instance migration) is the deferred step, the same safe boundary as ②-2 /
-②-3; until then the shadow is kept.
-
-Pure; domain-neutral.
+The small accessors below are what the readers (the frontier ``projection.engine`` and the
+``reopen`` apply in ``discover.cycle``) consume. Pure; domain-neutral.
 """
 from __future__ import annotations
 
@@ -117,77 +112,44 @@ def sync_cycle_feedback(spec: dict) -> list[dict] | None:
     return cf if isinstance(cf, list) else None
 
 
-# --- writer-side hydrate / finalize (transient legacy-shaped shadow) ----------------------
-
-def hydrate_cycle_feedback(spec: dict) -> None:
-    """Materialize the two legacy-shaped shadow arrays (``pending_feedback`` /
-    ``applied_feedback``) for a **container-only** instance (migrated, legacy arrays absent), by
-    projecting them from the authoritative ``cycle_feedback`` container — so any remaining
-    un-migrated legacy reader stays consistent.
-
-    When the legacy arrays are already present they are left untouched, so an out-of-band edit to
-    them (a hand-authored ``pending_feedback`` block) is honored and folded into the container by
-    :func:`finalize_cycle_feedback`. Transient scaffolding."""
-    cf = spec.get("cycle_feedback")
-    if not isinstance(cf, list):
-        return  # old-shape / no container: the legacy arrays ARE the shadow
-    if any(spec.get(k) for k in _LEGACY2):
-        return  # legacy shadow present — authoritative for this edit (honor out-of-band edits)
-    view = cycle_feedback_view(spec)
-    spec["pending_feedback"] = [{k: v for k, v in r.items() if k != "applied"} for r in view]
-    spec["applied_feedback"] = [{"feedback": r.get("id"), "at": (r["applied"] or {}).get("at")}
-                                for r in view if isinstance(r.get("applied"), dict)]
-
+# --- persist step (drop the legacy shadow) -----------------------------------------------
 
 def finalize_cycle_feedback(spec: dict) -> list[dict] | None:
-    """Phase-F persist step: ensure the ``cycle_feedback`` container (the representation the view
-    reads) reflects the current feedback, keeping the two legacy arrays on disk as a
-    **schema-deprecated shadow**.
+    """Persist step: ensure the ``cycle_feedback`` container (the representation every reader
+    consumes) reflects the current feedback, then DROP the two legacy arrays so the container is the
+    SOLE on-disk shape (no shadow).
 
-    The container is the authoritative write target (``mark_applied`` stamps it directly), so when
-    it is present it is kept as-is; an old-shape instance (legacy arrays, no container yet) is
-    migrated by joining them. The legacy arrays are retained (dropping them is the deferred
-    migration). A spec with no feedback data stays clean. Mutates ``spec``; returns the rows
+    The container is the authoritative write target (``mark_applied`` stamps it directly), so a
+    present container is kept as-is; an old instance or a one-off hand-authored ``pending_feedback``
+    block (legacy arrays, no container yet) is migrated by joining them. The legacy arrays are then
+    dropped. A spec with no feedback data stays clean. Mutates ``spec``; returns the rows
     (or ``None``)."""
-    if isinstance(spec.get("cycle_feedback"), list):
-        return spec["cycle_feedback"]          # container authoritative — keep (do not rebuild over it)
-    if any(spec.get(k) for k in _LEGACY2):
+    if not isinstance(spec.get("cycle_feedback"), list) and any(spec.get(k) for k in _LEGACY2):
         spec["cycle_feedback"] = _join_legacy(spec)   # migrate old-shape → container
-        return spec["cycle_feedback"]
-    return None
+    for k in _LEGACY2:
+        spec.pop(k, None)
+    cf = spec.get("cycle_feedback")
+    return cf if isinstance(cf, list) else None
 
 
 def mark_applied(spec: dict, feedback_id, at: str) -> dict:
-    """Mark the staged feedback ``feedback_id`` applied, in BOTH shapes (writer helper).
+    """Mark the staged feedback ``feedback_id`` applied on the authoritative ``cycle_feedback``
+    container (writer helper).
 
-    Sets ``applied = {"at": at}`` on the matching ``cycle_feedback`` row AND mirrors the
-    legacy ``applied_feedback`` list with a ``{"feedback": feedback_id, "at": at}`` marker —
-    preserving the exact idempotency the frontier relies on (an applied id is suppressed
-    whether a reader prefers the new ``cycle_feedback`` or the old ``applied_feedback``).
+    Sets ``applied = {"at": at}`` on the matching ``cycle_feedback`` row. On an old-shape instance
+    (no ``cycle_feedback`` yet) the row set is first materialised from the view, so the container
+    exists and becomes authoritative going forward. Idempotent — a second call for the same id does
+    not change the already-applied row. Mutates ``spec``; returns it.
 
-    On an old-shape instance (no ``cycle_feedback`` yet) the row set is first materialised
-    from the view, so the container becomes authoritative going forward while the legacy
-    shadow keeps un-migrated readers correct. Idempotent — a second call for the same id
-    neither duplicates the legacy marker nor changes the already-applied row. Mutates
-    ``spec``; returns it.
-
-    Phase F: ``cycle_feedback`` is the authoritative write target here; the legacy
-    ``applied_feedback`` marker is a deprecated shadow (dropping it is the deferred migration)."""
-    marker = {"at": at}
-    # 1. New shape: ensure the row set exists (materialise from the view on old-shape
-    #    instances), then stamp `applied` on the matching row.
+    ``cycle_feedback`` is the sole source of truth; the legacy ``applied_feedback`` array is no
+    longer written (``finalize_cycle_feedback`` drops it)."""
     rows = spec.get("cycle_feedback")
     if not isinstance(rows, list):
-        rows = cycle_feedback_view(spec)
+        rows = cycle_feedback_view(spec)   # materialise from the legacy join on an old-shape instance
     else:
         rows = [dict(r) for r in rows if isinstance(r, dict)]
     for r in rows:
         if r.get("id") == feedback_id:
-            r["applied"] = dict(marker)
+            r["applied"] = {"at": at}
     spec["cycle_feedback"] = rows
-    # 2. Legacy mirror: append the marker iff not already recorded (idempotent).
-    legacy = [a for a in spec.get("applied_feedback") or [] if isinstance(a, dict)]
-    if not any(a.get("feedback") == feedback_id for a in legacy):
-        legacy.append({"feedback": feedback_id, "at": at})
-    spec["applied_feedback"] = legacy
     return spec

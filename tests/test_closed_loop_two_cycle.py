@@ -15,6 +15,7 @@ from discovery_engine.projection import engine as de
 from discovery_engine.phases import evaluation as ev
 from discovery_engine.study import run_registry as rr
 from discovery_engine.study.io import load_yaml, save_yaml_atomic
+from tests import _legacy_compat as _compat
 
 C2D = "json.tool.main"                                   # resolves (stdlib): the 2D composite
 C3D = "discovery_engine.phases.model_architect.build_catalog"   # resolves: the higher-fidelity composite
@@ -88,14 +89,14 @@ def _through_advance(tmp_path):
     pid = item["target"]
     discover.persist_cycle(ip, inv, cyc, studies=studies, evidence_state=evs)
     prev = load_yaml(ip)["cycle_state"]["evaluation_snapshot"]
-    assert load_yaml(ip)["revision_proposals"][0]["status"] == "proposed"
+    assert _compat.revision_proposals(load_yaml(ip))[0]["status"] == "proposed"
 
     # ---- approve, then apply (the real CLI)
     ws = ["--workspace", str(tmp_path)]
     assert discover.main([*ws, "revise", "og", pid, "--approve", "--rationale", "test the 3D arm"]) == 0
     assert discover.main([*ws, "revise", "og", pid, "--apply"]) == 0
     spec = load_yaml(ip)
-    prop = spec["revision_proposals"][0]
+    prop = _compat.revision_proposals(spec)[0]
     assert prop["status"] == "applied"
     child_slug = prop["history"][-1]["child_study"]
     new_mv = prop["history"][-1]["model_version"]
@@ -155,14 +156,14 @@ def test_closed_loop_two_cycle(tmp_path):
     discover.persist_cycle(ip, inv, cyc, studies=studies, evidence_state=evs)
     inv = load_yaml(ip)
     delta = ev.discovery_delta(inv, studies, evs, prev=prev)
-    assert delta["proposals"]["evaluated"] == [load_yaml(ip)["revision_proposals"][0]["id"]]
+    assert delta["proposals"]["evaluated"] == [_compat.revision_proposals(load_yaml(ip))[0]["id"]]
     named = {c["study"]: c for c in delta["changed"]}
     assert child_slug in named and named[child_slug]["model_version_to"] == new_mv
     assert new_mv in delta["new_model_versions"] and not delta["unchanged"]
     assert not [d for d in delta["model_disagreements"] if d["study"] == "s3"]
 
     discover.persist_cycle(ip, inv, cyc, studies=studies, evidence_state=evs)
-    prop = load_yaml(ip)["revision_proposals"][0]
+    prop = _compat.revision_proposals(load_yaml(ip))[0]
     assert prop["status"] == "evaluated" and prop["evaluated"]["outcome"] == "resolved"
     assert prop["evaluated"]["cycle_fingerprint"]
     assert prop["history"][-1]["event"] == "evaluated"
@@ -173,12 +174,12 @@ def test_closed_loop_two_cycle(tmp_path):
     assert not [i for i in fr if i["kind"] in ("revision_proposed", "open_challenge",
                                                "model_disagreement")]
     assert de.closure(cyc, inv)["open_challenges"] == 0
-    assert len(inv["revision_proposals"]) == 1
+    assert len(_compat.revision_proposals(inv)) == 1
 
     # persisting again is a no-op for the evaluated row and still schema-valid
     ip, inv, studies, evs, cyc = _cycle(tmp_path)
     discover.persist_cycle(ip, inv, cyc, studies=studies, evidence_state=evs)
-    assert [p["status"] for p in load_yaml(ip)["revision_proposals"]] == ["evaluated"]
+    assert [p["status"] for p in _compat.revision_proposals(load_yaml(ip))] == ["evaluated"]
 
 
 
@@ -191,12 +192,12 @@ def test_persist_between_advance_and_adjudication_not_terminally_failed(tmp_path
     ip = k["ip"]
     _, inv, studies, evs, cyc = _cycle(tmp_path)
     discover.persist_cycle(ip, inv, cyc, studies=studies, evidence_state=evs)
-    mid = load_yaml(ip)["revision_proposals"][0]
+    mid = _compat.revision_proposals(load_yaml(ip))[0]
     assert mid["status"] == "applied" and not mid.get("evaluated")
     _adjudicate(tmp_path, k)
     _, inv, studies, evs, cyc = _cycle(tmp_path)
     discover.persist_cycle(ip, inv, cyc, studies=studies, evidence_state=evs)
-    end = load_yaml(ip)["revision_proposals"][0]
+    end = _compat.revision_proposals(load_yaml(ip))[0]
     assert end["status"] == "evaluated" and end["evaluated"]["outcome"] == "resolved"
 
 

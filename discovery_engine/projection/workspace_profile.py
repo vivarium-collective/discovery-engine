@@ -74,7 +74,8 @@ def profile_workspace(ws_root: Path | str) -> dict:
             spec = _load_yaml(iy)
             prof["investigations"] += 1
             prof["models"] += len(spec.get("model_versions") or [])
-            prof["viz"] += len(spec.get("viz_proposals") or spec.get("visualizations") or [])
+            from discovery_engine.discover.cycle_proposals import cycle_proposals_view, by_kind
+            prof["viz"] += len(by_kind(cycle_proposals_view(spec), "viz") or spec.get("visualizations") or [])
             studies = _studies_by_slug(inv_dir)
             prof["studies"] += len(studies)
             for s in studies.values():

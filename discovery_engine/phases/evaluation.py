@@ -291,10 +291,11 @@ def discovery_delta(inv_spec: dict, studies: dict, evidence_state: dict | None =
 
 
 def _proposal_buckets(inv_spec: dict) -> dict:
+    from discovery_engine.discover.cycle_proposals import cycle_proposals_view, by_kind
     out = {"opened": [], "applied": [], "evaluated": []}
     key = {"proposed": "opened", "applied": "applied", "evaluated": "evaluated"}
-    for p in _as_list((inv_spec or {}).get("revision_proposals")):
-        if isinstance(p, dict) and key.get(p.get("status", "proposed")):
+    for p in by_kind(cycle_proposals_view(inv_spec), "revision"):
+        if key.get(p.get("status", "proposed")):
             out[key[p.get("status", "proposed")]].append(p.get("id"))
     return out
 
