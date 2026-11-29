@@ -91,6 +91,7 @@
       }
     },
     "viz_proposals": {
+      "description": "DEPRECATED (slice ②-2): superseded by `cycle_proposals` (the rows with kind `viz`); retained as a back-compat mirror the frontier + the `viz`/`cli` helpers still read. TODO(②-2 phase F): remove once all instances + readers are migrated.",
       "type": "array",
       "items": {
         "type": "object",
@@ -110,6 +111,7 @@
       }
     },
     "capability_gaps": {
+      "description": "DEPRECATED (slice ②-2): superseded by `cycle_proposals` (the rows with kind `capability`); retained as a back-compat mirror the frontier + the `feedback`/`benchmark`/`cli` helpers still read. TODO(②-2 phase F): remove once all instances + readers are migrated.",
       "type": "array",
       "items": {
         "type": "object",
@@ -142,7 +144,94 @@
         }
       }
     },
-    "revision_proposals": {"type": "array", "items": {"type": "object"}},
+    "revision_proposals": {
+      "description": "DEPRECATED (slice ②-2): superseded by `cycle_proposals` (the rows with kind `revision`); retained as a back-compat mirror the frontier + the `campaign`/`phases` helpers still read. TODO(②-2 phase F): remove once all instances + readers are migrated.",
+      "type": "array", "items": {"type": "object"}
+    },
+    "model_acquisition_proposals": {
+      "description": "DEPRECATED (slice ②-2): superseded by `cycle_proposals` (the rows with kind `model_acquisition`); retained as a back-compat mirror the frontier + the benchmark runner still read. TODO(②-2 phase F): remove once all instances + readers are migrated.",
+      "type": "array", "items": {"type": "object"}
+    },
+    "cycle_proposals": {
+      "description": "Slice ②-2: the unified review-tier proposal array — one row per proposal, collapsing viz_proposals + capability_gaps + model_acquisition_proposals + revision_proposals. Each row is tagged with its `kind`; the item validator BRANCHES on `kind` (allOf/if-then) so each kind's required + extra fields are preserved, NOT flattened (capability's resolution_route, revision's affected_model_version, viz's sharpens, ...).",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["kind", "id"],
+        "properties": {
+          "kind": {"enum": ["viz", "capability", "model_acquisition", "revision"]},
+          "id": {"type": "string"},
+          "status": {"type": "string"},
+          "source": {"type": "object"},
+          "suggested": {"type": "object"},
+          "history": {"type": "array"},
+          "built": {"type": ["object", "null"]}
+        },
+        "allOf": [
+          {
+            "if": {"properties": {"kind": {"const": "viz"}}, "required": ["kind"]},
+            "then": {
+              "required": ["status", "study"],
+              "properties": {
+                "id": {"type": "string", "pattern": "^vp:"},
+                "status": {"enum": ["proposed", "accepted", "rejected", "built"]},
+                "study": {"type": "string"},
+                "sharpens": {"type": "object"},
+                "approval": {"type": "string"},
+                "derivable": {"type": "boolean"}
+              }
+            }
+          },
+          {
+            "if": {"properties": {"kind": {"const": "capability"}}, "required": ["kind"]},
+            "then": {
+              "required": ["status", "mechanism"],
+              "properties": {
+                "id": {"type": "string", "pattern": "^cg:"},
+                "status": {"enum": ["proposed", "accepted", "rejected", "built", "needs_author", "failed"]},
+                "mechanism": {"type": "string"},
+                "study": {"type": ["string", "null"]},
+                "accept": {"type": "object"},
+                "approval": {"type": "string"},
+                "derivable": {"type": "boolean"},
+                "resolution_route": {
+                  "type": "object",
+                  "required": ["routes", "mode"],
+                  "additionalProperties": false,
+                  "properties": {
+                    "routes": {
+                      "type": "array",
+                      "minItems": 1,
+                      "items": {"enum": ["acquire_data", "develop_method", "request_expert", "spawn_research"]}
+                    },
+                    "mode": {"enum": ["all", "any"]}
+                  }
+                }
+              }
+            }
+          },
+          {
+            "if": {"properties": {"kind": {"const": "model_acquisition"}}, "required": ["kind"]},
+            "then": {
+              "properties": {
+                "id": {"type": "string", "pattern": "^ma:"},
+                "mechanism": {"type": "string"}
+              }
+            }
+          },
+          {
+            "if": {"properties": {"kind": {"const": "revision"}}, "required": ["kind"]},
+            "then": {
+              "properties": {
+                "affected_model_version": {"type": ["string", "null"]},
+                "inadequacy": {"type": ["string", "null"]},
+                "source": {"type": "object"}
+              }
+            }
+          }
+        ]
+      }
+    },
     "executive": {
       "type": "object",
       "properties": {

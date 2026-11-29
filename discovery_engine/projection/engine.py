@@ -259,20 +259,25 @@ def frontier(cycle_result: dict, inv_spec: dict) -> list[dict]:
     #    on-disk status (a human approved/rejected it) wins over the freshly-derived copy.
     #    A raw anomaly / model_disagreement is emitted only when no proposal (of ANY status,
     #    so a rejected one is not re-raised forever) already covers its study+observable.
-    disk = {p.get("id"): p for p in inv_spec.get("revision_proposals") or [] if isinstance(p, dict)}
-    proposals = [p for p in cycle_result.get("revision_proposals") or [] if isinstance(p, dict)]
+    #
+    #    Slice ②-2: the four review-tier proposal arrays are read through the unified
+    #    `cycle_proposals` view (the new `cycle_proposals[]` if present, else the four legacy
+    #    arrays `viz_proposals`/`capability_gaps`/`model_acquisition_proposals`/
+    #    `revision_proposals` tagged by kind). The `_disk_*` dicts carry the human-set on-disk
+    #    status that WINS over the freshly-derived copy; the single emission loop (step 8)
+    #    below branches on kind. TODO(②-2 phase F): make `cycle_proposals` authoritative +
+    #    drop the legacy arrays (the mirror keeps them populated for the un-migrated readers).
+    from discovery_engine.discover.cycle_proposals import cycle_proposals_view, by_kind
+    _cp_view = cycle_proposals_view(inv_spec)
+    _disk_rev = {p.get("id"): p for p in by_kind(_cp_view, "revision")}
+    _disk_viz = {p.get("id"): p for p in by_kind(_cp_view, "viz")}
+    _disk_cap = {p.get("id"): p for p in by_kind(_cp_view, "capability")}
+    _disk_macq = by_kind(_cp_view, "model_acquisition")
+    revision_derived = [p for p in cycle_result.get("revision_proposals") or [] if isinstance(p, dict)]
     covered: set = set()
-    for p in list(disk.values()) + proposals:
+    for p in list(_disk_rev.values()) + revision_derived:
         src = p.get("source") or {}
         covered.add((src.get("study"), src.get("observable")))
-    for p in proposals:
-        status = (disk.get(p.get("id")) or p).get("status", "proposed")
-        if status not in ("proposed", "approved"):
-            continue
-        src = p.get("source") or {}
-        add("revision_proposed", p.get("id"),
-            f"revise {p.get('affected_model_version') or 'model'}: {p.get('inadequacy') or src.get('kind')} "
-            f"({src.get('study')}/{src.get('observable')})")
     sig = cycle_result.get("signals") or {}
     for r in sig.get("model_disagreements") or []:
         if not r.get("disagreement") or (r.get("study"), r.get("observable")) in covered:
@@ -335,28 +340,65 @@ def frontier(cycle_result: dict, inv_spec: dict) -> list[dict]:
         fix = "; ".join(str(f) for f in rec.get("recommendations") or [] if f)
         add(kind, rec.get("target"), text + (f" — {fix}" if fix else ""))
 
-    # 8. open viz proposals (non-blocking, review tier). Disk status wins (like step 6); only a
-    #    `proposed` one is emitted, so accepted (-> its declared entry carries the item as
-    #    viz_missing), rejected and built are never re-raised.
-    vdisk = {p.get("id"): p for p in inv_spec.get("viz_proposals") or [] if isinstance(p, dict)}
+    # 8. Unified review-tier proposal frontier (slice ②-2): ONE loop over the four proposal
+    #    kinds, each read via the cycle_proposals view (DISK STATUS WINS over the derived copy).
+    #    The per-kind SOURCE is preserved exactly: `viz` + `revision` are re-derived every cycle
+    #    (iterate the freshly-projected list, disk overrides status); `model_acquisition` is
+    #    disk-only; `capability` merges disk ∪ derived (disk wins) and is id-sorted. Each kind
+    #    keeps its own emit filter + rationale + op/priority/target (all byte-identical to the
+    #    four per-kind blocks this replaced): viz emits only `proposed` (accepted -> its declared
+    #    entry carries the item as viz_missing; rejected/built never re-raised); revision emits
+    #    `proposed`/`approved`; model_acquisition only `proposed`; capability `proposed`/
+    #    `accepted`/`needs_author`/`failed` (the last two resurface like viz_missing/viz_stale).
+    proposals: list[tuple] = []
     for p in cycle_result.get("viz_proposals") or []:
-        if not isinstance(p, dict):
-            continue
-        if (vdisk.get(p.get("id")) or p).get("status", "proposed") != "proposed":
-            continue
-        sug, src = p.get("suggested") or {}, p.get("source") or {}
-        add("viz_proposed", p.get("id"),
-            f"propose {sug.get('form')} for {src.get('observable')} in {p.get('study')} "
-            f"({src.get('kind')}; {'needs_author' if sug.get('needs_author') else 'derivable'})")
+        if isinstance(p, dict):
+            proposals.append(("viz", p, (_disk_viz.get(p.get("id")) or p).get("status", "proposed")))
+    for p in revision_derived:
+        proposals.append(("revision", p, (_disk_rev.get(p.get("id")) or p).get("status", "proposed")))
+    for p in _disk_macq:
+        proposals.append(("model_acquisition", p, p.get("status", "proposed")))
+    _cap = dict(_disk_cap)                           # capability: disk ∪ derived, disk wins
+    for p in cycle_result.get("capability_gaps") or []:
+        if isinstance(p, dict):
+            _cap.setdefault(p.get("id"), p)
+    for _gid, p in sorted(_cap.items(), key=lambda kv: str(kv[0])):
+        proposals.append(("capability", p, p.get("status", "proposed")))
 
-    # 8a. proposed model acquisitions (review tier). Only `proposed` is emitted; accepted /
-    #     declined are never re-raised.
-    for p in inv_spec.get("model_acquisition_proposals") or []:
-        if not isinstance(p, dict) or p.get("status", "proposed") != "proposed":
-            continue
-        add("model_acquisition", p.get("id"),
-            f"accept or decline model acquisition {p.get('id')}"
-            + (f" — {p.get('mechanism')}" if p.get("mechanism") else ""))
+    for kind, p, status in proposals:
+        if kind == "viz":
+            if status != "proposed":
+                continue
+            sug, src = p.get("suggested") or {}, p.get("source") or {}
+            add("viz_proposed", p.get("id"),
+                f"propose {sug.get('form')} for {src.get('observable')} in {p.get('study')} "
+                f"({src.get('kind')}; {'needs_author' if sug.get('needs_author') else 'derivable'})")
+        elif kind == "revision":
+            if status not in ("proposed", "approved"):
+                continue
+            src = p.get("source") or {}
+            add("revision_proposed", p.get("id"),
+                f"revise {p.get('affected_model_version') or 'model'}: {p.get('inadequacy') or src.get('kind')} "
+                f"({src.get('study')}/{src.get('observable')})")
+        elif kind == "model_acquisition":
+            if status != "proposed":
+                continue
+            add("model_acquisition", p.get("id"),
+                f"accept or decline model acquisition {p.get('id')}"
+                + (f" — {p.get('mechanism')}" if p.get("mechanism") else ""))
+        elif kind == "capability":
+            if status not in ("proposed", "accepted", "needs_author", "failed"):
+                continue
+            if status == "needs_author":
+                why = f"needs a human to author a process providing {p.get('mechanism')!r}"
+            elif status == "failed":
+                why = f"build of a process providing {p.get('mechanism')!r} failed - retry"
+            else:
+                why = (f"{status} build of a process providing {p.get('mechanism')!r} "
+                       f"({'derivable' if p.get('derivable') else 'needs_author'})")
+            if p.get("detail") and status in ("needs_author", "failed"):
+                why += f" ({p['detail']})"
+            add("capability_gap", p.get("id"), why)
 
     # 8b. viz appropriateness (non-blocking, REVIEW tier, never auto-executed). Only OPEN issues
     #     project; `not_assessed` (scope unresolved / headless) is inert. `untied` is behind the
@@ -377,28 +419,7 @@ def frontier(cycle_result: dict, inv_spec: dict) -> list[dict]:
             f"cross-arm viz {d.get('address')} declared on {d.get('count')} studies "
             f"({', '.join(d.get('studies') or [])}) - keep one at the investigation/synthesis level")
 
-    # 9. capability gaps (non-blocking, review tier): a `proposed` one awaits accept/reject, an
-    #    `accepted` one awaits its build; `needs_author` (a human must author the mechanism) and
-    #    `failed` (build failed - retry) resurface like viz_missing/viz_stale, still gated-human.
-    #    Disk status wins; built/rejected are terminal and never re-raised.
-    gdisk = {p.get("id"): p for p in inv_spec.get("capability_gaps") or [] if isinstance(p, dict)}
-    for p in cycle_result.get("capability_gaps") or []:
-        if isinstance(p, dict):
-            gdisk.setdefault(p.get("id"), p)
-    for gid, p in sorted(gdisk.items(), key=lambda kv: str(kv[0])):
-        st = p.get("status", "proposed")
-        if st not in ("proposed", "accepted", "needs_author", "failed"):
-            continue
-        if st == "needs_author":
-            why = f"needs a human to author a process providing {p.get('mechanism')!r}"
-        elif st == "failed":
-            why = f"build of a process providing {p.get('mechanism')!r} failed - retry"
-        else:
-            why = (f"{st} build of a process providing {p.get('mechanism')!r} "
-                   f"({'derivable' if p.get('derivable') else 'needs_author'})")
-        if p.get("detail") and st in ("needs_author", "failed"):
-            why += f" ({p['detail']})"
-        add("capability_gap", gid, why)
+    # (capability gaps are emitted in the unified proposal loop, step 8 above — slice ②-2)
 
     # Staged human feedback that would REOPEN the investigation — a first-class loop move.
     # Each entry is a CompiledRequest (compile_feedback) staged on the investigation; once

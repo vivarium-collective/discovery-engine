@@ -39,6 +39,15 @@ from discovery_engine.discover._common import (
 )
 
 
+def _mirror_proposals(spec: dict) -> None:
+    """Slice ②-2: re-sync the unified ``cycle_proposals`` mirror after a legacy proposal-array
+    write (append or status change), so a reader preferring ``cycle_proposals`` never sees a
+    stale status. No-op when the investigation has no proposal data.
+    TODO(②-2 phase F): drop once ``cycle_proposals`` is authoritative (see the module)."""
+    from discovery_engine.discover.cycle_proposals import sync_cycle_proposals
+    sync_cycle_proposals(spec)
+
+
 def _set_relation_inplace(spec, upstream: str, relation: str) -> bool:
     """Set the epistemic ``relation`` to ``upstream`` on the edge where it already
     lives, mutating ``spec`` in place (a plain dict OR a ruamel ``CommentedMap``).
@@ -264,6 +273,7 @@ def record_model_acquisition_proposal(inv_path: Path | str, proposal: dict) -> d
     if proposal["id"] not in ids:
         have.append(proposal)
         spec["model_acquisition_proposals"] = have
+        _mirror_proposals(spec)
         save_yaml_atomic(path, spec)
     return proposal
 
@@ -510,6 +520,7 @@ def accept_viz_proposal(ws_root: Path | str, inv_slug: str, vp: str, *, address:
     prop["history"] = [*(prop.get("history") or []),
                        {"at": _now(), "event": "accepted", "by": by, "rationale": rationale,
                         "address": address, "entry": name}]
+    _mirror_proposals(spec)
     save_yaml_atomic(inv_path, spec)
     return prop
 
@@ -556,6 +567,7 @@ def reject_viz_proposal(ws_root: Path | str, inv_slug: str, vp: str, *, rational
     prop["status"] = "rejected"
     prop["history"] = [*(prop.get("history") or []),
                        {"at": _now(), "event": "rejected", "by": by, "rationale": rationale}]
+    _mirror_proposals(spec)
     save_yaml_atomic(inv_path, spec)
     return prop
 
@@ -574,6 +586,7 @@ def accept_capability_gap(ws_root: Path | str, inv_slug: str, cg: str, *, ration
     from discovery_engine.feedback import capability_gaps as _cg
     inv_path, spec, gap = _cap_gap_load(ws_root, inv_slug, cg)
     _cg.accept_capability_gap(gap, rationale=rationale, by=by)
+    _mirror_proposals(spec)
     save_yaml_atomic(inv_path, spec)
     return gap
 
@@ -583,6 +596,7 @@ def reject_capability_gap(ws_root: Path | str, inv_slug: str, cg: str, *, ration
     from discovery_engine.feedback import capability_gaps as _cg
     inv_path, spec, gap = _cap_gap_load(ws_root, inv_slug, cg)
     _cg.reject_capability_gap(gap, rationale=rationale, by=by)
+    _mirror_proposals(spec)
     save_yaml_atomic(inv_path, spec)
     return gap
 
@@ -636,6 +650,7 @@ def accept_model_acquisition_proposal(ws_root: Path | str, inv_slug: str, ma_id:
         _ma_stamp(prop, {"at": _ma_now(), "event": "accepted_no_gap",
                          "reason": "mechanism is not identifier-shaped; a buildable mechanism id "
                                    "is needed to raise a capability gap"})
+    _mirror_proposals(spec)
     save_yaml_atomic(inv_path, spec)
     return prop
 
@@ -647,6 +662,7 @@ def decline_model_acquisition_proposal(ws_root: Path | str, inv_slug: str, ma_id
     inv_path, spec, prop = _ma_load(ws_root, inv_slug, ma_id, rationale)
     prop["status"] = DECLINED
     _ma_stamp(prop, {"at": _ma_now(), "event": "declined", "by": by, "rationale": rationale.strip()})
+    _mirror_proposals(spec)
     save_yaml_atomic(inv_path, spec)
     return prop
 
@@ -709,6 +725,7 @@ def review_revision(inv_path: Path | str, proposal_id: str, event: str, rational
     hist.append({"at": _dt.datetime.now(_dt.timezone.utc).isoformat(timespec="seconds"),
                  "event": event, "by": by, "rationale": rationale})
     prop["history"] = hist
+    _mirror_proposals(spec)
     save_yaml_atomic(path, spec)
     return prop
 
@@ -859,6 +876,7 @@ def apply_revision(ws_root: Path | str, inv_slug: str, proposal_id: str,
             hist.append({"at": _dt.datetime.now(_dt.timezone.utc).isoformat(timespec="seconds"),
                          "event": "applied", "by": "human", "child_study": new_slug,
                          "model_version": mv["id"]})
+    _mirror_proposals(doc)
     save_yaml_atomic(inv_path, doc)
     return {"status": "applied", "study_path": str(path), "study": new_slug,
             "model_version": mv["id"], "hypotheses": [h["id"] for h in hyps],
