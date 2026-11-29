@@ -274,17 +274,10 @@ def compile_feedback(discovery_request: dict, feedback: dict | None = None, *,
                 "observation": d.get("observation"), "request": d.get("request"),
                 "status": "open"}})
 
-    # 7. bridge composite proposal
-    if comp:
-        actions.append({"type": "propose_composite", "composite": {
-            "name": comp.get("name"), "architecture": comp.get("architecture"),
-            "modules": bridge_mechs, "coupling_contract": comp.get("coupling_contract"),
-            "status": "proposed"}})
-
-    # 8. cycle flags
+    # 7. cycle flags
     actions.append({"type": "set_cycle_flags", "autonomy": instr.get("autonomy", "supervised")})
 
-    summary = _summarize_actions(actions, inv_id, comp)
+    summary = _summarize_actions(actions, inv_id)
     return {"discovery_request": dr, "feedback": feedback, "actions": actions, "summary": summary}
 
 
@@ -355,7 +348,7 @@ def _seed_study_action(design: dict, inv_id: str, challenge: dict, controls: lis
             if not discriminating_obs else []}
 
 
-def _summarize_actions(actions: list, inv_id: str, comp: dict) -> dict:
+def _summarize_actions(actions: list, inv_id: str) -> dict:
     by: dict[str, int] = {}
     for a in actions:
         by[a["type"]] = by.get(a["type"], 0) + 1
@@ -366,7 +359,6 @@ def _summarize_actions(actions: list, inv_id: str, comp: dict) -> dict:
         "new_studies": [a["slug"] for a in actions if a["type"] == "seed_study"],
         "hypotheses": [a["hypothesis"]["id"] for a in actions if a["type"] == "register_hypothesis"],
         "required_mechanisms": sorted({a["mechanism"] for a in actions if a["type"] == "require_mechanism"}),
-        "bridge_composite": comp.get("name"),
         "author_predictions_needed": {a["slug"]: a["author_predictions"] for a in author},
     }
 
@@ -460,8 +452,6 @@ def reconcile_and_reopen(compiled: dict, inv_spec: dict, studies: dict) -> dict:
             if a["item"].get("id") not in ids:
                 log.append(a["item"])
             inv["reconciliation_log"] = log
-        elif t == "propose_composite":
-            inv["bridge_composite"] = a["composite"]
         elif t == "set_cycle_flags":
             cf = dict(inv.get("cycle_flags") or {})
             cf["autonomy"] = a["autonomy"]

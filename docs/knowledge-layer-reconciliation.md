@@ -44,7 +44,7 @@ populated `ModelVersion`s, mostly-assessed verdicts.)
 | Knowledge-layer plan item | Roadmap home |
 |---|---|
 | **WP0** — Claim/Evidence as first-class typed objects + stable IDs / revisions | Stage 7 **typed `EvidenceRecord` + uncertainty / counterevidence** (⬜ DE-11) and the cross-cutting **immutable versioned dependencies** (⬜); extends the shipped content-addressed `ModelVersion` |
-| **WP2** — a study's verdict routes as evidence *about* a referenced claim (`EvidenceStep`) | Stage 7 interpret / validate; builds on `evidence_integrity` (◑) and the post-sim `TestStep` / `ReportCardStep` that already emit the verdict |
+| **WP2** — a study's verdict routes as evidence *about* a referenced claim | Stage 7 interpret / validate; builds on `evidence_integrity` (◑) and the post-sim `TestStep` / `ReportCardStep` that already emit the verdict (planned; the earlier `EvidenceStep` scaffold was removed as unwired) |
 | Claims-with-verdicts as first-class | ✅ `Discovery` / `FindingCandidate` (#54) — reuse, do not re-mint |
 | Uncertainty / qualification on claims | ◑ cross-cutting "uncertainty + assumptions + counterevidence fields on claims" |
 
@@ -79,7 +79,7 @@ content-addressed `ModelVersion`; the versioned evidence snapshot (grader/resolv
 1. **WP0 as a roadmap fold-in** — the typed Claim/Evidence object model + identity, landed as the
    Stage-7 typed evidence + versioned-dependencies item (one effort). Ship the relation registry
    alongside (additive).
-2. **The within-investigation `EvidenceStep` seam** (WP2) — on top of `TestStep` + `evidence_integrity`.
+2. **The within-investigation evidence-routing seam** (WP2) — on top of `TestStep` + `evidence_integrity`.
 3. **KG-as-layer + reference-not-own** — the structural decoupling, after the object model is typed.
 4. **Cross-investigation sharing + Narrative Calculus** — forward, with a constructed demo; not
    claimed from current data.

@@ -101,10 +101,8 @@ def test_compile_emits_the_core_typed_actions():
     assert "register_objective" in types
     assert types.count("register_hypothesis") == 2
     assert types.count("seed_study") == 2
-    assert "propose_composite" in types
     # controls (2) + composite modules (2) -> 4 require_mechanism actions
     assert types.count("require_mechanism") == 4
-    assert compiled["summary"]["bridge_composite"] == "bridge_hybrid"
 
 
 def test_discriminating_study_gets_a_pass_if_from_structured_bands():
@@ -205,7 +203,6 @@ def test_reconcile_seeds_studies_hypotheses_mechanisms_and_reconciliation():
     assert {"study-discriminating", "study-open"} <= set(inv["studies"])
     assert {h["id"] for h in inv["hypotheses"]} == {"H-pos", "H-null"}
     assert {"no_treatment", "shuffled_input", "module_a", "module_b"} <= set(inv["required_mechanisms"])
-    assert inv["bridge_composite"]["name"] == "bridge_hybrid"
     assert inv["reconciliation_log"][0]["id"] == "lifecycle-mismatch"
     assert inv["cycle_flags"] == {"autonomy": "supervised", "reopened": True}
     # the discriminating study's acceptance criterion is registered
