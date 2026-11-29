@@ -1448,8 +1448,11 @@ def run_readiness(study_spec: dict, ws_root: Path | str | None = None) -> dict:
         _slug = study_spec.get("name")
         if _slug:
             try:
+                from discovery_engine.viz.freshness import is_error_stub_html
                 _vdir = studies_dir(Path(ws_root)) / _slug / "viz"
-                viz_rendered = _vdir.is_dir() and any(_vdir.glob("*.html"))
+                # A render-error stub is NOT a rendered figure — count only real figures.
+                viz_rendered = _vdir.is_dir() and any(
+                    not is_error_stub_html(p) for p in _vdir.glob("*.html"))
             except Exception:  # noqa: BLE001 — a path problem is not a render verdict
                 viz_rendered = has_viz
 
@@ -2039,7 +2042,7 @@ def viz_inventory(ws_root, inv_slug: str, studies: dict) -> dict:
     ``visualizations[]`` entry ``{path, exists, meta, mtime, content_hash}``, plus
     ``_latest`` (latest run ``{run_id, completed_at}`` or None) and ``_orphans``
     (``viz/*.html`` on disk but not declared). Fed to ``run_cycle`` as data."""
-    from discovery_engine.viz.freshness import _hash, normalize_entry, read_meta
+    from discovery_engine.viz.freshness import _hash, is_error_stub_html, normalize_entry, read_meta
     ws = Path(ws_root)
     runs_by = _load_runs_by_study(ws, inv_slug, studies)
     out: dict = {}
@@ -2056,13 +2059,17 @@ def viz_inventory(ws_root, inv_slug: str, studies: dict) -> dict:
                 continue
             declared.add(ns["output"])
             chart = sdir / ns["output"]
-            if chart.is_file():
+            # An existing file that is a render-ERROR STUB counts as UNRENDERED, not a figure —
+            # otherwise classify_viz reads it fresh and the study ships an empty Visualizations tab
+            # while reading Completed/CLOSED (the silent gap this closes).
+            if chart.is_file() and not is_error_stub_html(chart):
                 rows[ns["name"]] = {"path": ns["output"], "exists": True,
                                     "meta": read_meta(chart),
                                     "mtime": chart.stat().st_mtime,
                                     "content_hash": _hash(chart)}
             else:
                 rows[ns["name"]] = {"path": ns["output"], "exists": False,
+                                    "error_stub": chart.is_file(),
                                     "meta": None, "mtime": None, "content_hash": None}
         runs = runs_by.get(slug) or []
         rows["_latest"] = ({"run_id": runs[0].get("run_id"),

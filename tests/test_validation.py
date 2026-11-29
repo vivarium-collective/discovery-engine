@@ -533,3 +533,19 @@ def test_component_contract_completeness_grades_and_abstains():
     assert V.epistemic_separation_violations(recs) == []
     # abstains when no core-bearing caller derived the audits
     assert V._component_contract_completeness(V.ValidationContext()) == []
+
+
+def test_visualizations_rendered_validator_flags_run_study_with_no_figure():
+    """#8: a RUN study that declares visualizations but renders none (a render-error stub counts as
+    missing) fails loudly; a rendered figure passes, and an unrun (in-progress) study is not flagged."""
+    from discovery_engine.reporting.validation import ValidationContext, _visualizations_rendered
+
+    def _ctx(exists, latest):
+        return ValidationContext(
+            studies={"s1": {"name": "s1", "visualizations": [{"name": "fig1", "address": "local:x.A"}]}},
+            viz_state={"s1": {"_latest": latest, "fig1": {"path": "viz/fig1.html", "exists": exists}}})
+
+    fail = _visualizations_rendered(_ctx(False, {"run_id": "r1"}))
+    assert len(fail) == 1 and fail[0]["result"]["execution_status"] == "failed"
+    assert _visualizations_rendered(_ctx(True, {"run_id": "r1"})) == []   # rendered figure -> ok
+    assert _visualizations_rendered(_ctx(False, None)) == []              # unrun study -> in progress

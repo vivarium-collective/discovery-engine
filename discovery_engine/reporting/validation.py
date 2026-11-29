@@ -402,6 +402,46 @@ def _deprecated_study_fields(ctx: ValidationContext) -> list[dict]:
     return recs
 
 
+@validator(type="structural", scope="study", id="structural.study.visualizations_rendered",
+           surfaces="standing")
+def _visualizations_rendered(ctx: ValidationContext) -> list[dict]:
+    """Fail loudly when a RUN study declares ``visualizations[]`` but renders NONE to a real figure.
+
+    An unrendered declaration — or only a render-error stub — ships an empty Visualizations tab
+    while the study can still read Completed and the investigation CLOSED (#8: closure never
+    checked viz-completeness, so figures went silently missing). A render-error stub counts as
+    MISSING (``viz_inventory`` marks it unrendered). Fires only once the study has a run — an unrun
+    study whose figures are not yet rendered is in progress, not a defect. Pure over
+    ``ctx.viz_state`` (the harvested inventory); absent inventory yields nothing."""
+    from discovery_engine.viz.freshness import normalize_entry
+    vstate = getattr(ctx, "viz_state", None) or {}
+    if not vstate:
+        return []
+    recs: list[dict] = []
+    for slug, spec in (getattr(ctx, "studies", None) or {}).items():
+        if not isinstance(spec, dict):
+            continue
+        declared = [normalize_entry(e).get("name") for e in (spec.get("visualizations") or [])
+                    if isinstance(e, dict) and normalize_entry(e).get("name")]
+        if not declared:
+            continue
+        rows = vstate.get(slug) or {}
+        if not rows.get("_latest"):
+            continue  # unrun study: not-yet-rendered viz is in progress, not a defect
+        rendered = [n for n in declared if (rows.get(n) or {}).get("exists")]
+        if not rendered:
+            recs.append(validation_record(
+                type="structural", scope="study", target=slug,
+                execution_status="failed", criteria=["visualizations_rendered"],
+                findings=[f"{len(declared)} visualization(s) declared, 0 rendered — the "
+                          f"Visualizations tab is empty (no real figure; an unrendered declaration "
+                          f"or a render-error stub)"],
+                recommendations=["render the declared visualizations — a 'Failed to render' stub "
+                                 "does not count as a figure"],
+                validator_id="structural.study.visualizations_rendered"))
+    return recs
+
+
 @validator(type="structural", scope="investigation", id="structural.investigation.hygiene",
            surfaces="frontier")
 def _investigation_hygiene(ctx: ValidationContext) -> list[dict]:
