@@ -15,6 +15,7 @@ import sys
 
 from discovery_engine.trials.evaluate import evaluate
 from discovery_engine.trials.manifest import audit_provenance, load_trial_manifest
+from discovery_engine.trials.report import build_report_data, render_dashboard_html
 from discovery_engine.trials.scientific_state import scientific_state
 from discovery_engine.trials.status import trial_status
 from discovery_engine.trials.trajectory import reconstruct_trajectory
@@ -37,6 +38,13 @@ def main(argv: list[str] | None = None) -> int:
     p_sc = sub.add_parser("science", help="snapshot an investigation's authored scientific/epistemic state")
     p_sc.add_argument("investigation_dir")
     p_sc.add_argument("--json", action="store_true")
+
+    p_rep = sub.add_parser("report", help="reproducible progress dashboard (HTML or JSON) from live state")
+    p_rep.add_argument("trial_root")
+    p_rep.add_argument("--investigation", default=None)
+    p_rep.add_argument("--engine-repo", default=None)
+    p_rep.add_argument("--html", default=None, help="write the dashboard HTML to this path")
+    p_rep.add_argument("--json", action="store_true", help="print the snapshot data as JSON")
 
     p_ev = sub.add_parser("evaluate", help="formal evaluation (integrity gates; held-out + comparison when available)")
     p_ev.add_argument("investigation_dir")
@@ -73,6 +81,19 @@ def main(argv: list[str] | None = None) -> int:
             print(json.dumps(st.to_dict(), indent=2, default=str))
         else:
             print(st.render())
+        return 0
+
+    if args.cmd == "report":
+        data = build_report_data(args.trial_root, args.investigation, engine_repo=args.engine_repo)
+        if args.json:
+            print(json.dumps(data, indent=2, default=str))
+        html_str = render_dashboard_html(data)
+        if args.html:
+            import pathlib
+            pathlib.Path(args.html).write_text(html_str, encoding="utf-8")
+            print(f"wrote dashboard: {args.html}")
+        elif not args.json:
+            print(html_str)
         return 0
 
     if args.cmd == "evaluate":
