@@ -1,6 +1,6 @@
 <title>Discovery Engine Map</title>
 <meta name="claude:viewport-fit-sides" content="cover">
-<meta name="description" content="An interactive map of the discovery-engine 0.7.5 cycle: stages, functions, skills, and the flow into investigations, studies, and models.">
+<meta name="description" content="An interactive map of the discovery-engine 0.8.0 cycle: stages, functions, skills, and the flow into investigations, studies, and models.">
 <style>
 /* Layout: a clockwise racetrack loop of the cycle's stages around a central engine core
    (the four substrate artifacts). Every edge runs along the perimeter — no crossings. */
@@ -48,6 +48,9 @@ h1{font-size:1.2rem;font-weight:800;letter-spacing:-.02em;margin:0;text-wrap:bal
 .stagebtn:hover{border-color:var(--accent);color:var(--accent)}
 .stagebtn[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:#fff}
 .stage-arrow{color:var(--faint);font-weight:800;padding:0 1px;user-select:none}
+.stage-cap{margin:.35rem 0 .15rem;padding:7px 12px;border-left:3px solid var(--accent);background:var(--surface);border-radius:0 8px 8px 0;font-size:.9rem;color:var(--ink);line-height:1.45}
+.stage-cap b{color:var(--accent)}
+.stage-cap .fns{color:var(--muted);font-size:.83rem}
 code,.mono{font-family:var(--mono);font-size:.92em}
 
 header.top{padding-block:10px 6px;position:relative}
@@ -235,7 +238,8 @@ footer{color:var(--faint);font-size:.72rem;text-align:center;padding:4px 0 26px;
   <header class="top">
     <h1>The Discovery Engine</h1>
     <nav class="stages-nav" id="stagesNav" aria-label="Cycle stages — click a stage to highlight its nodes"></nav>
-    <p class="sub">A clickable map of the derive-first cycle — click a stage above to highlight it, or any node for its functions, skills &amp; I/O. <span class="mono" style="color:var(--muted)">discovery-engine 0.7.5</span> &nbsp;·&nbsp; <button class="linkbtn" data-pop="intro">How to read this ⌄</button></p>
+    <p class="stage-cap" id="stageCap" hidden></p>
+    <p class="sub">A clickable map of the derive-first cycle — click a stage above to highlight it, or any node for its functions, skills &amp; I/O. <span class="mono" style="color:var(--muted)">discovery-engine 0.8.0</span> &nbsp;·&nbsp; <button class="linkbtn" data-pop="intro">How to read this ⌄</button></p>
     <div class="toolbar">
       <div class="search"><span style="color:var(--faint);font-size:.8rem">⌕</span><input id="q" placeholder="Search stages, functions, skills…" aria-label="Search" autocomplete="off"></div>
       <button class="iconbtn" id="play" aria-pressed="false">▶ Play the cycle</button>
@@ -306,7 +310,7 @@ footer{color:var(--faint);font-size:.72rem;text-align:center;padding:4px 0 26px;
     <span class="lk"><span class="sw" style="background:var(--b-discovery)"></span> discovery</span>
   </div>
 
-  <footer>discovery-engine 0.7.5 · derive-first · one measured input · one LLM seam · the loop closes</footer>
+  <footer>discovery-engine 0.8.0 · derive-first · one measured input · one LLM seam · the loop closes</footer>
 </div>
 
 <div class="scrim" id="scrim"></div>
@@ -1618,7 +1622,7 @@ const byId = Object.fromEntries(NODES.map(n=>[n.id,n]));
 const esc = s => s.replace(/[&<>]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]));
 
 /* exact investigation.yaml / study.yaml / runs.db fields each stage reads (r) & writes (w),
-   verified against discovery-engine 0.7.5 HEAD fc06009. keys: inv=investigation.yaml, study=study.yaml, runs=runs.db */
+   verified against discovery-engine 0.8.0 HEAD fc06009. keys: inv=investigation.yaml, study=study.yaml, runs=runs.db */
 const IO = {
  inputs:{r:{inv:["studies[] / members[]"],study:["— the whole study.yaml is loaded","investigation (back-ref, fallback)"],runs:["run_id, completed_at (via runs.db)"]},w:{}},
  core:{r:{inv:["knowledge, argument (authored blocks)","question, audience","plan_gates[]","executive.decisions_needed[]","hypotheses[].predictions[]","model_versions[]","validation_snapshot"],study:["verdict / conclusion_verdict","findings[].{id,status,statement}","behavior_tests[] / tests[]","runs[].outcomes / computed_outcomes","claim, title, question","parent_studies[].relation","baseline[] / variants[]"]},w:{}},
@@ -1952,6 +1956,18 @@ function selectStage(id){
   document.querySelectorAll(".pill").forEach(p=>p.setAttribute("aria-pressed","false"));
   stageSel=(was===id)?null:id;
   document.querySelectorAll(".stagebtn").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.stage===stageSel)));
+  // Show WHY these nodes belong to the stage: its plain-English meaning + the function
+  // nodes it maps to, so clicking a high-level stage explains its connection to the cycle.
+  const cap=document.getElementById("stageCap");
+  if(cap){
+    const st=stageSel?SPEC.stages.find(s=>s.id===stageSel):null;
+    if(st){
+      const names=(st.nodes||[]).map(nid=>{const n=NODES.find(x=>x.id===nid);return n?n.label:nid;});
+      cap.innerHTML='<b>'+st.name+'</b> — '+(st.meaning||st.public||'')+
+        (names.length?' <span class="fns">· functions: '+names.join(' · ')+'</span>':'');
+      cap.hidden=false;
+    }else{cap.hidden=true;cap.textContent='';}
+  }
   applyFilters();
 }
 (function buildStageNav(){
