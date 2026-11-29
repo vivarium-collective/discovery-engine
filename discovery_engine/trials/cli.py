@@ -14,6 +14,7 @@ import json
 import sys
 
 from discovery_engine.trials.evaluate import evaluate
+from discovery_engine.trials.export import build_results_export, render_results_md
 from discovery_engine.trials.manifest import audit_provenance, load_trial_manifest
 from discovery_engine.trials.report import build_report_data, render_dashboard_html
 from discovery_engine.trials.scientific_state import scientific_state
@@ -56,6 +57,13 @@ def main(argv: list[str] | None = None) -> int:
     p_rep.add_argument("--engine-repo", default=None)
     p_rep.add_argument("--html", default=None, help="write the dashboard HTML to this path")
     p_rep.add_argument("--json", action="store_true", help="print the snapshot data as JSON")
+
+    p_exp = sub.add_parser("export", help="consolidated results bundle (JSON + markdown) for paper write-up")
+    p_exp.add_argument("trial_root")
+    p_exp.add_argument("--investigation", required=True)
+    p_exp.add_argument("--engine-repo", default=None)
+    p_exp.add_argument("--out-dir", default=None, help="dir for paper-results.{json,md} (default: <trial_root>/evaluation/results)")
+    p_exp.add_argument("--json", action="store_true")
 
     p_ev = sub.add_parser("evaluate", help="formal evaluation (integrity gates; held-out + comparison when available)")
     p_ev.add_argument("investigation_dir")
@@ -120,6 +128,19 @@ def main(argv: list[str] | None = None) -> int:
             print(f"wrote dashboard: {args.html}")
         elif not args.json:
             print(html_str)
+        return 0
+
+    if args.cmd == "export":
+        import pathlib
+        data = build_results_export(args.trial_root, args.investigation, engine_repo=args.engine_repo)
+        if args.json:
+            print(json.dumps(data, indent=2, default=str))
+            return 0
+        out = pathlib.Path(args.out_dir) if args.out_dir else pathlib.Path(args.trial_root) / "evaluation" / "results"
+        out.mkdir(parents=True, exist_ok=True)
+        (out / "paper-results.json").write_text(json.dumps(data, indent=2, default=str), encoding="utf-8")
+        (out / "paper-results.md").write_text(render_results_md(data), encoding="utf-8")
+        print(f"wrote {out/'paper-results.json'}\nwrote {out/'paper-results.md'}")
         return 0
 
     if args.cmd == "evaluate":
