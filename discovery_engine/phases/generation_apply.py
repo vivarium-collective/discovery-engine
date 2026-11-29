@@ -399,6 +399,38 @@ def run_requests(requests, *, fill, ws_root, inv_slug: str, budget=None,
     return outcomes
 
 
+def _filler_json(out: str, *, context: str) -> dict:
+    """Parse a filler/applier subprocess's stdout into a JSON object, tolerant of the common
+    LLM output quirks that violate the raw-JSON output contract: a surrounding markdown code
+    fence (```` ```json … ``` ````) or prose around the object. ``out`` is already non-empty and
+    stripped. Raises ``ValueError`` with a snippet of the RAW output when no JSON object can be
+    parsed, so a misbehaving filler is diagnosable from the error (not an opaque
+    ``Expecting value: line 1 column 1 (char 0)``)."""
+    import json
+    s = out
+    if s.startswith("```"):                        # strip a leading code fence (``` or ```json)
+        s = s[3:]
+        if s[:4].lower() == "json":
+            s = s[4:]
+        fence = s.rfind("```")
+        if fence != -1:
+            s = s[:fence]
+        s = s.strip()
+    if not s.startswith("{"):                       # prose around the object -> take the outer {...}
+        i, j = s.find("{"), s.rfind("}")
+        if i != -1 and j > i:
+            s = s[i:j + 1]
+    try:
+        doc = json.loads(s)
+    except Exception as e:  # noqa: BLE001 — re-raise with the raw snippet so the cause is visible
+        raise ValueError(f"{context} did not return a JSON object ({e}); first 200 chars of "
+                         f"stdout: {out[:200]!r}") from e
+    if not isinstance(doc, dict):
+        raise ValueError(f"{context} returned JSON that is not an object "
+                         f"({type(doc).__name__}); first 200 chars: {out[:200]!r}")
+    return doc
+
+
 def subprocess_filler(cmd: str | None = None, *, timeout: float = 1800):
     """A filler that shells out to ``$VIVA_FILLER_CMD`` (or an explicit ``cmd``).
 
@@ -426,7 +458,7 @@ def subprocess_filler(cmd: str | None = None, *, timeout: float = 1800):
         out = (proc.stdout or "").strip()
         if not out:
             return None
-        doc = json.loads(out)
+        doc = _filler_json(out, context="$VIVA_FILLER_CMD")
         validate_result(doc)                       # reject a malformed artifact loudly
         return GenerationResult(
             request_id=doc.get("request_id") or request.id,
@@ -470,7 +502,7 @@ def subprocess_cli_applier(cmd: str | None = None, *, timeout: float = 1800):
         out = (proc.stdout or "").strip()
         if not out:
             return None
-        doc = json.loads(out)
+        doc = _filler_json(out, context="$VIVA_CLI_APPLIER_CMD")
         applied_to = doc.get("applied_to") or []
         return {
             "status": doc.get("status") or "applied",

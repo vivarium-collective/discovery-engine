@@ -486,3 +486,18 @@ def test_subprocess_cli_applier_parses_outcome_and_declines_without_cmd(monkeypa
     # a command that prints an outcome JSON -> parsed
     applier = subprocess_cli_applier(cmd="printf '{\"status\":\"applied\",\"applied_to\":[\"s1/viz\"]}'")
     assert applier(req) == {"status": "applied", "applied_to": ["s1/viz"]}
+
+
+def test_filler_json_tolerates_fences_and_prose_and_diagnoses_garbage():
+    """The filler/applier parse is tolerant of the LLM output quirks that violate the raw-JSON
+    contract (a markdown code fence, or prose around the object) — the common cause of a
+    'char 0' json.loads failure — and raises a DIAGNOSTIC error (with a snippet of the raw
+    output) when no JSON object is present, instead of an opaque parse error (#5)."""
+    from discovery_engine.phases.generation_apply import _filler_json
+    obj = '{"artifact": {"study": "s1"}}'
+    for out in (obj, f"```json\n{obj}\n```", f"```\n{obj}\n```", f"Here you go:\n{obj}\nDone."):
+        assert _filler_json(out, context="$VIVA_FILLER_CMD")["artifact"]["study"] == "s1"
+    import pytest
+    with pytest.raises(ValueError) as ei:
+        _filler_json("I cannot fill this honestly for author_tests.", context="$VIVA_FILLER_CMD")
+    assert "first 200 chars" in str(ei.value) and "author_tests" in str(ei.value)
