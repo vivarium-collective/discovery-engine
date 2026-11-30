@@ -19,7 +19,7 @@ import dataclasses
 from pathlib import Path
 
 try:
-    from discovery_engine.study.io import load_yaml as _load_yaml  # type: ignore
+    from discovery_engine.trials._safe_yaml import load_yaml as _load_yaml  # type: ignore
 except Exception:  # pragma: no cover
     import yaml as _yaml
 
