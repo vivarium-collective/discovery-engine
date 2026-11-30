@@ -899,7 +899,28 @@ def _check_runs_without_emitter(ctx: _LintContext) -> None:
     )
 
 
+def _check_run_reuse_invalidated(ctx: _LintContext) -> None:
+    """A run that reuses another study's execution (``reuse_of``) is valid only
+    while its model + seed + solver still match the referenced run's recorded
+    identity (A1.8). A changed model / seed / solver invalidates the reuse — a
+    fresh run is required. Error: grading on a stale reused run is a
+    reproducibility fault."""
+    from discovery_engine.study.run_reuse import validate_run_reuse
+
+    runs = [r for r in (ctx.spec.get("runs") or []) if isinstance(r, dict)]
+    for idx, r in enumerate(runs):
+        for msg in validate_run_reuse(r):
+            rid = r.get("name") or r.get("run_id") or f"<index-{idx}>"
+            ctx.add(
+                level="error",
+                field_path=f"runs[{idx}].reuse_of",
+                message=f"Run {rid!r}: {msg}",
+                check="run_reuse_invalidated",
+            )
+
+
 __all__ = [
+    '_check_run_reuse_invalidated',
     '_VIZ_CLASS_RE',
     '_VIZ_DEF_RE',
     '_viz_classes_in_workspace',
