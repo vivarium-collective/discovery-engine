@@ -107,3 +107,102 @@ def test_accounting_full_supported_is_confirmed():
 
 def test_accounting_pending_without_verdict():
     assert rigor_accounting(_study(question="is A superior?"))["assessment"] == "pending"
+
+
+# -- held-out recall: the three decisive-signal classes the gate exposed -----
+
+def test_contribution_language_is_decisive():
+    # R4: estimand-ambiguity / contribution framing, single run, no overclaim adjective
+    r = classify_rigor_regime(_study(
+        question="How much does the X-route contribute to B?",
+        findings=[{"statement": "The X-route accounts for 51% of B; the de-novo route is responsible for the rest."}]))
+    assert r["regime"] == "full"
+    assert "contribution_language" in {d["signal"] for d in r["decisive"]}
+
+
+def test_promotion_to_validated_language_is_decisive():
+    # R6: promotion-to-validated (A1.4 surface)
+    r = classify_rigor_regime(_study(
+        findings=[{"statement": "The prediction is validated and confirms the measured values."}]))
+    assert r["regime"] == "full"
+    assert "promotion_language" in {d["signal"] for d in r["decisive"]}
+
+
+def test_untyped_ablation_run_pair_is_decisive():
+    # R5: neutrally-phrased necessity KO, two untyped single-run tests, one ablation-named
+    r = classify_rigor_regime({
+        "question": "Effect of removing M.",
+        "behavior_tests": [{"name": "wt_level", "given": {"run": "wild_type"}},
+                           {"name": "ko_level", "given": {"run": "M_knockout"}}],
+        "findings": [{"statement": "With M absent, B is reduced."}]})
+    assert r["regime"] == "full"
+    assert "ablation_contrast" in {d["signal"] for d in r["decisive"]}
+
+
+def test_monoculture_baseline_does_not_force_full():
+    # Exp B regression guard: a clean per-D persistence study with mono_a/mono_b
+    # baselines (culture=mono) is a CONTROL, not a risk signal — must stay lite.
+    spec = {"question": "Which strain persists at each dilution rate D?",
+            "runs": [{"name": "coculture_D02", "params": {"culture": "coculture"}, "outcomes": {"xa": 1.0}},
+                     {"name": "mono_a_D08", "params": {"culture": "mono_a"}, "outcomes": {"xa": 0.0}},
+                     {"name": "mono_b_D08", "params": {"culture": "mono_b"}, "outcomes": {"xb": 4.0}}],
+            "behavior_tests": [{"name": "persist", "given": {"run": "coculture_D02"},
+                                "measure": {"kind": "generation_average"}}]}
+    assert classify_rigor_regime(spec)["regime"] == "lite"
+
+
+def test_ablation_name_needs_a_second_run_to_contrast():
+    # a lone ablation-named run with nothing to contrast against is not a contrast
+    r = classify_rigor_regime({"behavior_tests": [{"name": "t", "given": {"run": "M_knockout"}}],
+                               "findings": [{"statement": "neutral."}]})
+    assert r["regime"] == "lite"
+
+
+# -- fresh out-of-sample KO naming conventions (gate's second round) ----------
+
+def _ko_pair(ko_run):
+    return {"findings": [{"statement": "B is reduced."}],
+            "behavior_tests": [{"name": "t1", "given": {"run": "wild_type"}},
+                               {"name": "t2", "given": {"run": ko_run}}]}
+
+
+def test_extended_ko_name_conventions_fire():
+    for ko in ("delta_M", "M_minus", "dM", "ΔM", "dMcr"):
+        r = classify_rigor_regime(_ko_pair(ko))
+        assert r["regime"] == "full", f"{ko} should be full"
+        assert "ablation_contrast" in {d["signal"] for d in r["decisive"]}
+
+
+def test_common_nonablation_names_are_not_ablations():
+    from discovery_engine.study.rigor_regime import _is_ablation_name
+    for n in ("day2", "dose_high", "D020", "mono_a_D080", "coculture", "data_run", "downsample"):
+        assert not _is_ablation_name(n), f"{n} must not read as an ablation"
+
+
+def test_ablation_vocabulary_in_text_fires_with_neutral_run_names():
+    r = classify_rigor_regime({
+        "findings": [{"statement": "We performed a knockout of M and measured B."}],
+        "behavior_tests": [{"name": "t1", "given": {"run": "cond_a"}},
+                           {"name": "t2", "given": {"run": "cond_b"}}]})
+    assert r["regime"] == "full"
+    assert "ablation_contrast" in {d["signal"] for d in r["decisive"]}
+
+
+def test_ablation_vocab_needs_two_runs():
+    # KO mentioned in text but only one run → nothing to contrast → lite
+    r = classify_rigor_regime({
+        "findings": [{"statement": "A knockout was prepared."}],
+        "behavior_tests": [{"name": "t1", "given": {"run": "only"}}]})
+    assert r["regime"] == "lite"
+
+
+def test_reagent_and_physics_delta_names_are_not_ablations():
+    # the d<Gene>/delta_ shorthand collides with reagent abbreviations + physics deltas;
+    # these are CLEAN run names and must not false-FULL (eats the lite savings).
+    from discovery_engine.study.rigor_regime import _is_ablation_name
+    for clean in ("dMSO", "dNTP_high", "dNTP", "dH2O", "ddH2O", "dPBS", "dATP", "dGTP",
+                  "delta_t", "delta_pH", "delta_mass", "delta_temp", "Δt", "ΔpH", "deltaG"):
+        assert not _is_ablation_name(clean), f"{clean} must not read as an ablation"
+    # the genuine KO shorthand still reads as ablation (recall preserved → false-lite 0)
+    for ko in ("delta_M", "M_minus", "dM", "ΔM", "dMcr"):
+        assert _is_ablation_name(ko), f"{ko} should read as an ablation"
