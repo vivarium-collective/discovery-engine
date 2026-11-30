@@ -106,9 +106,25 @@ def _promotion_hits(spec: dict) -> list[str]:
 # forms (case-insensitive) and the lowercase-d + UPPERCASE-gene shorthand dM/dMcr
 # (case-SENSITIVE so "day2"/"dose"/"D020" do NOT match). Generous on purpose — a
 # false-FULL only costs compute for the observe-only detector.
+# The Δ / delta_ / X_minus KO conventions (case-insensitive) and the lowercase-d +
+# UPPERCASE-gene shorthand dM/dMcr (case-SENSITIVE so "day2"/"dose"/"D020" do NOT
+# match). These two forms are AMBIGUOUS — they also match reagent abbreviations and
+# physics deltas — so a collision exclusion below strips those (keeps recall / false-
+# lite 0, recovers the efficiency on clean studies).
 _EXTRA_ABLATION_NAME_CI = re.compile(
     r"Δ|(?:^|[_\- ])delta(?:[_\- ]|$)|(?:^|[_\- ])minus(?:[_\- ]|$)|[_\-]minus\b", re.I)
 _EXTRA_ABLATION_NAME_CS = re.compile(r"(?:^|[_\- ])d[A-Z]")  # dM / dMcr — NOT re.I
+# Reagent abbreviations (dMSO, dNTP family, dH2O, dPBS) + physics deltas (Δt/ΔpH/Δmass…)
+# that collide with the ambiguous d<Gene> / delta_ forms. A run name matching one of
+# these is NOT an ablation.
+_REAGENT_PHYSICS_EXCLUDE = re.compile(
+    # reagent abbreviations (prefix-anchored, tolerant of a _high/_low/_1 suffix)
+    r"(?:^|[_\- ])dd?(?:mso|ntps?|[acgtu]tp|h2o|pbs)(?=[_\- 0-9]|$)"
+    # physics / chemistry deltas: clearly-physics named quantities + the ubiquitous Δt
+    r"|(?:^|[_\- ])(?:delta|Δ)[_\- ]?"
+    r"(?:t|ph|mass|time|temp\w*|volume|energy|entropy|enthalpy|gibbs|pressure|"
+    r"conc\w*|rate|flux|velocity|density)(?=[_\- 0-9]|$)",
+    re.I)
 # Ablation VOCABULARY in the study text (robust where run naming is neutral): a
 # KO/deletion/removal described in prose + ≥2 runs is an untyped contrast.
 _ABLATION_VOCAB_RE = re.compile(
@@ -118,8 +134,11 @@ _ABLATION_VOCAB_RE = re.compile(
 
 def _is_ablation_name(name: str) -> bool:
     from discovery_engine.study.estimand import _ABLATION_NAME_RE
-    return bool(_ABLATION_NAME_RE.search(name) or _EXTRA_ABLATION_NAME_CI.search(name)
-                or _EXTRA_ABLATION_NAME_CS.search(name))
+    if _ABLATION_NAME_RE.search(name):          # unambiguous KO terms (knockout/deletion/…)
+        return True
+    if _EXTRA_ABLATION_NAME_CI.search(name) or _EXTRA_ABLATION_NAME_CS.search(name):
+        return not _REAGENT_PHYSICS_EXCLUDE.search(name)  # ambiguous d<Gene>/delta_ → drop reagents/physics
+    return False
 
 
 def _untyped_ablation_contrast(spec: dict) -> list[str]:

@@ -194,3 +194,15 @@ def test_ablation_vocab_needs_two_runs():
         "findings": [{"statement": "A knockout was prepared."}],
         "behavior_tests": [{"name": "t1", "given": {"run": "only"}}]})
     assert r["regime"] == "lite"
+
+
+def test_reagent_and_physics_delta_names_are_not_ablations():
+    # the d<Gene>/delta_ shorthand collides with reagent abbreviations + physics deltas;
+    # these are CLEAN run names and must not false-FULL (eats the lite savings).
+    from discovery_engine.study.rigor_regime import _is_ablation_name
+    for clean in ("dMSO", "dNTP_high", "dNTP", "dH2O", "ddH2O", "dPBS", "dATP", "dGTP",
+                  "delta_t", "delta_pH", "delta_mass", "delta_temp", "Δt", "ΔpH", "deltaG"):
+        assert not _is_ablation_name(clean), f"{clean} must not read as an ablation"
+    # the genuine KO shorthand still reads as ablation (recall preserved → false-lite 0)
+    for ko in ("delta_M", "M_minus", "dM", "ΔM", "dMcr"):
+        assert _is_ablation_name(ko), f"{ko} should read as an ablation"
