@@ -36,8 +36,22 @@ def _run_delta(primary_df, compare_df, align: str, metric: str) -> float | None:
 
     ``align='time'`` interpolates both onto the primary's abs_time grid within
     their overlap; ``align='index'`` pairs by position. ``metric`` reduces the
-    per-point diff (``max_abs_diff`` | ``mean_abs_diff`` | ``final_abs_diff`` |
-    ``rmse``). Returns None on empty / non-overlapping series.
+    per-point diff. Returns None on empty / non-overlapping series.
+
+    Two families, differing only in whether direction is kept:
+
+    * **Unsigned / magnitude** (``max_abs_diff`` | ``mean_abs_diff`` |
+      ``final_abs_diff`` | ``rmse``) — ``|primary − compare|``. Direction-blind:
+      swapping which run is primary vs compare gives the SAME value, so a
+      directional ``pass_if`` (``>=``/``<=`` vs a threshold) passes regardless of
+      which run is the treatment. Kept unchanged for back-compat.
+    * **Signed contrast** (``final_signed_diff`` | ``mean_signed_diff`` |
+      ``max_signed_diff``) — ``primary − compare`` with the SIGN kept, i.e. the
+      treatment (``given.run`` / the primary) minus the reference
+      (``given.compare_to``). Reversing treatment↔reference negates the value, so
+      a directional ``pass_if`` on a signed metric actually tests the direction:
+      the correct direction passes, the reversed one fails. (A1.1 / signed
+      contrasts — TRACE-003.)
     """
     import numpy as np
     tp, vp = _series_time_value(primary_df)
@@ -57,7 +71,8 @@ def _run_delta(primary_df, compare_df, align: str, metric: str) -> float | None:
         a, b = vp[:n], vc[:n]
     else:
         raise ValueError(f"unknown align: {align!r}")
-    d = np.abs(a - b)
+    s = a - b           # signed per-point contrast: primary (treatment) − compare (reference)
+    d = np.abs(s)       # magnitude per-point
     if metric == "max_abs_diff":
         return float(d.max())
     if metric == "mean_abs_diff":
@@ -65,7 +80,15 @@ def _run_delta(primary_df, compare_df, align: str, metric: str) -> float | None:
     if metric == "final_abs_diff":
         return float(abs(a[-1] - b[-1]))
     if metric == "rmse":
-        return float(np.sqrt(np.mean((a - b) ** 2)))
+        return float(np.sqrt(np.mean(s ** 2)))
+    # Signed contrast metrics (A1.1): reversing primary↔compare negates these.
+    if metric == "final_signed_diff":
+        return float(a[-1] - b[-1])
+    if metric == "mean_signed_diff":
+        return float(np.mean(s))
+    if metric == "max_signed_diff":
+        # the most extreme signed difference (largest magnitude, sign preserved)
+        return float(s[int(np.argmax(d))])
     raise ValueError(f"unknown metric: {metric!r}")
 
 
