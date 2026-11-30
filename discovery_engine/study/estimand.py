@@ -108,16 +108,37 @@ def _normval(v):
     return v.lower() if isinstance(v, str) else v
 
 
+def _is_sweep_axis(key: str, runs: list) -> bool:
+    """True if ``key`` is a numeric SWEEP axis — ≥3 distinct numeric values across the
+    runs (e.g. a dilution rate D ∈ {0, 0.2, 0.5, …}). A 0 on a sweep axis is a legit
+    operating point, NOT an ablation knob (RISK-A false positive). Categorical params
+    (culture=coculture/mono_a) are not sweeps in this numeric sense, so a genuine
+    mono-culture ablation is unaffected."""
+    seen = set()
+    for r in runs:
+        p = r.get("params") if isinstance(r, dict) and isinstance(r.get("params"), dict) else {}
+        if key in p:
+            v = p[key]
+            if isinstance(v, (int, float)) and not isinstance(v, bool):
+                seen.add(float(v))
+            else:
+                return False  # a non-numeric value present → not a pure numeric sweep
+    return len(seen) >= 3
+
+
 def _is_ablation_run(run: dict, others: list) -> bool:
     """True if ``run`` is an ablation/counterfactual: an ablation-like name / explicit
-    flag, OR it zeroes a config knob that another run keeps active (the robust,
-    naming-convention-independent signal)."""
+    flag, OR it zeroes a BINARY on/off config knob that another run keeps active (the
+    robust, naming-convention-independent signal). A numeric SWEEP axis (D ∈ many
+    values) with a 0 is NOT treated as an ablation — that is a legit operating point,
+    not a removed factor (RISK-A)."""
     name = str(run.get("name") or run.get("variant") or "")
     if _ABLATION_NAME_RE.search(name) or run.get("role") == "ablation" or run.get("ablation") is True:
         return True
     p = run.get("params") if isinstance(run.get("params"), dict) else {}
+    all_runs = [run, *others]
     for k, v in p.items():
-        if _normval(v) in _REMOVED_VALUES:
+        if _normval(v) in _REMOVED_VALUES and not _is_sweep_axis(k, all_runs):
             for o in others:
                 op = o.get("params") if isinstance(o, dict) and isinstance(o.get("params"), dict) else {}
                 if k in op and _normval(op[k]) not in _REMOVED_VALUES:
@@ -193,10 +214,14 @@ def ablation_incremental(runs: list, quantity: str) -> "float | None":
 
 
 def _reported_values(finding: dict) -> list:
-    """Numeric effect-size values the finding REPORTS — the primary
-    ``evidence.observed``, any ``evidence.secondary[].observed``, and numbers in the
-    statement/note (a percent > 1.5 is read as a fraction) — so a complementary
-    estimand reported in prose or a secondary slot counts as reported."""
+    """Numeric effect-size values the finding RELIABLY reports: the primary
+    ``evidence.observed``, any ``evidence.secondary[].observed``, and explicit PERCENTS
+    in the statement/note (``61.5%`` -> 0.615). Bare prose decimals with no percent and
+    no typed slot are deliberately NOT counted — an incidental Km/OD/pH near the
+    incremental must not falsely suppress the warning (RISK-B), and a genuinely-reported
+    complementary estimand belongs in the typed ``secondary`` slot (which the warning
+    nudges toward). So the typed slots + explicit percents are the reliable suppression
+    signals."""
     ev = finding.get("evidence") if isinstance(finding.get("evidence"), dict) else {}
     vals: list = []
     if isinstance(ev.get("observed"), (int, float)) and not isinstance(ev.get("observed"), bool):
@@ -205,12 +230,11 @@ def _reported_values(finding: dict) -> list:
         if isinstance(s, dict) and isinstance(s.get("observed"), (int, float)):
             vals.append(float(s["observed"]))
     text = str(finding.get("statement") or "") + " " + str(ev.get("note") or "")
-    for m in re.findall(r"\d+\.?\d*", text):
+    for m in re.findall(r"(\d+\.?\d*)\s*%", text):   # explicit percents only
         try:
-            x = float(m)
+            vals.append(float(m) / 100.0)
         except ValueError:
-            continue
-        vals.append(x / 100.0 if x > 1.5 else x)
+            pass
     return vals
 
 

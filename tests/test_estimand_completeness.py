@@ -104,6 +104,46 @@ def test_within_tolerance_difference_passes():
     assert validate_finding_completeness(f, _A2_RUNS, tolerance=0.1) == []
 
 
+# -- RISK A: a numeric SWEEP axis with a 0 is NOT an ablation ---------------
+
+def test_dilution_sweep_D0_not_treated_as_ablation():
+    # D is a sweep axis (0, 0.2, 0.5) — the D=0 batch point is a legit operating point,
+    # not an ablation of the finding's attributed factor. No spurious warning.
+    sweep = [
+        {"name": "D0", "params": {"D": 0.0}, "outcomes": {"yield": 0.50}},
+        {"name": "D02", "params": {"D": 0.2}, "outcomes": {"yield": 0.48}},
+        {"name": "D05", "canonical": True, "params": {"D": 0.5}, "outcomes": {"yield": 0.30}},
+    ]
+    assert ablation_incremental(sweep, "yield") is None
+    f = _finding(estimand="flux_attribution", observed=0.90, readout="yield")
+    assert validate_finding_completeness(f, sweep) == []
+
+
+def test_binary_onoff_knob_still_detected_as_ablation():
+    # a genuine binary on/off knob (x_route_on 0/1) is still an ablation signal
+    runs = [{"name": "wt", "canonical": True, "params": {"x_route_on": 1}, "outcomes": {"total_B": 2.041}},
+            {"name": "v", "params": {"x_route_on": 0}, "outcomes": {"total_B": 0.786}}]
+    assert ablation_incremental(runs, "total_B") is not None
+
+
+# -- RISK B: incidental prose numbers must not falsely suppress -------------
+
+def test_incidental_prose_number_does_not_suppress():
+    # an unrelated "Km was 0.6 mM" sits in the danger band near incremental 0.615 but
+    # has no percent / contribution cue → must NOT suppress the under-spec warning.
+    f = _finding(estimand="flux_attribution", observed=0.508,
+                 statement="The X-route directly contributes ~51%. Km was 0.6 mM.")
+    # the 51% IS a percent but equals the primary (0.51 ~ 0.508), not the incremental;
+    # 0.6 is incidental → the 0.615 incremental is still unreported → warn.
+    assert validate_finding_completeness(f, _A2_RUNS)
+
+
+def test_percent_with_cue_still_suppresses():
+    f = _finding(estimand="flux_attribution", observed=0.508,
+                 statement="Direct share 50.8%; deleting the X-route removes 61.5% of B.")
+    assert validate_finding_completeness(f, _A2_RUNS) == []
+
+
 # -- linter wiring ----------------------------------------------------------
 
 def test_check_registered():
