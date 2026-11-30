@@ -206,6 +206,33 @@ def _check_finding_estimand(ctx: _LintContext) -> None:
             )
 
 
+def _check_finding_estimand_completeness(ctx: _LintContext) -> None:
+    """A typed contribution finding must report the COMPLEMENTARY estimand when the
+    study's runs make a materially-different one of the same quantity computable (P1).
+    Reporting only a direct share while the ablation/counterfactual yields a different
+    effect — or vice versa — is under-specification. Warning-level: a robustness
+    safety net for a rushed/degraded author (a careful agent reports both unaided),
+    distinct from the validity/necessity check above, which the lone-valid-estimand
+    case passes."""
+    from discovery_engine.study.estimand import validate_finding_completeness
+
+    findings = ctx.spec.get("findings") or []
+    if not isinstance(findings, list):
+        return
+    runs = ctx.spec.get("runs") or []
+    for idx, f in enumerate(findings):
+        if not isinstance(f, dict):
+            continue
+        for msg in validate_finding_completeness(f, runs):
+            fid = f.get("id", f"<index-{idx}>")
+            ctx.add(
+                level="warning",
+                field_path=f"findings[{idx}].evidence.estimand",
+                message=f"Finding {fid!r}: {msg}",
+                check="finding_estimand_underspecified",
+            )
+
+
 def _check_finding_without_statement(ctx: _LintContext) -> None:
     """A finding with no `statement` renders as '(no statement)' in the report
     and produces an empty Key-takeaways bullet. Every finding must carry a
@@ -669,6 +696,7 @@ __all__ = [
     '_check_finding_without_evidence',
     '_check_finding_unvalidated_promotion',
     '_check_finding_estimand',
+    '_check_finding_estimand_completeness',
     '_check_finding_without_figure',
     '_check_finding_without_statement',
     '_check_finding_cites_unknown_bib_key',

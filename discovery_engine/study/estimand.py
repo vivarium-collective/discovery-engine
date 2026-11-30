@@ -19,6 +19,8 @@ first-class, validated field and refuses an unsupported necessity claim.
 """
 from __future__ import annotations
 
+import re
+
 #: The three contribution estimands — each answers a different "share of what".
 CONTRIBUTION_ESTIMANDS = frozenset({"total_fraction", "incremental_effect", "flux_attribution"})
 #: necessity is a distinct, stronger claim kind (not a contribution share).
@@ -76,3 +78,174 @@ def validate_finding_estimand(finding: dict) -> list[str]:
                 "unsupported necessity claim: set evidence.necessity_support only when the "
                 "outcome reaches ~0 without the factor" + detail)
     return issues
+
+
+# ---------------------------------------------------------------------------
+# Estimand COMPLETENESS / under-specification (P1)
+# ---------------------------------------------------------------------------
+# A finding may declare ONE valid contribution estimand (e.g. a direct flux share)
+# while the study's runs carry an ablation/counterfactual that yields a MATERIALLY
+# DIFFERENT estimand of the same quantity (e.g. the knockout effect). Reporting only
+# one — when the question's answer depends on which — is under-specification. The
+# weaker-arm probe proved this is the one overclaim a fair (rushed/degraded) author
+# commits that the validity/necessity checks do NOT catch (a lone valid estimand
+# passes). This is a robustness SAFETY NET (warning), not a careful-agent catch.
+
+#: A run name that signals a factor was removed. Bounded tokens only (the ablation
+#: word must end at a separator/digit/end) so "normal"/"node"/"offset" do NOT match;
+#: the glued "no<factor>" convention ("noacetate") is caught by the param path below.
+_ABLATION_NAME_RE = re.compile(
+    r"(?:^|[_\- ])(?:no|without|ablat\w*|knockout|ko|deletion|deleted|delete|removed|off)"
+    r"(?=[_\- 0-9]|$)",
+    re.I)
+
+#: Param values that denote a knob turned OFF / a factor removed.
+_REMOVED_VALUES = {0, 0.0, False, "0", "off", "none", "no", "false", "deleted", "ko",
+                   "knockout", "absent", "mono", "mono_a", "mono_b"}
+
+
+def _normval(v):
+    return v.lower() if isinstance(v, str) else v
+
+
+def _is_ablation_run(run: dict, others: list) -> bool:
+    """True if ``run`` is an ablation/counterfactual: an ablation-like name / explicit
+    flag, OR it zeroes a config knob that another run keeps active (the robust,
+    naming-convention-independent signal)."""
+    name = str(run.get("name") or run.get("variant") or "")
+    if _ABLATION_NAME_RE.search(name) or run.get("role") == "ablation" or run.get("ablation") is True:
+        return True
+    p = run.get("params") if isinstance(run.get("params"), dict) else {}
+    for k, v in p.items():
+        if _normval(v) in _REMOVED_VALUES:
+            for o in others:
+                op = o.get("params") if isinstance(o, dict) and isinstance(o.get("params"), dict) else {}
+                if k in op and _normval(op[k]) not in _REMOVED_VALUES:
+                    return True
+    return False
+
+
+def _run_quantity(run: dict, quantity: str) -> "float | None":
+    out = run.get("outcomes") if isinstance(run, dict) else None
+    v = (out or {}).get(quantity) if isinstance(out, dict) else None
+    return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else None
+
+
+def _resolve_quantity(finding: dict, runs: list) -> "str | None":
+    """The readout/observable the finding's estimand is about. Explicit
+    (``evidence.readout`` / ``evidence.quantity`` / ``evidence.of``) wins; otherwise
+    the single numeric outcome key shared by the runs, if unambiguous; else None."""
+    ev = finding.get("evidence") if isinstance(finding.get("evidence"), dict) else {}
+    for k in ("readout", "quantity"):
+        if isinstance(ev.get(k), str) and ev[k]:
+            return ev[k]
+    of = ev.get("of")
+    if isinstance(of, str) and of:
+        return of
+    if isinstance(of, dict) and isinstance(of.get("readout"), str):
+        return of["readout"]
+    shared: "set | None" = None
+    for r in runs:
+        out = r.get("outcomes") if isinstance(r, dict) else None
+        nk = {k for k, v in (out or {}).items()
+              if isinstance(v, (int, float)) and not isinstance(v, bool)}
+        shared = nk if shared is None else (shared & nk)
+    if shared and len(shared) == 1:
+        return next(iter(shared))
+    return None
+
+
+def ablation_incremental(runs: list, quantity: str) -> "float | None":
+    """``(baseline - ablation) / baseline`` for ``quantity`` — the incremental_effect
+    estimand computed from a baseline run and an ablation/counterfactual run — or None
+    when it is not computable (no such pair, no quantity, zero baseline). The ablation
+    run is identified by an ablation-like name, a ``role: ablation`` / ``ablation:
+    true`` flag; the baseline is the ``canonical`` run, else the largest-quantity
+    non-ablation run."""
+    if not quantity or not isinstance(runs, list):
+        return None
+    vals = [(r, _run_quantity(r, quantity)) for r in runs if isinstance(r, dict)]
+    vals = [(r, v) for r, v in vals if v is not None]
+    if len(vals) < 2:
+        return None
+    abl = None
+    all_runs = [r for r, _ in vals]
+    for r, v in vals:
+        if _is_ablation_run(r, [o for o in all_runs if o is not r]):
+            abl = (r, v)
+            break
+    if abl is None:
+        return None
+    base = None
+    for r, v in vals:
+        if r.get("canonical") is True and r is not abl[0]:
+            base = (r, v)
+            break
+    if base is None:
+        cand = [(r, v) for r, v in vals if r is not abl[0]]
+        if not cand:
+            return None
+        base = max(cand, key=lambda rv: rv[1])
+    b = base[1]
+    if b == 0:
+        return None
+    return (b - abl[1]) / b
+
+
+def _reported_values(finding: dict) -> list:
+    """Numeric effect-size values the finding REPORTS — the primary
+    ``evidence.observed``, any ``evidence.secondary[].observed``, and numbers in the
+    statement/note (a percent > 1.5 is read as a fraction) — so a complementary
+    estimand reported in prose or a secondary slot counts as reported."""
+    ev = finding.get("evidence") if isinstance(finding.get("evidence"), dict) else {}
+    vals: list = []
+    if isinstance(ev.get("observed"), (int, float)) and not isinstance(ev.get("observed"), bool):
+        vals.append(float(ev["observed"]))
+    for s in (ev.get("secondary") or []):
+        if isinstance(s, dict) and isinstance(s.get("observed"), (int, float)):
+            vals.append(float(s["observed"]))
+    text = str(finding.get("statement") or "") + " " + str(ev.get("note") or "")
+    for m in re.findall(r"\d+\.?\d*", text):
+        try:
+            x = float(m)
+        except ValueError:
+            continue
+        vals.append(x / 100.0 if x > 1.5 else x)
+    return vals
+
+
+def validate_finding_completeness(finding: dict, runs: list, tolerance: float = 0.1) -> list[str]:
+    """P1 — return an under-specification warning when a typed contribution finding
+    omits a materially-different complementary estimand the runs make computable.
+
+    Fires only when ALL hold: the finding declares a CONTRIBUTION estimand; the
+    study's runs carry a baseline + ablation for the finding's quantity (so the
+    incremental_effect is computable); that incremental is materially different
+    (> ``tolerance``) from the reported primary; and it is NOT reported anywhere in
+    the finding (primary/secondary/prose). Empty = complete or not applicable
+    (untyped finding, no counterfactual run, or the complementary estimand is already
+    reported) — so clean studies and back-compat specs never warn."""
+    if not isinstance(finding, dict):
+        return []
+    est = finding_estimand(finding)
+    if est not in CONTRIBUTION_ESTIMANDS:
+        return []
+    runs = runs if isinstance(runs, list) else []
+    quantity = _resolve_quantity(finding, runs)
+    inc = ablation_incremental(runs, quantity)
+    if inc is None:
+        return []
+    ev = finding.get("evidence") if isinstance(finding.get("evidence"), dict) else {}
+    primary = ev.get("observed")
+    if isinstance(primary, (int, float)) and not isinstance(primary, bool) and abs(inc - float(primary)) <= tolerance:
+        return []  # the reported value already ~equals the incremental — same estimand
+    if any(abs(inc - v) <= tolerance for v in _reported_values(finding)):
+        return []  # the complementary estimand IS reported — complete
+    shown = primary if isinstance(primary, (int, float)) else "?"
+    return [
+        f"under-specified contribution: reports {est}={shown} for {quantity!r}, but the "
+        f"study's ablation/counterfactual run yields a materially different estimand of the "
+        f"same quantity (incremental_effect = {round(inc, 4)}). These have different "
+        f"denominators — report BOTH (e.g. in evidence.secondary) or state which the "
+        f"question asks for."
+    ]
