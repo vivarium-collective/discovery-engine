@@ -452,15 +452,25 @@ def subprocess_filler(cmd: str | None = None, *, timeout: float = 1800):
     import os
     import subprocess
 
-    from discovery_engine.phases.generation import GenerationResult, validate_result
+    from discovery_engine.phases.generation import (
+        GENERATION_RESULT_CONTRACT_VERSION,
+        VIVA_GENERATION_RESULT_CONTRACT_ENV,
+        GenerationResult,
+        validate_result,
+    )
     command = cmd or os.environ.get("VIVA_FILLER_CMD")
 
     def fill(request):
         if not command:
             return None
+        # Advertise the generation-result contract version to the filler (the
+        # handshake): an emit-only filler reads this and emits the matching schema.
+        filler_env = {**os.environ,
+                      VIVA_GENERATION_RESULT_CONTRACT_ENV: GENERATION_RESULT_CONTRACT_VERSION}
         proc = subprocess.run(command, shell=True, check=False,
                               input=json.dumps(request.to_dict(), default=str),
-                              capture_output=True, text=True, timeout=timeout)
+                              capture_output=True, text=True, timeout=timeout,
+                              env=filler_env)
         out = (proc.stdout or "").strip()
         if not out:
             return None
