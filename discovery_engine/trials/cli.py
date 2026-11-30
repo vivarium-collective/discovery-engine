@@ -22,6 +22,8 @@ import argparse
 import json
 import sys
 
+from discovery_engine.trials.attribution import (attribute_event, link_development_chains,
+                                                 participation_summary)
 from discovery_engine.trials.evaluate import evaluate
 from discovery_engine.trials.export import (build_results_export, render_ambition_svg,
                                             render_pi1_svg, render_results_md)
@@ -60,6 +62,15 @@ def main(argv: list[str] | None = None) -> int:
     p_trk.add_argument("--out", required=True, help="local .html path to write")
     p_trk.add_argument("--refresh", type=int, default=0, help="auto-refresh seconds (0 = off)")
     p_trk.add_argument("--json", action="store_true")
+
+    p_at = sub.add_parser("attribute", help="G2: engine-participation taxonomy + attribution coverage + "
+                                            "incident->reproduction->fix/release chains (honest; unknowns kept)")
+    p_at.add_argument("trial_root")
+    p_at.add_argument("--investigation", required=True)
+    p_at.add_argument("--workspace", default=None)
+    p_at.add_argument("--engine-repo", default=None)
+    p_at.add_argument("--engine-since", default=None)
+    p_at.add_argument("--json", action="store_true")
 
     p_rep = sub.add_parser("report", help="reproducible progress dashboard (HTML or JSON) from live state")
     p_rep.add_argument("trial_root")
@@ -125,6 +136,41 @@ def main(argv: list[str] | None = None) -> int:
         out.write_text(html_str, encoding="utf-8")
         print(f"wrote tracker: {out}  ({data['counts']['events']} events, "
               f"{data['counts']['studies']} studies)")
+        return 0
+
+    if args.cmd == "attribute":
+        import re
+        data = build_tracker_data(args.trial_root, args.investigation, workspace_root=args.workspace,
+                                  engine_repo=args.engine_repo, engine_since=args.engine_since)
+        events = data["events"]
+
+        def _items(kind):
+            out = []
+            for e in events:
+                if e.get("kind") == kind:
+                    txt = " ".join(str(e.get(k, "")) for k in ("op", "summary", "body", "detail", "files"))
+                    m = re.search(r"(?:INC|TRACE)-\d+", txt)
+                    out.append({"id": m.group(0) if m else e.get("op"), "title": e.get("summary", ""), "body": txt})
+            return out
+
+        summ = participation_summary(events)
+        chains = link_development_chains(_items("incident"), _items("trace"))
+        covs = [attribute_event(e)["coverage"]["ratio"] for e in events]
+        avg = round(sum(covs) / len(covs), 3) if covs else 0.0
+        if args.json:
+            print(json.dumps({"participation": summ, "attribution_coverage_avg": avg,
+                              "development_chains": chains}, indent=2, default=str))
+            return 0
+        print("ENGINE PARTICIPATION (Supported/Guided/Driven/Regenerative; unknown reported separately)")
+        print("  " + summ["headline"])
+        print("  counts: " + ", ".join(f"{k}={v}" for k, v in summ["counts"].items()))
+        print(f"\nATTRIBUTION COVERAGE: avg {avg:.0%} of the 6-group schema populated over {len(events)} events")
+        print("  (low coverage IS the finding — the gaps drive the A1.* handoffs; every unknown carries a reason)")
+        print("\nDEVELOPMENT CHAINS (incident -> reproduction -> fix/release; unknowns not invented):")
+        for c in chains:
+            rp = c["reproduction"] if isinstance(c["reproduction"], list) else "—"
+            fr = c["fix_release"] if isinstance(c["fix_release"], list) else "—"
+            print(f"  {c['incident']}: reproduction={rp} fix={fr} adoption=unknown blocked_time=unknown")
         return 0
 
     if args.cmd == "report":

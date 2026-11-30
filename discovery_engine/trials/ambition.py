@@ -19,7 +19,7 @@ from pathlib import Path
 from discovery_engine.trials.study_trajectory import reconstruct_study_trajectory
 
 try:
-    from discovery_engine.study.io import load_yaml as _load_yaml  # type: ignore
+    from discovery_engine.trials._safe_yaml import load_yaml as _load_yaml  # type: ignore
 except Exception:  # pragma: no cover
     import yaml as _yaml
 

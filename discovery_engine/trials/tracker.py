@@ -28,7 +28,7 @@ from pathlib import Path
 from discovery_engine.trials.report import build_report_data, _svg_bars
 
 try:
-    from discovery_engine.study.io import load_yaml as _load_yaml  # type: ignore
+    from discovery_engine.trials._safe_yaml import load_yaml as _load_yaml  # type: ignore
 except Exception:  # pragma: no cover
     import yaml as _yaml
 
@@ -701,6 +701,9 @@ def render_tracker_html(data: dict, *, refresh_seconds: int = 0) -> str:
   .live{{font-size:.68rem;color:var(--c-run)}} .live::before{{content:"● "}}
   .iconbtn{{background:var(--surf2);border:1px solid var(--line);color:var(--fg);border-radius:8px;
     width:32px;height:32px;cursor:pointer;font-size:.9rem}}
+  .dlbtn{{background:var(--accent);border:1px solid var(--accent);color:#fff;border-radius:8px;
+    height:32px;padding:0 13px;cursor:pointer;font-size:.78rem;font-weight:600;font-family:var(--sans)}}
+  .dlbtn:hover{{filter:brightness(1.07)}}
   .tabs{{display:flex;gap:2px;padding:0 clamp(14px,2.4vw,26px);overflow-x:auto}}
   .tab{{background:none;border:0;border-bottom:2px solid transparent;color:var(--muted);
     padding:9px 13px;font-size:.84rem;font-weight:500;cursor:pointer;font-family:var(--sans);white-space:nowrap}}
@@ -806,6 +809,19 @@ def render_tracker_html(data: dict, *, refresh_seconds: int = 0) -> str:
   .colophon{{color:var(--faint);font-size:.74rem;margin-top:16px}}
   code{{font-family:var(--mono);font-size:.82em;background:var(--surf2);padding:1px 5px;border-radius:4px}}
   a{{color:var(--accent)}}
+  /* print / download-report: paginated, all sections, light, no interactive chrome */
+  @media print {{
+    @page {{ margin: 13mm; }}
+    .tools, #tabs, .filters, .live {{ display:none !important; }}
+    .tabpane, .tabpane[hidden] {{ display:block !important; }}
+    .tabpane {{ break-before: page; }}
+    #pane-overview {{ break-before: avoid; }}
+    .tlviz, #tldetail, #evstore {{ display:none !important; }}   /* interactive timeline → use the event list */
+    .listwrap > summary {{ display:none; }}
+    .panel, .card, .arcs, .fw, details.ev {{ break-inside: avoid; }}
+    .hd {{ position:static; }}
+    body {{ font-size: 11px; }}
+  }}
   /* horizontal swimlane timeline */
   .tlviz{{overflow-x:auto;padding:2px 0 0}}
   .lane{{display:grid;grid-template-columns:96px 1fr;align-items:center;border-top:1px solid var(--line);min-width:1180px}}
@@ -841,6 +857,7 @@ def render_tracker_html(data: dict, *, refresh_seconds: int = 0) -> str:
       <span class="chip"><b>{c['events']}</b> events</span>
     </div>
     <div class="tools"><span class="live" title="auto-refreshes">live</span>
+      <button class="dlbtn" id="dlreport" title="Save the full status as a PDF report">Download report</button>
       <button class="iconbtn" id="theme" aria-label="toggle light/dark" title="toggle light/dark">◐</button></div>
   </div>
   <nav class="tabs" id="tabs">
@@ -929,6 +946,29 @@ def render_tracker_html(data: dict, *, refresh_seconds: int = 0) -> str:
     root.setAttribute('data-theme', d);
     try {{ localStorage.setItem('trk-theme', d); }} catch(e) {{}}
     syncIcon();
+  }};
+  // Download report → native print-to-PDF, as a clean light paginated report with every section.
+  let _ptheme;
+  window.addEventListener('beforeprint', () => {{
+    _ptheme = root.getAttribute('data-theme');
+    root.setAttribute('data-theme', 'light');
+    document.querySelectorAll('details.listwrap, #pane-record details, details.ev').forEach(d => d.open = true);
+  }});
+  window.addEventListener('afterprint', () => {{
+    if (_ptheme) root.setAttribute('data-theme', _ptheme); else root.removeAttribute('data-theme');
+  }});
+  var _dl = document.getElementById('dlreport');
+  if (_dl) _dl.onclick = () => {{
+    // one-click download: a frozen, self-contained HTML report snapshot (no print prompt).
+    var clone = document.documentElement.cloneNode(true);
+    clone.querySelectorAll('meta[http-equiv=refresh], #dlreport, #theme, .live').forEach(e => e.remove());
+    var blob = new Blob(['<!doctype html>\\n' + clone.outerHTML], {{type: 'text/html'}});
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement('a');
+    a.href = url;
+    a.download = 'discovery-report-' + new Date().toISOString().slice(0, 10) + '.html';
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1500);
   }};
   function showTab(id){{
     document.querySelectorAll('.tab').forEach(t => t.classList.toggle('on', t.dataset.tab === id));

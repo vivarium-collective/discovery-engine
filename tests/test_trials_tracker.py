@@ -76,6 +76,8 @@ def test_build_and_render(tmp_path):
     # interactive dashboard: tabs, theme toggle, white light theme, migrated panels
     assert 'class="tab' in html and "Overview" in html and "Timeline" in html
     assert 'id="theme"' in html and "data-theme=dark" in html     # light/dark toggle
+    assert 'id="dlreport"' in html and "Download report" in html   # report download button
+    assert "URL.createObjectURL" in html and "discovery-report-" in html  # one-click HTML report download
     assert "Process integrity" in html and "Trial phases" in html
 
 

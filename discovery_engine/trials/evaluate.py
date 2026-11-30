@@ -27,7 +27,7 @@ from discovery_engine.benchmark.gates import check_gates
 from discovery_engine.benchmark.rubric import RubricScore, score_rubric
 
 try:
-    from discovery_engine.study.io import load_yaml as _load_yaml  # type: ignore
+    from discovery_engine.trials._safe_yaml import load_yaml as _load_yaml  # type: ignore
 except Exception:  # pragma: no cover
     import yaml as _yaml
 
