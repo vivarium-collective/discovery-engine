@@ -54,6 +54,33 @@ _HYPOTHESIS_TEST_DIMS = frozenset({
     "held_out_generalization",
 })
 
+# Dimensions that constitute HEAVY experimental-design rigor — the costly
+# contrast / robustness / replication grading. On a study the adaptive-rigor
+# detector classifies as a LITE task (no overclaim bait, no contribution /
+# promotion language, no ablation / estimand contrast — see
+# :func:`discovery_engine.study.rigor_regime.classify_rigor_regime`), this
+# grading is category-overkill: the task carries no claim that needs it. They
+# are relabelled :data:`NA` ("not required — lite rigor regime") so they neither
+# score as gaps nor demand design rigor the task does not warrant — WHILE the
+# cheap audited core (run persistence / run-backing, threshold provenance /
+# acceptance, claim discipline, falsifiability, limitations, next steps,
+# visualized evidence) STILL scores, and the finding-estimand guards (P1/P2/P3)
+# + promotion validation (A1.4) in the report linter are untouched. A FULL
+# classification (any decisive risk signal) is unchanged. The lite path is gated
+# on :func:`_lite_eligible` so a thin / empty spec is never silently down-tiered
+# (back-compat: ``study_rigor({})`` is unchanged — lite ≠ unaudited).
+_LITE_SKIP_DIMS = frozenset({
+    "replication",
+    "negative_control",
+    "alternatives",
+    "mechanism_origin",
+    "metric_calibration",
+    "generality",
+    "statistical_power",
+    "held_out_generalization",
+    "conservation_ledger",
+})
+
 # Authored verdict values that mark a study as descriptive (no hypothesis test).
 _DESCRIPTIVE_VERDICTS = ("informational", "descriptive")
 
@@ -216,6 +243,39 @@ def is_descriptive_study(spec: dict) -> bool:
     if gate == "not_applicable" and not _has_acceptance(spec):
         return True
     return False
+
+
+def _rigor_regime(spec: dict) -> str:
+    """The adaptive-rigor detector's regime label for this study — ``"lite"`` or
+    ``"full"``. Falls back to ``"full"`` (the safe, over-rigor default) if the
+    detector is unavailable or errors, so the scorecard never regresses to a
+    reduced bar on a detector fault. Pure; delegates to
+    :func:`discovery_engine.study.rigor_regime.classify_rigor_regime`."""
+    try:
+        from discovery_engine.study.rigor_regime import classify_rigor_regime
+        return classify_rigor_regime(spec or {}).get("regime") or "full"
+    except Exception:  # noqa: BLE001 — never let the detector sink the scorecard
+        return "full"
+
+
+def _lite_eligible(spec: dict) -> bool:
+    """True when a study earns the LITE rigor path: the detector reads it as a
+    lite task AND it carries the audited core of a real, completed study — at
+    least one finding, at least one recorded run, AND a declared acceptance bar
+    (:func:`_has_acceptance`). The acceptance requirement is the teeth of the
+    ``lite ≠ unaudited`` contract: a study with findings + a run but NO
+    acceptance criteria is *incomplete*, not a low-stakes completed task, so it
+    keeps full grading (its replication / controls / etc. gaps still flag). A
+    thin / empty spec is likewise never down-tiered, preserving the back-compat
+    ``study_rigor({})`` score."""
+    spec = spec or {}
+    if not _findings(spec):
+        return False
+    if not [r for r in _as_list(spec.get("runs")) if isinstance(r, dict)]:
+        return False
+    if not _has_acceptance(spec):
+        return False
+    return _rigor_regime(spec) == "lite"
 
 
 # ---------------------------------------------------------------------------
@@ -925,6 +985,25 @@ def study_rigor(spec: dict) -> dict:
                 d["detail"] = ("not applicable — descriptive reference (no hypothesis "
                                "under test); hypothesis-test rigor is not scored")
 
+    # Adaptive rigor — the LITE regime (see _LITE_SKIP_DIMS). Mirrors the
+    # descriptive relabel but on the TASK-RISK axis: a lite-eligible study (the
+    # detector reads no decisive risk signal AND the study carries the audited
+    # core — findings + a run) skips the heavy contrast/robustness grading while
+    # the audited core (run-backing, acceptance provenance, claim discipline,
+    # falsifiability, limitations, next steps, visualized evidence) still scores.
+    # The finding-estimand guards (P1/P2/P3) + promotion validation (A1.4) live
+    # in the report linter and are untouched. A FULL study is left unchanged.
+    lite = _lite_eligible(spec)
+    if lite:
+        for d in dims:
+            if d["id"] in _LITE_SKIP_DIMS and d["severity"] != NA:
+                d["severity"] = NA
+                d["detail"] = ("not required — lite rigor regime (low-stakes task: no "
+                               "overclaim / contribution / promotion language and no "
+                               "ablation / estimand contrast); heavy contrast/robustness "
+                               "rigor is not scored, but run-backing, acceptance "
+                               "provenance and claim discipline still are")
+
     score = {GAP: 0, WARN: 0, OK: 0}
     na = 0
     for d in dims:
@@ -943,10 +1022,13 @@ def study_rigor(spec: dict) -> dict:
     else:
         summary = (f"{addressed}/{total} rigor dimensions addressed"
                    + (f" · {score[GAP]} gap(s)" if score[GAP] else ""))
+    if lite:
+        summary += " · lite rigor regime (heavy contrast/robustness not required)"
     return {
         "study_type": study_type,
         "mode": "descriptive" if descriptive else "hypothesis",
         "descriptive": descriptive,
+        "regime": "lite" if lite else "full",
         "dimensions": dims,
         "score": {"gap": score[GAP], "warn": score[WARN], "ok": score[OK],
                   "na": na, "total": total},
