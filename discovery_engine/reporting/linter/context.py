@@ -374,6 +374,63 @@ def unresolved_composite_refs(spec: dict, known_composite_ids) -> list[str]:
 # ---------------------------------------------------------------------------
 
 
+def scan_strict_yaml(ws_root: Path) -> "list[LintFinding]":
+    """Emit a blocking finding for every ``study.yaml`` / ``investigation.yaml``
+    that a strict ``yaml.safe_load`` cannot parse (TRACE-010).
+
+    The content checks only run on specs that parse, and ``_iter_study_specs`` /
+    ``_iter_investigation_specs`` **silently skip** a file that raises a
+    ``YAMLError`` — so a file a standard parser cannot read was reported
+    "lint-clean", false confidence that breaks every strict downstream consumer
+    (trackers, exporters, the report renderer). This makes the linter's green mean
+    strict-valid: a spec that does not ``safe_load`` is an error, named with the
+    parser's own message, instead of a silent skip."""
+    out: "list[LintFinding]" = []
+    try:
+        wp = WorkspacePaths.load(ws_root)
+    except Exception:  # noqa: BLE001
+        return out
+    targets: "list[tuple[str, Path]]" = []
+    try:
+        for d in wp.iter_study_dirs():
+            p = d / "study.yaml"
+            if p.is_file():
+                targets.append((d.name, p))
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        invs = wp.investigations
+        if invs.is_dir():
+            for child in sorted(invs.iterdir()):
+                if not child.is_dir():
+                    continue
+                for fn in ("investigation.yaml", "spec.yaml"):
+                    p = child / fn
+                    if p.is_file():
+                        targets.append((child.name, p))
+                        break
+    except Exception:  # noqa: BLE001
+        pass
+    for slug, path in targets:
+        try:
+            yaml.safe_load(path.read_text(encoding="utf-8"))
+        except yaml.YAMLError as e:
+            msg = " ".join(str(e).split())
+            out.append(LintFinding(
+                level="error",
+                study_slug=slug,
+                field_path=path.name,
+                message=(f"{path.name} does not parse under strict yaml.safe_load: {msg}. "
+                         f"A spec a standard parser cannot read must not be reported lint-clean "
+                         f"— quote any unquoted-colon prose scalar, then re-lint."),
+                override_key=_override_key(check="yaml_strict_parse", slug=slug, field_path=path.name),
+                check="yaml_strict_parse",
+            ))
+        except Exception:  # noqa: BLE001 — a non-YAML read error is not this check's concern
+            pass
+    return out
+
+
 def _iter_study_specs(ws_root: Path) -> Iterator[tuple[str, dict]]:
     """Yield (slug, parsed-yaml) for every study under the workspace.
 
@@ -520,6 +577,7 @@ def _server_url(ws_root: Path):
 
 __all__ = [
     'LintFinding',
+    'scan_strict_yaml',
     '_LintContext',
     '_PHASE_ORDER',
     '_phase_index',
