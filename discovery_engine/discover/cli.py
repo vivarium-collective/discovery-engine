@@ -66,6 +66,25 @@ from discovery_engine.discover.cycle import (
 )
 
 
+def _resolve_study_yaml(ws: Path, slug: str) -> Path:
+    """Resolve a study slug to its ``study.yaml``, tolerant of BOTH workspace layouts.
+
+    A study lives either at the flat ``studies/<slug>/study.yaml`` or, in an
+    investigation-grouped workspace, at the nested
+    ``investigations/<inv>/studies/<slug>/study.yaml``. Several verbs historically
+    resolved only the flat path and errored on a study that is actually nested
+    (set-verdict / relate / band-provenance), forcing callers to bypass the CLI.
+    This returns the flat path when it exists, else the first nested match, else the
+    flat path (so the caller's "no study.yaml at <path>" message still points
+    somewhere sensible). Pure path resolution — no I/O beyond existence checks.
+    """
+    flat = studies_dir(ws) / slug / "study.yaml"
+    if flat.is_file():
+        return flat
+    nested = next(investigations_dir(ws).glob(f"*/studies/{slug}/study.yaml"), None)
+    return nested or flat
+
+
 def _env_decider(target: str, detail: str) -> dict:
     """An AI decider that drives an open decision by shelling out to the agent command in
     ``$VIVA_DECIDER_CMD``. The command receives the decision as ``{"target","detail"}`` JSON
@@ -950,10 +969,7 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.cmd == "study-env":
         from discovery_engine.study import sim_env
-        sp = studies_dir(ws) / args.study / "study.yaml"
-        if not sp.is_file():
-            nested = next(investigations_dir(ws).glob(f"*/studies/{args.study}/study.yaml"), None)
-            sp = nested or sp
+        sp = _resolve_study_yaml(ws, args.study)
         if not sp.is_file():
             print(f"no study.yaml for {args.study!r} under {ws}")
             return 1
@@ -1107,7 +1123,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.cmd == "set-verdict":
-        sp = studies_dir(ws) / args.study / "study.yaml"
+        sp = _resolve_study_yaml(ws, args.study)
         if not sp.exists():
             parser.error(f"no study.yaml at {sp}")
         rec = set_verdict(sp, args.verdict, args.rationale)
@@ -1115,7 +1131,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.cmd == "relate":
-        sp = studies_dir(ws) / args.downstream / "study.yaml"
+        sp = _resolve_study_yaml(ws, args.downstream)
         if not sp.exists():
             parser.error(f"no study.yaml at {sp}")
         _enrich_file(sp, [args.upstream], args.relation)
@@ -1661,7 +1677,7 @@ def main(argv: list[str] | None = None) -> int:
         import json as _json
 
         from discovery_engine.study.band_provenance import bands_missing_provenance
-        sp = studies_dir(ws) / args.study / "study.yaml"
+        sp = _resolve_study_yaml(ws, args.study)
         if not sp.exists():
             parser.error(f"no study.yaml at {sp}")
         missing = bands_missing_provenance(load_yaml_mapping(sp))
