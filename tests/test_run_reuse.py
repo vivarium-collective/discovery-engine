@@ -25,11 +25,19 @@ def _run(**over):
 # ── identity + compatibility ─────────────────────────────────────────────────
 
 def test_run_reuse_identity():
+    # a config-less run has params=None (matched on model/seed/solver alone)
     assert run_reuse_identity(_run()) == {
-        "model": "viva_x.composites.community", "seeds": 7, "solver": "tellurium"}
+        "model": "viva_x.composites.community", "params": None, "seeds": 7, "solver": "tellurium"}
     # seed (singular) and solver aliases are honored
     assert run_reuse_identity({"composite": "m", "seed": 3, "solver": "roadrunner"}) == {
-        "model": "m", "seeds": 3, "solver": "roadrunner"}
+        "model": "m", "params": None, "seeds": 3, "solver": "roadrunner"}
+    # params/variant are folded into the identity (TRACE-011): same config → same
+    # fingerprint; a changed param or variant → a different one.
+    fp = run_reuse_identity(_run(params={"D": 0.2}))["params"]
+    assert fp is not None
+    assert run_reuse_identity(_run(params={"D": 0.2}))["params"] == fp          # stable
+    assert run_reuse_identity(_run(params={"D": 0.7}))["params"] != fp          # param change
+    assert run_reuse_identity(_run(params={"D": 0.2}, variant="v2"))["params"] != fp  # variant change
 
 
 def test_runs_compatible_requires_model_seed_solver():
@@ -49,6 +57,48 @@ def test_reuse_mismatch_names_the_field():
     assert any("seed differs" in i for i in issues)
     assert any("solver/simulator differs" in i for i in issues)
     assert all("fresh run is required" in i for i in issues)
+
+
+# ── parameters/variant are part of the identity (TRACE-011) ──────────────────
+
+def test_same_composite_different_params_not_reusable():
+    # The under-specification: same model+seed+solver but a different operating point
+    # (e.g. dilution rate) is NOT interchangeable — the over-counting bug.
+    a = _run(params={"S0": 100, "D": 0.20})
+    assert runs_compatible(a, _run(params={"S0": 100, "D": 0.20})) is True   # identical config
+    assert runs_compatible(a, _run(params={"S0": 100, "D": 0.70})) is False  # different D
+    issues = reuse_mismatch(a, _run(params={"S0": 100, "D": 0.70}))
+    assert any("parameters/variant differ" in i for i in issues)
+
+
+def test_params_order_insensitive_and_json_form_parsed():
+    a = _run(params={"S0": 100, "D": 0.20})
+    assert runs_compatible(a, _run(params={"D": 0.20, "S0": 100})) is True    # key order
+    assert runs_compatible(a, _run(params_json='{"D": 0.2, "S0": 100}')) is True  # json string form
+
+
+def test_variant_difference_breaks_reuse():
+    a = _run(params={"D": 0.2}, variant="coculture")
+    assert runs_compatible(a, _run(params={"D": 0.2}, variant="mono_a")) is False
+
+
+def test_old_snapshot_without_params_stays_backward_compatible():
+    # a pre-TRACE-011 reuse_of snapshot has no `params` key → matched on
+    # model/seed/solver alone, so an existing reuse is not spuriously invalidated.
+    run = _run(params={"D": 0.2},
+               reuse_of={"study": "s1", "run": "baseline",
+                         "identity": {"model": "viva_x.composites.community",
+                                      "seeds": 7, "solver": "tellurium"}})
+    assert validate_run_reuse(run) == []
+
+
+def test_new_snapshot_with_params_enforces_param_drift():
+    # a snapshot that DOES carry params invalidates when the run's params drift
+    run = _run(params={"D": 0.7},
+               reuse_of={"study": "s1", "run": "baseline",
+                         "identity": run_reuse_identity(_run(params={"D": 0.2}))})
+    issues = validate_run_reuse(run)
+    assert issues and any("parameters/variant differ" in i for i in issues)
 
 
 # ── validate_run_reuse (reuse_of snapshot) ───────────────────────────────────
