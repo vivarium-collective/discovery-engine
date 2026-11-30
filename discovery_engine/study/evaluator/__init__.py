@@ -81,6 +81,7 @@ from .grading import (
     _apply_op,
     _clean_floats,
     _complete_generations,
+    _evidence_compat,
     _expected_from_pass_if,
     _flat_values,
     _grade_axis_from_outcome,
@@ -200,6 +201,14 @@ def evaluate_test(test: dict, reader: "RunReader", ws_root=None, config=None,
     # viva_emitters resolver (G2); degrades to agent/needs_rerun when unavailable, never crashes.
     if not isinstance(measure, dict):
         return _grade_bare_string(str(measure), test, reader, composite_module)
+
+    # 1a'. Typed-evidence guard (A1.2): a measure and its pass_if band must agree
+    # on value_type (absolute vs delta) and units before any comparison — never
+    # silently compare an absolute value against a delta. Declared-only, so an
+    # undeclared band grades exactly as before.
+    _tc = _evidence_compat(measure, test.get("pass_if") or {})
+    if _tc is not None:
+        return _agent(_tc)
 
     # 1b. Config-selection: read a declared param, no run data needed (#98).
     if measure.get("kind", "") == "config_value":
