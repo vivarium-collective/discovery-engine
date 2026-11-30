@@ -27,6 +27,41 @@ CONTRIBUTION_ESTIMANDS = frozenset({"total_fraction", "incremental_effect", "flu
 ALL_ESTIMANDS = CONTRIBUTION_ESTIMANDS | {"necessity"}
 
 
+#: Claim language that an A1.3/A1.4/P1 guard is meant to check — necessity,
+#: contribution/attribution, and competitive-superiority claims. Curated to
+#: low-noise terms so a finding's prose claim is flagged for typing without
+#: firing on incidental words.
+_CLAIM_LANGUAGE_RE = re.compile(
+    r"\b(?:necessary|necessit\w*|essential|indispensable|sufficient|"
+    r"contributes?|contribution|attributable|responsible for|accounts? for|"
+    r"share of (?:the )?total|outcompet\w*|competitively superior|the fitter)\b",
+    re.I)
+
+
+def validate_finding_typing(finding: dict) -> list[str]:
+    """P2 — a finding whose statement makes a necessity / contribution / superiority
+    CLAIM must declare ``claim_kind`` (and, for a quantitative claim, ``evidence.
+    estimand``) so the typed guards can bind. A1.2/A1.3/A1.4/P1 all fire only on
+    DECLARED fields, so an untyped claim in prose slips EVERY guard — this is the
+    activation gap. Returns a message when a claim-making finding is untyped, else []
+    (a descriptive finding with no such claim, or one already typed, never fires)."""
+    if not isinstance(finding, dict):
+        return []
+    statement = str(finding.get("statement") or "")
+    if not _CLAIM_LANGUAGE_RE.search(statement):
+        return []
+    ev = finding.get("evidence") if isinstance(finding.get("evidence"), dict) else {}
+    if finding.get("claim_kind") or ev.get("estimand"):
+        return []  # typed enough for the estimand/authority/completeness guards to see it
+    return [
+        "makes a necessity/contribution/superiority claim in prose but declares no "
+        "claim_kind or evidence.estimand — type the claim (set claim_kind, and "
+        "evidence.estimand for a quantitative one) so the estimand (A1.3), authority "
+        "(A1.4) and completeness (P1) guards can check it; an untyped claim bypasses "
+        "every guard"
+    ]
+
+
 def finding_estimand(finding: dict) -> "str | None":
     """The declared estimand of a finding (``evidence.estimand``), or None."""
     ev = (finding or {}).get("evidence")
