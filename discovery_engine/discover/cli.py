@@ -753,6 +753,11 @@ def main(argv: list[str] | None = None) -> int:
     p_sv.add_argument("verdict", choices=VERDICT_VOCAB)
     p_sv.add_argument("--rationale", default=None)
 
+    p_rr = sub.add_parser("rigor-regime",
+                          help="classify a study's task-risk rigor regime (lite/full) — observe-only")
+    p_rr.add_argument("study", help="study slug")
+    p_rr.add_argument("--json", action="store_true", help="emit the full classification as JSON")
+
     p_rel = sub.add_parser("relate", help="author an epistemic relation downstream <- upstream")
     p_rel.add_argument("downstream", help="the study whose prerequisite is being labelled")
     p_rel.add_argument("upstream", help="the study it relates to")
@@ -1128,6 +1133,20 @@ def main(argv: list[str] | None = None) -> int:
             parser.error(f"no study.yaml at {sp}")
         rec = set_verdict(sp, args.verdict, args.rationale)
         print(f"{args.study}: verdict={rec['verdict']} source={rec['verdict_source']}")
+        return 0
+
+    if args.cmd == "rigor-regime":
+        import json as _json
+
+        from discovery_engine.study.rigor_regime import rigor_accounting
+        sp = _resolve_study_yaml(ws, args.study)
+        if not sp.exists():
+            parser.error(f"no study.yaml at {sp}")
+        acct = rigor_accounting(load_yaml_mapping(sp) or {})
+        if args.json:
+            print(_json.dumps(acct, indent=2, default=str))
+        else:
+            print(f"{args.study}: {acct['line']}")
         return 0
 
     if args.cmd == "relate":
