@@ -137,6 +137,44 @@ def _grade_axis_from_outcome(test: dict, pass_if: dict, op: str, outcome: dict) 
 
 
 # ---------------------------------------------------------------------------
+# Typed empirical evidence (A1.2): a measure and its pass_if band must agree on
+# value_type (absolute vs delta) and units before any scalar comparison — an
+# absolute mM must never be silently compared against a delta mM (03 science
+# audit). Declared-only + back-compat: the reject fires when the band DECLARES a
+# value_type/units that conflicts with the measure's (declared, or inferred from
+# its kind); an undeclared band grades exactly as before.
+# ---------------------------------------------------------------------------
+
+def _measure_value_type(measure: dict) -> str:
+    """The measure's evidence type: explicit ``value_type`` wins, else inferred —
+    ``run_delta`` produces a DELTA, everything else an ABSOLUTE value."""
+    vt = (measure or {}).get("value_type")
+    if vt:
+        return str(vt)
+    return "delta" if (measure or {}).get("kind") == "run_delta" else "absolute"
+
+
+def _evidence_compat(measure: dict, pass_if: dict) -> str | None:
+    """Return a loud-reject reason when a measure is incompatible with its
+    pass_if band's DECLARED typing, else None. Guards two independent axes:
+    value_type (absolute vs delta) and units. Never converts silently; a unit
+    mismatch is rejected (a future conversion can relax this), never compared."""
+    if not isinstance(measure, dict) or not isinstance(pass_if, dict):
+        return None
+    m_type = _measure_value_type(measure)
+    b_type = pass_if.get("value_type")
+    if b_type and str(b_type) != m_type:
+        return (f"typed-evidence mismatch: the measure produces a {m_type!r} value but the "
+                f"pass_if band is declared {b_type!r} — refusing to compare an absolute value "
+                f"against a delta (or vice versa). Align the band's value_type with the measure.")
+    m_units, b_units = measure.get("units"), pass_if.get("units")
+    if m_units and b_units and str(m_units) != str(b_units):
+        return (f"typed-evidence mismatch: measure units {m_units!r} != band units {b_units!r} "
+                f"— refusing to compare across units. Express the band in the measure's units.")
+    return None
+
+
+# ---------------------------------------------------------------------------
 # Scalar comparison (shared by cross-run and bare-string measures)
 # ---------------------------------------------------------------------------
 
