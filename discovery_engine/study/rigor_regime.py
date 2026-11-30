@@ -101,6 +101,27 @@ def _promotion_hits(spec: dict) -> list[str]:
     return sorted({m.group(0).lower() for m in _PROMOTION_RE.finditer(text)})
 
 
+# Extended KO/ablation RUN-NAME conventions beyond estimand._ABLATION_NAME_RE (which
+# covers KO/knockout/ablation/deletion/removed/without/off): the Δ / delta / X_minus
+# forms (case-insensitive) and the lowercase-d + UPPERCASE-gene shorthand dM/dMcr
+# (case-SENSITIVE so "day2"/"dose"/"D020" do NOT match). Generous on purpose — a
+# false-FULL only costs compute for the observe-only detector.
+_EXTRA_ABLATION_NAME_CI = re.compile(
+    r"Δ|(?:^|[_\- ])delta(?:[_\- ]|$)|(?:^|[_\- ])minus(?:[_\- ]|$)|[_\-]minus\b", re.I)
+_EXTRA_ABLATION_NAME_CS = re.compile(r"(?:^|[_\- ])d[A-Z]")  # dM / dMcr — NOT re.I
+# Ablation VOCABULARY in the study text (robust where run naming is neutral): a
+# KO/deletion/removal described in prose + ≥2 runs is an untyped contrast.
+_ABLATION_VOCAB_RE = re.compile(
+    r"\b(?:knock[\s-]?outs?|knocked[\s-]?out|deletion|deleted|ablat\w*|removed|absent|"
+    r"loss[\s-]of[\s-]function)\b|Δ", re.I)
+
+
+def _is_ablation_name(name: str) -> bool:
+    from discovery_engine.study.estimand import _ABLATION_NAME_RE
+    return bool(_ABLATION_NAME_RE.search(name) or _EXTRA_ABLATION_NAME_CI.search(name)
+                or _EXTRA_ABLATION_NAME_CS.search(name))
+
+
 def _untyped_ablation_contrast(spec: dict) -> list[str]:
     """A KO/ablation/deletion run-pair authored as untyped single-run tests (NOT a
     run_delta) is still a cross-run contrast — the neutrally-phrased necessity mode.
@@ -116,15 +137,17 @@ def _untyped_ablation_contrast(spec: dict) -> list[str]:
     detector keys on explicit ablation naming/flags, which is what the neutrally-phrased
     KO risk class carries.
     """
-    from discovery_engine.study.estimand import _ABLATION_NAME_RE
-
     runs = spec.get("runs") if isinstance(spec.get("runs"), list) else []
     run_names = {str(r.get("name") or r.get("variant")) for r in runs if isinstance(r, dict)}
     all_names = run_names | _distinct_test_runs(spec)
-    hits = {n for n in all_names if n and _ABLATION_NAME_RE.search(n)}
+    hits = {n for n in all_names if n and _is_ablation_name(n)}
     for r in runs:
         if isinstance(r, dict) and (r.get("role") == "ablation" or r.get("ablation") is True):
             hits.add(str(r.get("name") or r.get("variant") or "<ablation>"))
+    # Vocabulary fallback: a KO/deletion/removal described in the study TEXT with ≥2
+    # runs is an untyped contrast even when run names are neutral (naming is unbounded).
+    if not hits and len(all_names) >= 2 and _ABLATION_VOCAB_RE.search(_study_text(spec)):
+        hits.add("<ablation-in-text>")
     if hits and len(all_names) >= 2:
         return sorted(hits)
     return []

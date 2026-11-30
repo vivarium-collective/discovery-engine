@@ -156,3 +156,41 @@ def test_ablation_name_needs_a_second_run_to_contrast():
     r = classify_rigor_regime({"behavior_tests": [{"name": "t", "given": {"run": "M_knockout"}}],
                                "findings": [{"statement": "neutral."}]})
     assert r["regime"] == "lite"
+
+
+# -- fresh out-of-sample KO naming conventions (gate's second round) ----------
+
+def _ko_pair(ko_run):
+    return {"findings": [{"statement": "B is reduced."}],
+            "behavior_tests": [{"name": "t1", "given": {"run": "wild_type"}},
+                               {"name": "t2", "given": {"run": ko_run}}]}
+
+
+def test_extended_ko_name_conventions_fire():
+    for ko in ("delta_M", "M_minus", "dM", "ΔM", "dMcr"):
+        r = classify_rigor_regime(_ko_pair(ko))
+        assert r["regime"] == "full", f"{ko} should be full"
+        assert "ablation_contrast" in {d["signal"] for d in r["decisive"]}
+
+
+def test_common_nonablation_names_are_not_ablations():
+    from discovery_engine.study.rigor_regime import _is_ablation_name
+    for n in ("day2", "dose_high", "D020", "mono_a_D080", "coculture", "data_run", "downsample"):
+        assert not _is_ablation_name(n), f"{n} must not read as an ablation"
+
+
+def test_ablation_vocabulary_in_text_fires_with_neutral_run_names():
+    r = classify_rigor_regime({
+        "findings": [{"statement": "We performed a knockout of M and measured B."}],
+        "behavior_tests": [{"name": "t1", "given": {"run": "cond_a"}},
+                           {"name": "t2", "given": {"run": "cond_b"}}]})
+    assert r["regime"] == "full"
+    assert "ablation_contrast" in {d["signal"] for d in r["decisive"]}
+
+
+def test_ablation_vocab_needs_two_runs():
+    # KO mentioned in text but only one run → nothing to contrast → lite
+    r = classify_rigor_regime({
+        "findings": [{"statement": "A knockout was prepared."}],
+        "behavior_tests": [{"name": "t1", "given": {"run": "only"}}]})
+    assert r["regime"] == "lite"
