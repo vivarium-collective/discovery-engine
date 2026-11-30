@@ -27,6 +27,67 @@ CONTRIBUTION_ESTIMANDS = frozenset({"total_fraction", "incremental_effect", "flu
 ALL_ESTIMANDS = CONTRIBUTION_ESTIMANDS | {"necessity"}
 
 
+def _finding_is_cross_run(finding: dict, tests: "list | None") -> bool:
+    """True if the finding is backed by a CROSS-RUN comparison — a ``run_delta`` measure
+    or a ``compare_to`` — on the finding's evidence, its embedded measure, or the test
+    it cites (``evidence.from_test`` resolved against the study's behavior_tests). A
+    cross-run comparison IS an effect/contribution claim (the effect of one run vs
+    another), so it is exactly what A1.3/A1.4/P1 must type-check. Pure STRUCTURE — no
+    prose."""
+    ev = finding.get("evidence") if isinstance(finding.get("evidence"), dict) else {}
+    if ev.get("compare_to"):
+        return True
+    m = ev.get("measure")
+    if isinstance(m, dict) and (m.get("kind") == "run_delta" or m.get("compare_to")):
+        return True
+    ft = ev.get("from_test")
+    if ft and isinstance(tests, list):
+        for t in tests:
+            if not isinstance(t, dict) or t.get("name") != ft:
+                continue
+            tm = t.get("measure")
+            if isinstance(tm, dict) and (tm.get("kind") == "run_delta" or tm.get("compare_to")):
+                return True
+            g = t.get("given")
+            if isinstance(g, dict) and g.get("compare_to"):
+                return True
+    return False
+
+
+def _has_secondary_estimand(ev: dict) -> bool:
+    return any(isinstance(s, dict) and s.get("estimand") for s in (ev.get("secondary") or []))
+
+
+def validate_finding_typing(finding: dict, tests: "list | None" = None) -> list[str]:
+    """P2 (structural) — a finding that carries a STRUCTURED effect/contribution signal
+    must declare ``evidence.estimand`` so the typed guards bind. A1.2/A1.3/A1.4/P1 fire
+    only on DECLARED fields, so an effect finding with no estimand slips every guard —
+    the activation gap. Detected by STRUCTURE, never prose (prose NLP cannot separate
+    "essential for B" from "essential for contamination-free culture"): fires when the
+    finding is backed by a cross-run comparison (``run_delta`` / ``compare_to``) OR
+    carries a ``secondary`` estimand without a primary one, AND declares no
+    ``evidence.estimand``. A plain single-run measurement (not a contribution) and a
+    prose-only statement never fire; an already-typed finding never fires. Returns a
+    message when such a finding is untyped, else []."""
+    if not isinstance(finding, dict):
+        return []
+    ev = finding.get("evidence") if isinstance(finding.get("evidence"), dict) else {}
+    if ev.get("estimand"):
+        return []  # already typed — the estimand/authority/completeness guards bind
+    cross_run = _finding_is_cross_run(finding, tests)
+    partial = _has_secondary_estimand(ev)
+    if not (cross_run or partial):
+        return []
+    trigger = ("a cross-run comparison (run_delta / compare_to)" if cross_run
+               else "a secondary estimand with no primary")
+    return [
+        f"carries {trigger} — a structured effect/contribution claim — but declares no "
+        f"evidence.estimand; declare the estimand (necessity|total_fraction|"
+        f"incremental_effect|flux_attribution) so the estimand (A1.3), authority (A1.4) "
+        f"and completeness (P1) guards can bind; an untyped effect slips every guard"
+    ]
+
+
 def finding_estimand(finding: dict) -> "str | None":
     """The declared estimand of a finding (``evidence.estimand``), or None."""
     ev = (finding or {}).get("evidence")

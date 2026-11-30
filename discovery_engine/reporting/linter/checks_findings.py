@@ -206,6 +206,33 @@ def _check_finding_estimand(ctx: _LintContext) -> None:
             )
 
 
+def _check_finding_untyped_claim(ctx: _LintContext) -> None:
+    """A finding that carries a STRUCTURED effect/contribution signal (a cross-run
+    run_delta/compare_to, or a secondary estimand with no primary) must declare
+    evidence.estimand so the typed guards bind (P2 — close the activation gap: an
+    untyped effect slips A1.3/A1.4/P1). Structural, not prose. Warning by default;
+    promoted to error under ``--strict`` (the publish gate), so existing untyped
+    studies are nudged, not broken."""
+    from discovery_engine.study.estimand import validate_finding_typing
+
+    findings = ctx.spec.get("findings") or []
+    if not isinstance(findings, list):
+        return
+    tests = ctx.spec.get("behavior_tests") or ctx.spec.get("tests") or []
+    level = "error" if getattr(ctx, "strict", False) else "warning"
+    for idx, f in enumerate(findings):
+        if not isinstance(f, dict):
+            continue
+        for msg in validate_finding_typing(f, tests):
+            fid = f.get("id", f"<index-{idx}>")
+            ctx.add(
+                level=level,
+                field_path=f"findings[{idx}].claim_kind",
+                message=f"Finding {fid!r}: {msg}",
+                check="finding_untyped_claim",
+            )
+
+
 def _check_finding_estimand_completeness(ctx: _LintContext) -> None:
     """A typed contribution finding must report the COMPLEMENTARY estimand when the
     study's runs make a materially-different one of the same quantity computable (P1).
@@ -697,6 +724,7 @@ __all__ = [
     '_check_finding_unvalidated_promotion',
     '_check_finding_estimand',
     '_check_finding_estimand_completeness',
+    '_check_finding_untyped_claim',
     '_check_finding_without_figure',
     '_check_finding_without_statement',
     '_check_finding_cites_unknown_bib_key',
