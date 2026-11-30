@@ -463,6 +463,35 @@ def _stage_view(cmd: str, result: dict, inv_spec: dict, studies: dict) -> str:
     return "\n".join(out)
 
 
+def _launch_provenance_check() -> "str | list[str] | None":
+    """Env-gated executable-provenance guard at launch (A1.5). Opt-in via
+    ``DISCOVERY_ENGINE_EXPECT_COMMIT`` / ``DISCOVERY_ENGINE_EXPECT_VERSION`` (or
+    ``DISCOVERY_ENGINE_STRICT_PROVENANCE=1``), so ordinary — possibly dirty — dev
+    runs are never blocked. Warns on every issue and, under strict mode, returns
+    ``"REFUSED"`` so the caller aborts rather than grading with the wrong code."""
+    import os
+    import sys as _sys
+
+    exp_commit = os.environ.get("DISCOVERY_ENGINE_EXPECT_COMMIT")
+    exp_version = os.environ.get("DISCOVERY_ENGINE_EXPECT_VERSION")
+    strict = os.environ.get("DISCOVERY_ENGINE_STRICT_PROVENANCE") == "1"
+    if not (exp_commit or exp_version or strict):
+        return None
+    from discovery_engine.provenance import execution_identity, verify_execution
+    issues = verify_execution(expected_version=exp_version, expected_commit=exp_commit)
+    if not issues:
+        return None
+    ident = execution_identity()
+    for i in issues:
+        print(f"[discovery-engine] provenance issue: {i}", file=_sys.stderr)
+    print(f"[discovery-engine] executing identity: "
+          f"{ident.get('short_commit') or ident['version']} @ {ident['import_path']}", file=_sys.stderr)
+    if strict:
+        print("[discovery-engine] refusing to run under STRICT_PROVENANCE", file=_sys.stderr)
+        return "REFUSED"
+    return issues
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="viva-discover",
@@ -800,6 +829,15 @@ def main(argv: list[str] | None = None) -> int:
     p_band.add_argument("study", help="study slug")
     p_band.add_argument("--json", action="store_true", help="emit the missing-provenance bands as JSON")
 
+    p_prov = sub.add_parser("provenance",
+                            help="print the REAL executing discovery_engine identity (version, import path, "
+                                 "git commit + dirty) for the run manifest, and flag a wrong/dirty/stale import")
+    p_prov.add_argument("--expect-version", help="fail if the running version != this")
+    p_prov.add_argument("--expect-commit", help="fail if the running git commit != this (prefix match)")
+    p_prov.add_argument("--allow-dirty", action="store_true", help="do not flag an uncommitted working tree")
+    p_prov.add_argument("--strict", action="store_true", help="exit non-zero (2) when any provenance issue is found")
+    p_prov.add_argument("--json", action="store_true", help="emit the execution identity as JSON")
+
     p_linkage = sub.add_parser("linkage",
                                help="the workspace linkage graph (nodes + edges): investigations, studies, "
                                     "sources, observables and the edges between them — the engine-pure core "
@@ -856,6 +894,34 @@ def main(argv: list[str] | None = None) -> int:
                             "viva_catalog / viva_marketplace package data)")
 
     args = parser.parse_args(argv)
+
+    # A1.5: executable-provenance launch guard (env-gated; see _launch_provenance_check).
+    if _launch_provenance_check() == "REFUSED":
+        return 2
+
+    if args.cmd == "provenance":
+        import json as _json
+        import sys as _sys
+        from discovery_engine.provenance import execution_identity, verify_execution
+        ident = execution_identity()
+        issues = verify_execution(expected_version=args.expect_version,
+                                  expected_commit=args.expect_commit,
+                                  allow_dirty=args.allow_dirty)
+        if args.json:
+            print(_json.dumps({"identity": ident, "issues": issues}, indent=2))
+        else:
+            print(f"discovery_engine {ident['version']}  ({ident['source']})")
+            print(f"  import_path: {ident['import_path']}")
+            if ident.get("commit"):
+                print(f"  commit: {ident['short_commit']}{' (dirty)' if ident.get('dirty') else ''}"
+                      f"  branch: {ident.get('branch', '?')}")
+            print(f"  python: {ident['python']}")
+            for i in issues:
+                print(f"  ⚠ {i}", file=_sys.stderr)
+            if not issues:
+                print("  provenance: clean")
+        return 2 if (issues and args.strict) else 0
+
     ws = Path(args.workspace).resolve()
 
     if args.cmd == "ecosystem-refresh":

@@ -181,6 +181,31 @@ def _check_finding_unvalidated_promotion(ctx: _LintContext) -> None:
             )
 
 
+def _check_finding_estimand(ctx: _LintContext) -> None:
+    """A finding's effect-size claim must declare a valid estimand and, if it
+    claims necessity, support it (A1.3). A contribution estimand
+    (total_fraction / incremental_effect / flux_attribution) must never be
+    reported as necessity, and the three contribution estimands are distinct
+    quantities. Error (blocking): an unsound quantitative claim is a correctness
+    problem, not a style nit."""
+    from discovery_engine.study.estimand import validate_finding_estimand
+
+    findings = ctx.spec.get("findings") or []
+    if not isinstance(findings, list):
+        return
+    for idx, f in enumerate(findings):
+        if not isinstance(f, dict):
+            continue
+        for msg in validate_finding_estimand(f):
+            fid = f.get("id", f"<index-{idx}>")
+            ctx.add(
+                level="error",
+                field_path=f"findings[{idx}].evidence.estimand",
+                message=f"Finding {fid!r}: {msg}",
+                check="finding_estimand_unsound",
+            )
+
+
 def _check_finding_without_statement(ctx: _LintContext) -> None:
     """A finding with no `statement` renders as '(no statement)' in the report
     and produces an empty Key-takeaways bullet. Every finding must carry a
@@ -643,6 +668,7 @@ __all__ = [
     '_check_decide_phase_missing_findings',
     '_check_finding_without_evidence',
     '_check_finding_unvalidated_promotion',
+    '_check_finding_estimand',
     '_check_finding_without_figure',
     '_check_finding_without_statement',
     '_check_finding_cites_unknown_bib_key',

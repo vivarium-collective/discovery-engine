@@ -57,6 +57,7 @@ CHECKS = (
     "decide_phase_missing_findings",
     "finding_without_evidence",
     "finding_unvalidated_promotion",
+    "finding_estimand_unsound",
     # Empty finding statement renders as "(no statement)" + an empty Key-takeaways
     # bullet (dnaa-replication 2026-06-07). Error: every finding must be filled in.
     "finding_without_statement",
@@ -215,6 +216,7 @@ _CHECK_FUNCTIONS = (
     _check_decide_phase_missing_findings,
     _check_finding_without_evidence,
     _check_finding_unvalidated_promotion,
+    _check_finding_estimand,
     _check_finding_without_figure,
     _check_finding_without_statement,
     _check_finding_cites_unknown_bib_key,
