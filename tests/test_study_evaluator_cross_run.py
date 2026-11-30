@@ -55,6 +55,65 @@ def test_run_delta_metrics():
     assert abs(se._run_delta(a, b, "index", "rmse") - (25 / 3) ** 0.5) < 1e-9
 
 
+# ── A1.1: signed contrasts ───────────────────────────────────────────────────
+
+def test_run_delta_signed_metrics_keep_direction():
+    # primary > compare → signed metrics are POSITIVE (primary − compare)
+    a = _series([0, 1, 2], [0, 0, 5])   # treatment
+    b = _series([0, 1, 2], [0, 3, 1])   # reference; signed s = [0, -3, 4]
+    assert se._run_delta(a, b, "index", "final_signed_diff") == 4.0
+    assert abs(se._run_delta(a, b, "index", "mean_signed_diff") - (1 / 3)) < 1e-9
+    # most extreme signed point is +4 (|4| > |-3|), sign preserved
+    assert se._run_delta(a, b, "index", "max_signed_diff") == 4.0
+
+
+def test_run_delta_signed_reverses_sign_but_abs_does_not():
+    # THE A1.1 property: swapping treatment↔reference negates every SIGNED metric
+    # while every UNSIGNED metric is unchanged (direction-blind, back-compat).
+    a = _series([0, 1, 2], [0, 0, 5])
+    b = _series([0, 1, 2], [0, 3, 1])
+    for m in ("final_signed_diff", "mean_signed_diff", "max_signed_diff"):
+        fwd = se._run_delta(a, b, "index", m)
+        rev = se._run_delta(b, a, "index", m)
+        assert fwd == -rev and fwd != 0, m
+    for m in ("final_abs_diff", "mean_abs_diff", "max_abs_diff", "rmse"):
+        assert se._run_delta(a, b, "index", m) == se._run_delta(b, a, "index", m), m
+
+
+def _signed_xrun_test(metric, op=">=", value=1.0):
+    return {
+        "name": "treatment-exceeds-reference",
+        "given": {"compare_to": {"run": "reference"}},
+        "measure": {"kind": "run_delta", "of": {"readout": "obs.y"},
+                    "align": "index", "metric": metric},
+        "pass_if": {"op": op, "value": value},
+    }
+
+
+def test_run_delta_signed_directional_passes_correct_fails_reversed():
+    # Directional claim: treatment's final y exceeds reference's by >= 1.0.
+    treat = FakeReader({"obs.y": _series([0, 1, 2], [1.0, 2.0, 5.0])})
+    ref = FakeReader({"obs.y": _series([0, 1, 2], [1.0, 1.0, 1.0])})
+    t = _signed_xrun_test("final_signed_diff")
+    # correct direction (treatment primary): 5 − 1 = +4 >= 1 → PASS
+    out = se.evaluate_test(t, treat, run_opener=lambda sel: ref)
+    assert out["result"] == "PASS" and out["evaluated_by"] == "code"
+    # reversed (reference as treatment): 1 − 5 = −4, not >= 1 → FAIL
+    out_rev = se.evaluate_test(t, ref, run_opener=lambda sel: treat)
+    assert out_rev["result"] == "FAIL"
+
+
+def test_run_delta_unsigned_directional_is_direction_blind():
+    # Same fixtures, legacy unsigned metric: |5−1| == |1−5| == 4 >= 1 BOTH ways.
+    # Documents why a directional claim needs a signed metric — and that legacy
+    # unsigned tests keep their (direction-blind) result unchanged.
+    treat = FakeReader({"obs.y": _series([0, 1, 2], [1.0, 2.0, 5.0])})
+    ref = FakeReader({"obs.y": _series([0, 1, 2], [1.0, 1.0, 1.0])})
+    t = _signed_xrun_test("final_abs_diff")
+    assert se.evaluate_test(t, treat, run_opener=lambda sel: ref)["result"] == "PASS"
+    assert se.evaluate_test(t, ref, run_opener=lambda sel: treat)["result"] == "PASS"
+
+
 def test_run_delta_non_overlapping_time_is_none():
     a = _series([0, 1, 2], [1, 1, 1])
     b = _series([10, 11, 12], [1, 1, 1])
