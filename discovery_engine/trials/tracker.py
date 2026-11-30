@@ -729,8 +729,9 @@ def render_tracker_html(data: dict, *, refresh_seconds: int = 0) -> str:
   .ovbasis{{grid-column:2/4;font-size:.69rem;color:var(--faint);margin-top:-3px}}
   .gapmv{{font-size:.8rem;color:var(--muted);border-left:2px solid var(--accent);padding:5px 0 5px 11px;margin:10px 0 0}}
   /* frameworks + arc */
-  .fw{{display:flex;justify-content:space-between;gap:12px;padding:8px 0;border-bottom:1px solid var(--line);font-size:.86rem}}
-  .fwr{{color:var(--muted);font-size:.74rem;white-space:nowrap;align-self:center}}
+  .fw{{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;padding:8px 0;border-bottom:1px solid var(--line);font-size:.86rem}}
+  .fwn{{flex:1 1 58%;min-width:0;overflow-wrap:break-word}}
+  .fwr{{flex:0 1 42%;min-width:0;text-align:right;color:var(--muted);font-size:.74rem;overflow-wrap:break-word}}
   .fw.ref .fwn{{text-decoration:line-through;text-decoration-color:var(--c-inc);color:var(--muted)}}
   .fw.ref .fwr{{color:var(--c-inc);font-weight:600}}
   .arcs{{border-left:2px solid var(--accent);padding:3px 0 3px 11px;margin-bottom:10px}}
@@ -932,10 +933,17 @@ def render_tracker_html(data: dict, *, refresh_seconds: int = 0) -> str:
   function showTab(id){{
     document.querySelectorAll('.tab').forEach(t => t.classList.toggle('on', t.dataset.tab === id));
     document.querySelectorAll('.tabpane').forEach(p => p.hidden = (p.id !== id));
+    try {{ localStorage.setItem('trk-tab', id); }} catch(e) {{}}
   }}
-  document.querySelectorAll('.tab').forEach(t => t.onclick = () => {{ showTab(t.dataset.tab); try {{ location.hash = t.dataset.tab; }} catch(e) {{}} }});
-  const h = (location.hash || '').replace('#', '');
-  if (h && document.getElementById(h)) showTab(h);
+  document.querySelectorAll('.tab').forEach(t => t.onclick = () => showTab(t.dataset.tab));
+  // restore the active tab across auto-refreshes: localStorage first (survives meta-refresh), then #hash
+  try {{
+    const saved = localStorage.getItem('trk-tab');
+    const h = (location.hash || '').replace('#', '');
+    const want = (saved && document.getElementById(saved)) ? saved
+               : (h && document.getElementById(h)) ? h : null;
+    if (want) showTab(want);
+  }} catch(e) {{}}
   const active = {{source: 'all', kind: 'all'}};
   function match(el){{
     const okS = active.source === 'all' || el.dataset.source === active.source;
