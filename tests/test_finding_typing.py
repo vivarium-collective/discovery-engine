@@ -42,9 +42,45 @@ def test_descriptive_finding_without_claim_passes():
 
 
 def test_incidental_required_word_does_not_fire():
-    # "required" is not a curated claim term — an innocuous usage must not fire
+    # "required" without a copula + "for <outcome>" construction is methods prose
     assert validate_finding_typing(
         {"statement": "The simulation required 48 h to reach steady state."}) == []
+
+
+# -- precision: analyst's realistic incidental-prose false positives (must NOT fire) --
+
+_INCIDENTAL_PROSE = [
+    "Sufficient biomass accumulated by 24 h.",
+    "The necessary controls were included in every run.",
+    "Cells were grown in essential medium at 37 C.",
+    "Author contribution: all authors reviewed the manuscript.",
+    "The lab responsible for the assay reported the values.",
+    "This accounts for the observed lag in the growth curve.",
+    "A sufficient number of replicates (n=6) were performed.",
+    "It is essential to note the single-seed caveat.",
+]
+
+
+def test_incidental_prose_does_not_false_positive():
+    for s in _INCIDENTAL_PROSE:
+        assert validate_finding_typing({"statement": s}) == [], f"false positive on: {s!r}"
+
+
+# -- recall: genuine claims by construction (must fire when untyped) --------
+
+_CLAIM_PROSE = [
+    "M is necessary for B.",
+    "M is essential for butyrate formation.",
+    "The X-route contributes ~51% of B production.",
+    "The acetate route is responsible for 61% of the stimulation.",
+    "Strain B is competitively superior.",
+    "F. prausnitzii outcompetes B. adolescentis on glucose.",
+]
+
+
+def test_genuine_claims_fire_when_untyped():
+    for s in _CLAIM_PROSE:
+        assert validate_finding_typing({"statement": s}), f"missed claim: {s!r}"
 
 
 # -- the linter check (level + strict promotion) ----------------------------

@@ -27,15 +27,43 @@ CONTRIBUTION_ESTIMANDS = frozenset({"total_fraction", "incremental_effect", "flu
 ALL_ESTIMANDS = CONTRIBUTION_ESTIMANDS | {"necessity"}
 
 
-#: Claim language that an A1.3/A1.4/P1 guard is meant to check — necessity,
-#: contribution/attribution, and competitive-superiority claims. Curated to
-#: low-noise terms so a finding's prose claim is flagged for typing without
-#: firing on incidental words.
-_CLAIM_LANGUAGE_RE = re.compile(
-    r"\b(?:necessary|necessit\w*|essential|indispensable|sufficient|"
-    r"contributes?|contribution|attributable|responsible for|accounts? for|"
-    r"share of (?:the )?total|outcompet\w*|competitively superior|the fitter)\b",
+# A claim is detected by its CONSTRUCTION, not a bare word, so ubiquitous non-claim
+# prose ("sufficient biomass", "necessary controls", "author contribution", "accounts
+# for the lag", "lab responsible for the assay") does NOT fire — critical, since this
+# is an ERROR under --strict (the same false-positive-credibility principle as P1).
+#: necessity/sufficiency: a copula + the adjective + a "for <outcome>" binding
+#: ("<factor> IS necessary FOR <outcome>"), not the bare adjective.
+_NECESSITY_CLAIM_RE = re.compile(
+    r"\b(?:is|are|was|were|be|being|remains?|appears?|proved?|proven|seems?)\s+"
+    r"(?:\w+\s+){0,2}?(?:necessary|essential|indispensable|sufficient|required)\b"
+    r"[^.]{0,25}?\bfor\b",
     re.I)
+#: contribution as a VERB construction ("<factor> contributes / is responsible for …")
+_CONTRIB_VERB_RE = re.compile(
+    r"\b(?:contributes?\b|contribute to\b|(?:is|are|was|were)\s+responsible for\b|"
+    r"attributable to\b)",
+    re.I)
+#: contribution words that fire only when QUANTITATIVE (a number/percent nearby)
+_CONTRIB_QUANT_RE = re.compile(
+    r"\b(?:contribut\w*|accounts? for|responsible for|attributable|share of)\b", re.I)
+_NEARBY_NUMBER_RE = re.compile(r"[\d%]")
+#: competitive superiority — already specific constructions
+_SUPERIORITY_RE = re.compile(
+    r"\b(?:outcompet\w*|competitively superior|the fitter(?:\b| strain))\b", re.I)
+
+
+def _statement_makes_claim(statement: str) -> bool:
+    """True if the prose makes a necessity / (quantitative or verb) contribution /
+    superiority CLAIM — by construction, not a bare word (high precision)."""
+    if _NECESSITY_CLAIM_RE.search(statement) or _SUPERIORITY_RE.search(statement):
+        return True
+    if _CONTRIB_VERB_RE.search(statement):
+        return True
+    for m in _CONTRIB_QUANT_RE.finditer(statement):  # noun forms only when quantitative
+        window = statement[max(0, m.start() - 25): m.end() + 25]
+        if _NEARBY_NUMBER_RE.search(window):
+            return True
+    return False
 
 
 def validate_finding_typing(finding: dict) -> list[str]:
@@ -43,12 +71,14 @@ def validate_finding_typing(finding: dict) -> list[str]:
     CLAIM must declare ``claim_kind`` (and, for a quantitative claim, ``evidence.
     estimand``) so the typed guards can bind. A1.2/A1.3/A1.4/P1 all fire only on
     DECLARED fields, so an untyped claim in prose slips EVERY guard — this is the
-    activation gap. Returns a message when a claim-making finding is untyped, else []
-    (a descriptive finding with no such claim, or one already typed, never fires)."""
+    activation gap. The claim is detected by CONSTRUCTION (copula + "necessary … for",
+    a contribution verb or a quantitative contribution, a specific superiority phrase),
+    so incidental prose never fires. Returns a message when a claim-making finding is
+    untyped, else [] (a descriptive finding, or one already typed, never fires)."""
     if not isinstance(finding, dict):
         return []
     statement = str(finding.get("statement") or "")
-    if not _CLAIM_LANGUAGE_RE.search(statement):
+    if not _statement_makes_claim(statement):
         return []
     ev = finding.get("evidence") if isinstance(finding.get("evidence"), dict) else {}
     if finding.get("claim_kind") or ev.get("estimand"):
