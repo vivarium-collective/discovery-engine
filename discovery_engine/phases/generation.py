@@ -201,9 +201,63 @@ def validate_request(doc: dict) -> None:
         raise ValueError(f"invalid generation_request: {e.message}") from e
 
 
+# The generation-result contract version the engine applies. The filler reads it
+# (env var VIVA_GENERATION_RESULT_CONTRACT, set when the engine shells out) and emits
+# the matching schema. Bump when generation-result.schema.json changes shape.
+GENERATION_RESULT_CONTRACT_VERSION = "1"
+VIVA_GENERATION_RESULT_CONTRACT_ENV = "VIVA_GENERATION_RESULT_CONTRACT"
+
+# Benign request-echo keys a filler may include (the engine already knows them — it
+# sent the request), dropped rather than rejected so a slightly-chatty filler still
+# applies. Anything else unknown is drift and must be surfaced LOUDLY, not dropped.
+_RESULT_REQUEST_ECHO_KEYS = ("produces", "target", "kind", "id")
+
+
+def _result_contract_keys() -> set[str]:
+    return set(_schema("generation-result.schema.json").get("properties", {}))
+
+
+def normalize_result(doc: dict) -> dict:
+    """Coerce a filler's generation-result toward the engine's contract, LOUDLY.
+
+    The filler is an EMIT-ONLY seam: it prints a GenerationResult and the ENGINE
+    applies it. A filler that drifts from the contract (a newer skill emitting extra
+    top-level keys, e.g. ``produces``/``result``/``target``) otherwise hit the raw
+    jsonschema ``additionalProperties`` reject — opaque, and indistinguishable from a
+    genuinely malformed artifact (a trust gap, cf. TRACE-010/012/013). This:
+
+    * drops benign request-echo keys the engine already knows (it sent the request);
+    * raises a LOUD, specific error naming any remaining unknown key(s), the contract
+      version, and the remedy — never silently drops or opaquely rejects.
+
+    Returns the normalized doc (unknown keys → raise). Pure; no I/O beyond the schema.
+    """
+    if not isinstance(doc, dict):
+        return doc
+    allowed = _result_contract_keys()
+    out = {k: v for k, v in doc.items()
+           if not (k in _RESULT_REQUEST_ECHO_KEYS and k not in allowed)}
+    unknown = sorted(k for k in out if k not in allowed)
+    if unknown:
+        raise ValueError(
+            f"generation-result has unknown key(s) {unknown} not in the engine's "
+            f"generation-result contract v{GENERATION_RESULT_CONTRACT_VERSION} "
+            f"(allowed: {sorted(allowed)}). The filler is emitting a different "
+            f"contract — update it to EMIT ONLY the v{GENERATION_RESULT_CONTRACT_VERSION} "
+            f"schema (request_id + artifact + filler/rationale/confidence/status/"
+            f"applied_to) and let the ENGINE apply it (do not write to disk). The engine "
+            f"advertises its version in ${VIVA_GENERATION_RESULT_CONTRACT_ENV}."
+        )
+    return out
+
+
 def validate_result(doc: dict) -> None:
-    """Raise ``ValueError`` if ``doc`` doesn't satisfy generation-result.schema.json."""
+    """Raise ``ValueError`` if ``doc`` doesn't satisfy generation-result.schema.json.
+
+    Normalizes first (:func:`normalize_result`) so drift surfaces as a specific,
+    actionable message rather than an opaque ``additionalProperties`` reject."""
     import jsonschema
+    doc = normalize_result(doc)
     try:
         jsonschema.validate(json.loads(json.dumps(doc, default=str)),
                             _schema("generation-result.schema.json"))
