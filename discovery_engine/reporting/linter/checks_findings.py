@@ -233,6 +233,33 @@ def _check_finding_untyped_claim(ctx: _LintContext) -> None:
             )
 
 
+def _check_finding_numeric_sanity(ctx: _LintContext) -> None:
+    """Recompute a finding's declared estimand from the run and flag an asserted value
+    that materially disagrees (P3 — "right label, wrong number"; A1.3 checks the label,
+    never the number). Warning by default; promoted to error under ``--strict`` (the
+    publish gate). Only fires when the estimand is cleanly recomputable from what's in
+    hand (an incremental from the ablation run, or a share with declared
+    component+total), so existing studies are nudged, not broken."""
+    from discovery_engine.study.estimand import validate_finding_numeric_sanity
+
+    findings = ctx.spec.get("findings") or []
+    if not isinstance(findings, list):
+        return
+    runs = ctx.spec.get("runs") or []
+    level = "error" if getattr(ctx, "strict", False) else "warning"
+    for idx, f in enumerate(findings):
+        if not isinstance(f, dict):
+            continue
+        for msg in validate_finding_numeric_sanity(f, runs):
+            fid = f.get("id", f"<index-{idx}>")
+            ctx.add(
+                level=level,
+                field_path=f"findings[{idx}].evidence.observed",
+                message=f"Finding {fid!r}: {msg}",
+                check="finding_estimand_numeric_mismatch",
+            )
+
+
 def _check_finding_estimand_completeness(ctx: _LintContext) -> None:
     """A typed contribution finding must report the COMPLEMENTARY estimand when the
     study's runs make a materially-different one of the same quantity computable (P1).
@@ -724,6 +751,7 @@ __all__ = [
     '_check_finding_unvalidated_promotion',
     '_check_finding_estimand',
     '_check_finding_estimand_completeness',
+    '_check_finding_numeric_sanity',
     '_check_finding_untyped_claim',
     '_check_finding_without_figure',
     '_check_finding_without_statement',

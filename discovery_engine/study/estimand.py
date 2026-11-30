@@ -334,3 +334,53 @@ def validate_finding_completeness(finding: dict, runs: list, tolerance: float = 
         f"denominators — report BOTH (e.g. in evidence.secondary) or state which the "
         f"question asks for."
     ]
+
+
+def validate_finding_numeric_sanity(finding: dict, runs: list, tolerance: float = 0.1) -> list[str]:
+    """P3 — recompute the finding's declared estimand from the run's own outcomes and
+    flag an asserted value that materially disagrees ("right label, wrong number", or a
+    mislabeled estimand). The existing A1.3 check validates the estimand LABEL + that
+    necessity is supported, but never re-derives the NUMBER — so a wrong value under a
+    correct label passes. This recomputes what is cleanly run-derivable and compares:
+
+    * ``incremental_effect`` — ``(baseline - ablation) / baseline`` from the ablation
+      run (:func:`ablation_incremental`, the same computation P1 uses);
+    * a share (``flux_attribution`` / ``total_fraction``) — ``component / total`` ONLY
+      when the finding declares both explicitly (``evidence.component`` + ``evidence.
+      total``), since the component cannot be inferred from a total alone.
+
+    Skips (returns []) when the finding is untyped, carries no numeric ``observed``, or
+    the estimand is not recomputable from what is in hand (back-compat; no false flag).
+    """
+    if not isinstance(finding, dict):
+        return []
+    est = finding_estimand(finding)
+    if est not in CONTRIBUTION_ESTIMANDS:
+        return []
+    ev = finding.get("evidence") if isinstance(finding.get("evidence"), dict) else {}
+    observed = ev.get("observed")
+    if not isinstance(observed, (int, float)) or isinstance(observed, bool):
+        return []
+    runs = runs if isinstance(runs, list) else []
+    recomputed = None
+    how = None
+    if est == "incremental_effect":
+        quantity = _resolve_quantity(finding, runs)
+        recomputed = ablation_incremental(runs, quantity)
+        how = f"(baseline-ablation)/baseline of {quantity!r}"
+    elif est in ("flux_attribution", "total_fraction"):
+        comp, total = ev.get("component"), ev.get("total")
+        if (isinstance(comp, (int, float)) and not isinstance(comp, bool)
+                and isinstance(total, (int, float)) and not isinstance(total, bool) and total):
+            recomputed = comp / total
+            how = "component/total"
+    if recomputed is None:
+        return []
+    if abs(float(observed) - recomputed) <= tolerance:
+        return []
+    return [
+        f"numeric mismatch: asserts {est}={observed} but recomputing {how} from the run "
+        f"gives {round(recomputed, 4)} (|delta|={round(abs(float(observed) - recomputed), 4)} "
+        f"> {tolerance}) — a wrong value under a correct label, or a mislabeled estimand. "
+        f"Recheck the number against the run."
+    ]
