@@ -76,6 +76,7 @@ CHECKS = (
     "status_claims_done_no_runs_recorded",
     # Future-proofing: study has runs but none persisted via an emitter
     "runs_without_emitter",
+    "run_reuse_invalidated",
     # A passed study that hedges its conclusion ("should"/"likely"/"seems") —
     # the wording symptom of a claim resting on something other than evidence.
     "hedged_verdict_when_passed",
@@ -236,6 +237,7 @@ _CHECK_FUNCTIONS = (
     _check_study_missing_tests,
     _check_study_claim_empty,
     _check_runs_without_emitter,
+    _check_run_reuse_invalidated,
     _check_reviewer_clarity_ambiguities,
     _check_viz_stale_vs_latest_run,
     _check_narrative_spine_completeness,
