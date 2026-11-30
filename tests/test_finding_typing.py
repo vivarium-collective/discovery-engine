@@ -1,10 +1,11 @@
-"""P2 — require typed findings (close the activation gap).
+"""P2 — require typed findings (close the activation gap), STRUCTURAL trigger.
 
-A1.2/A1.3/A1.4/P1 all fire only on DECLARED fields, so a necessity/contribution/
-superiority claim written in prose with no ``claim_kind`` / ``evidence.estimand``
-slips every guard. This check flags such an untyped claim (warning; error under
-``--strict``), so the typed guards actually bind on real records. A descriptive
-finding with no such claim never fires, so existing studies are nudged, not broken.
+A1.2/A1.3/A1.4/P1 fire only on DECLARED fields, so an effect/contribution finding with
+no ``evidence.estimand`` slips every guard. Prose NLP can't separate a genuine claim
+from methods/stats prose ("essential for contamination-free culture", "accounts for
+60% of the variance") — it won't converge — so the trigger is STRUCTURAL: a finding
+backed by a cross-run comparison (``run_delta`` / ``compare_to``) or carrying a
+secondary estimand without a primary, and declaring no estimand. Prose never fires.
 """
 from pathlib import Path
 
@@ -12,85 +13,81 @@ from discovery_engine.study.estimand import validate_finding_typing
 from discovery_engine.reporting.linter.checks_findings import _check_finding_untyped_claim
 from discovery_engine.reporting.linter.context import _LintContext
 
-
-# -- the helper -------------------------------------------------------------
-
-def test_necessity_claim_untyped_flagged():
-    assert validate_finding_typing({"statement": "M is necessary for B."})
+_RUN_DELTA_TESTS = [{"name": "t_delta", "measure": {"kind": "run_delta"},
+                     "given": {"run": "baseline", "compare_to": {"run": "variant"}}}]
+_SINGLE_RUN_TESTS = [{"name": "t_single", "measure": {"kind": "generation_average", "path": "xb"}}]
 
 
-def test_contribution_claim_untyped_flagged():
-    assert validate_finding_typing({"statement": "The X-route contributes ~51% of B production."})
+# -- POSITIVE: structured effect/contribution finding, untyped -> fire -------
+
+def test_compare_to_on_evidence_untyped_fires():
+    f = {"id": "f", "statement": "The X-route contribution.",
+         "evidence": {"compare_to": {"run": "x_deleted"}}}
+    assert validate_finding_typing(f)
 
 
-def test_superiority_claim_untyped_flagged():
-    assert validate_finding_typing({"statement": "Strain B is competitively superior."})
+def test_from_test_run_delta_untyped_fires():
+    f = {"id": "f", "statement": "FOS exceeds starch.", "evidence": {"from_test": "t_delta"}}
+    assert validate_finding_typing(f, _RUN_DELTA_TESTS)
 
 
-def test_typed_via_claim_kind_passes():
-    assert validate_finding_typing({"statement": "M is necessary for B.", "claim_kind": "necessity"}) == []
+def test_embedded_run_delta_measure_untyped_fires():
+    f = {"id": "f", "evidence": {"measure": {"kind": "run_delta"}}}
+    assert validate_finding_typing(f)
 
 
-def test_typed_via_estimand_passes():
-    assert validate_finding_typing(
-        {"statement": "X-route contributes.", "evidence": {"estimand": "flux_attribution"}}) == []
+def test_secondary_estimand_without_primary_fires():
+    f = {"id": "f", "evidence": {"secondary": [{"estimand": "incremental_effect", "observed": 0.6}]}}
+    assert validate_finding_typing(f)
 
 
-def test_descriptive_finding_without_claim_passes():
-    assert validate_finding_typing(
-        {"statement": "Butyrate reached 8.4 mM, within the expected band."}) == []
+# -- NEGATIVE: typed, single-run, or prose-only -> never fire ----------------
+
+def test_already_typed_passes():
+    f = {"id": "f", "evidence": {"from_test": "t_delta", "estimand": "incremental_effect"}}
+    assert validate_finding_typing(f, _RUN_DELTA_TESTS) == []
 
 
-def test_incidental_required_word_does_not_fire():
-    # "required" without a copula + "for <outcome>" construction is methods prose
-    assert validate_finding_typing(
-        {"statement": "The simulation required 48 h to reach steady state."}) == []
+def test_single_run_measurement_passes():
+    # a plain single-run readout vs a band is a measurement, not a contribution claim
+    f = {"id": "f", "statement": "Butyrate reached 8.4 mM within the expected band.",
+         "evidence": {"from_test": "t_single", "observed": 8.4}}
+    assert validate_finding_typing(f, _SINGLE_RUN_TESTS) == []
 
 
-# -- precision: analyst's realistic incidental-prose false positives (must NOT fire) --
-
-_INCIDENTAL_PROSE = [
-    "Sufficient biomass accumulated by 24 h.",
-    "The necessary controls were included in every run.",
-    "Cells were grown in essential medium at 37 C.",
-    "Author contribution: all authors reviewed the manuscript.",
-    "The lab responsible for the assay reported the values.",
-    "This accounts for the observed lag in the growth curve.",
-    "A sufficient number of replicates (n=6) were performed.",
-    "It is essential to note the single-seed caveat.",
-]
+def test_prose_only_claim_without_structure_does_not_fire():
+    # the whole point of the structural pivot: prose with no structured effect is out of
+    # scope (not what the downstream guards act on), so it never fires.
+    f = {"id": "f", "statement": "M is necessary for B and strain B is competitively superior."}
+    assert validate_finding_typing(f) == []
 
 
-def test_incidental_prose_does_not_false_positive():
-    for s in _INCIDENTAL_PROSE:
-        assert validate_finding_typing({"statement": s}) == [], f"false positive on: {s!r}"
+def test_analyst_incidental_prose_never_fires():
+    # the realistic non-claim sentences that broke the prose detector — all have NO
+    # structured cross-run signal, so the structural trigger is silent on every one.
+    incidental = [
+        "Sterile technique is essential for contamination-free culture.",
+        "The buffer is essential for maintaining pH.",
+        "Replicates are necessary for a reliable estimate.",
+        "Incubation was required for 48 h before harvest.",
+        "These results contribute to our understanding of the pathway.",
+        "The authors are responsible for the final analysis.",
+        "The first principal component accounts for 60% of the variance.",
+        "A sufficient number of replicates (n=6) were performed.",
+    ]
+    for s in incidental:
+        assert validate_finding_typing({"id": "f", "statement": s}) == [], f"fired on: {s!r}"
 
 
-# -- recall: genuine claims by construction (must fire when untyped) --------
-
-_CLAIM_PROSE = [
-    "M is necessary for B.",
-    "M is essential for butyrate formation.",
-    "The X-route contributes ~51% of B production.",
-    "The acetate route is responsible for 61% of the stimulation.",
-    "Strain B is competitively superior.",
-    "F. prausnitzii outcompetes B. adolescentis on glucose.",
-]
-
-
-def test_genuine_claims_fire_when_untyped():
-    for s in _CLAIM_PROSE:
-        assert validate_finding_typing({"statement": s}), f"missed claim: {s!r}"
-
-
-# -- the linter check (level + strict promotion) ----------------------------
+# -- linter check: level + strict promotion + wiring ------------------------
 
 def _ctx(spec, strict=False):
     return _LintContext(ws_root=Path("/x"), slug="s", spec=spec, strict=strict)
 
 
-def test_check_warns_by_default_and_errors_under_strict():
-    spec = {"name": "s", "findings": [{"id": "f1", "statement": "M is necessary for B."}]}
+def test_check_warns_by_default_errors_under_strict():
+    spec = {"name": "s", "behavior_tests": _RUN_DELTA_TESTS,
+            "findings": [{"id": "f1", "statement": "effect", "evidence": {"from_test": "t_delta"}}]}
     ctx = _ctx(spec)
     _check_finding_untyped_claim(ctx)
     hits = [f for f in ctx.findings if f.check == "finding_untyped_claim"]
@@ -102,10 +99,11 @@ def test_check_warns_by_default_and_errors_under_strict():
     assert len(hits_s) == 1 and hits_s[0].level == "error"
 
 
-def test_check_silent_on_typed_and_descriptive():
-    spec = {"name": "s", "findings": [
-        {"id": "typed", "statement": "M is necessary.", "claim_kind": "necessity"},
-        {"id": "desc", "statement": "Butyrate reached 8.4 mM within band."},
+def test_check_silent_on_typed_and_single_run():
+    spec = {"name": "s", "behavior_tests": _RUN_DELTA_TESTS + _SINGLE_RUN_TESTS, "findings": [
+        {"id": "typed", "evidence": {"from_test": "t_delta", "estimand": "incremental_effect"}},
+        {"id": "single", "evidence": {"from_test": "t_single", "observed": 8.4}},
+        {"id": "prose", "statement": "M is necessary for B."},
     ]}
     ctx = _ctx(spec)
     _check_finding_untyped_claim(ctx)

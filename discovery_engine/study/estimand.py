@@ -27,68 +27,64 @@ CONTRIBUTION_ESTIMANDS = frozenset({"total_fraction", "incremental_effect", "flu
 ALL_ESTIMANDS = CONTRIBUTION_ESTIMANDS | {"necessity"}
 
 
-# A claim is detected by its CONSTRUCTION, not a bare word, so ubiquitous non-claim
-# prose ("sufficient biomass", "necessary controls", "author contribution", "accounts
-# for the lag", "lab responsible for the assay") does NOT fire — critical, since this
-# is an ERROR under --strict (the same false-positive-credibility principle as P1).
-#: necessity/sufficiency: a copula + the adjective + a "for <outcome>" binding
-#: ("<factor> IS necessary FOR <outcome>"), not the bare adjective.
-_NECESSITY_CLAIM_RE = re.compile(
-    r"\b(?:is|are|was|were|be|being|remains?|appears?|proved?|proven|seems?)\s+"
-    r"(?:\w+\s+){0,2}?(?:necessary|essential|indispensable|sufficient|required)\b"
-    r"[^.]{0,25}?\bfor\b",
-    re.I)
-#: contribution as a VERB construction ("<factor> contributes / is responsible for …")
-_CONTRIB_VERB_RE = re.compile(
-    r"\b(?:contributes?\b|contribute to\b|(?:is|are|was|were)\s+responsible for\b|"
-    r"attributable to\b)",
-    re.I)
-#: contribution words that fire only when QUANTITATIVE (a number/percent nearby)
-_CONTRIB_QUANT_RE = re.compile(
-    r"\b(?:contribut\w*|accounts? for|responsible for|attributable|share of)\b", re.I)
-_NEARBY_NUMBER_RE = re.compile(r"[\d%]")
-#: competitive superiority — already specific constructions
-_SUPERIORITY_RE = re.compile(
-    r"\b(?:outcompet\w*|competitively superior|the fitter(?:\b| strain))\b", re.I)
-
-
-def _statement_makes_claim(statement: str) -> bool:
-    """True if the prose makes a necessity / (quantitative or verb) contribution /
-    superiority CLAIM — by construction, not a bare word (high precision)."""
-    if _NECESSITY_CLAIM_RE.search(statement) or _SUPERIORITY_RE.search(statement):
+def _finding_is_cross_run(finding: dict, tests: "list | None") -> bool:
+    """True if the finding is backed by a CROSS-RUN comparison — a ``run_delta`` measure
+    or a ``compare_to`` — on the finding's evidence, its embedded measure, or the test
+    it cites (``evidence.from_test`` resolved against the study's behavior_tests). A
+    cross-run comparison IS an effect/contribution claim (the effect of one run vs
+    another), so it is exactly what A1.3/A1.4/P1 must type-check. Pure STRUCTURE — no
+    prose."""
+    ev = finding.get("evidence") if isinstance(finding.get("evidence"), dict) else {}
+    if ev.get("compare_to"):
         return True
-    if _CONTRIB_VERB_RE.search(statement):
+    m = ev.get("measure")
+    if isinstance(m, dict) and (m.get("kind") == "run_delta" or m.get("compare_to")):
         return True
-    for m in _CONTRIB_QUANT_RE.finditer(statement):  # noun forms only when quantitative
-        window = statement[max(0, m.start() - 25): m.end() + 25]
-        if _NEARBY_NUMBER_RE.search(window):
-            return True
+    ft = ev.get("from_test")
+    if ft and isinstance(tests, list):
+        for t in tests:
+            if not isinstance(t, dict) or t.get("name") != ft:
+                continue
+            tm = t.get("measure")
+            if isinstance(tm, dict) and (tm.get("kind") == "run_delta" or tm.get("compare_to")):
+                return True
+            g = t.get("given")
+            if isinstance(g, dict) and g.get("compare_to"):
+                return True
     return False
 
 
-def validate_finding_typing(finding: dict) -> list[str]:
-    """P2 — a finding whose statement makes a necessity / contribution / superiority
-    CLAIM must declare ``claim_kind`` (and, for a quantitative claim, ``evidence.
-    estimand``) so the typed guards can bind. A1.2/A1.3/A1.4/P1 all fire only on
-    DECLARED fields, so an untyped claim in prose slips EVERY guard — this is the
-    activation gap. The claim is detected by CONSTRUCTION (copula + "necessary … for",
-    a contribution verb or a quantitative contribution, a specific superiority phrase),
-    so incidental prose never fires. Returns a message when a claim-making finding is
-    untyped, else [] (a descriptive finding, or one already typed, never fires)."""
+def _has_secondary_estimand(ev: dict) -> bool:
+    return any(isinstance(s, dict) and s.get("estimand") for s in (ev.get("secondary") or []))
+
+
+def validate_finding_typing(finding: dict, tests: "list | None" = None) -> list[str]:
+    """P2 (structural) — a finding that carries a STRUCTURED effect/contribution signal
+    must declare ``evidence.estimand`` so the typed guards bind. A1.2/A1.3/A1.4/P1 fire
+    only on DECLARED fields, so an effect finding with no estimand slips every guard —
+    the activation gap. Detected by STRUCTURE, never prose (prose NLP cannot separate
+    "essential for B" from "essential for contamination-free culture"): fires when the
+    finding is backed by a cross-run comparison (``run_delta`` / ``compare_to``) OR
+    carries a ``secondary`` estimand without a primary one, AND declares no
+    ``evidence.estimand``. A plain single-run measurement (not a contribution) and a
+    prose-only statement never fire; an already-typed finding never fires. Returns a
+    message when such a finding is untyped, else []."""
     if not isinstance(finding, dict):
         return []
-    statement = str(finding.get("statement") or "")
-    if not _statement_makes_claim(statement):
-        return []
     ev = finding.get("evidence") if isinstance(finding.get("evidence"), dict) else {}
-    if finding.get("claim_kind") or ev.get("estimand"):
-        return []  # typed enough for the estimand/authority/completeness guards to see it
+    if ev.get("estimand"):
+        return []  # already typed — the estimand/authority/completeness guards bind
+    cross_run = _finding_is_cross_run(finding, tests)
+    partial = _has_secondary_estimand(ev)
+    if not (cross_run or partial):
+        return []
+    trigger = ("a cross-run comparison (run_delta / compare_to)" if cross_run
+               else "a secondary estimand with no primary")
     return [
-        "makes a necessity/contribution/superiority claim in prose but declares no "
-        "claim_kind or evidence.estimand — type the claim (set claim_kind, and "
-        "evidence.estimand for a quantitative one) so the estimand (A1.3), authority "
-        "(A1.4) and completeness (P1) guards can check it; an untyped claim bypasses "
-        "every guard"
+        f"carries {trigger} — a structured effect/contribution claim — but declares no "
+        f"evidence.estimand; declare the estimand (necessity|total_fraction|"
+        f"incremental_effect|flux_attribution) so the estimand (A1.3), authority (A1.4) "
+        f"and completeness (P1) guards can bind; an untyped effect slips every guard"
     ]
 
 
