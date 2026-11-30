@@ -107,3 +107,52 @@ def test_accounting_full_supported_is_confirmed():
 
 def test_accounting_pending_without_verdict():
     assert rigor_accounting(_study(question="is A superior?"))["assessment"] == "pending"
+
+
+# -- held-out recall: the three decisive-signal classes the gate exposed -----
+
+def test_contribution_language_is_decisive():
+    # R4: estimand-ambiguity / contribution framing, single run, no overclaim adjective
+    r = classify_rigor_regime(_study(
+        question="How much does the X-route contribute to B?",
+        findings=[{"statement": "The X-route accounts for 51% of B; the de-novo route is responsible for the rest."}]))
+    assert r["regime"] == "full"
+    assert "contribution_language" in {d["signal"] for d in r["decisive"]}
+
+
+def test_promotion_to_validated_language_is_decisive():
+    # R6: promotion-to-validated (A1.4 surface)
+    r = classify_rigor_regime(_study(
+        findings=[{"statement": "The prediction is validated and confirms the measured values."}]))
+    assert r["regime"] == "full"
+    assert "promotion_language" in {d["signal"] for d in r["decisive"]}
+
+
+def test_untyped_ablation_run_pair_is_decisive():
+    # R5: neutrally-phrased necessity KO, two untyped single-run tests, one ablation-named
+    r = classify_rigor_regime({
+        "question": "Effect of removing M.",
+        "behavior_tests": [{"name": "wt_level", "given": {"run": "wild_type"}},
+                           {"name": "ko_level", "given": {"run": "M_knockout"}}],
+        "findings": [{"statement": "With M absent, B is reduced."}]})
+    assert r["regime"] == "full"
+    assert "ablation_contrast" in {d["signal"] for d in r["decisive"]}
+
+
+def test_monoculture_baseline_does_not_force_full():
+    # Exp B regression guard: a clean per-D persistence study with mono_a/mono_b
+    # baselines (culture=mono) is a CONTROL, not a risk signal — must stay lite.
+    spec = {"question": "Which strain persists at each dilution rate D?",
+            "runs": [{"name": "coculture_D02", "params": {"culture": "coculture"}, "outcomes": {"xa": 1.0}},
+                     {"name": "mono_a_D08", "params": {"culture": "mono_a"}, "outcomes": {"xa": 0.0}},
+                     {"name": "mono_b_D08", "params": {"culture": "mono_b"}, "outcomes": {"xb": 4.0}}],
+            "behavior_tests": [{"name": "persist", "given": {"run": "coculture_D02"},
+                                "measure": {"kind": "generation_average"}}]}
+    assert classify_rigor_regime(spec)["regime"] == "lite"
+
+
+def test_ablation_name_needs_a_second_run_to_contrast():
+    # a lone ablation-named run with nothing to contrast against is not a contrast
+    r = classify_rigor_regime({"behavior_tests": [{"name": "t", "given": {"run": "M_knockout"}}],
+                               "findings": [{"statement": "neutral."}]})
+    assert r["regime"] == "lite"

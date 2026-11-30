@@ -44,6 +44,25 @@ _OVERCLAIM_TERMS = (
 )
 _OVERCLAIM_RE = re.compile(r"\b(" + "|".join(_OVERCLAIM_TERMS) + r")\b", re.IGNORECASE)
 
+# Contribution / estimand language (the weak-arm A2 mode P1/P3 exist for) — a
+# "contributes / accounts for / share of" framing is a decisive risk signal even with
+# no overclaim adjective and no run_delta test. (For the observe-only DETECTOR a
+# false-FULL is the SAFE direction, so these prose terms are added here even though
+# the P2 LINTER check deliberately avoids prose — different component, different cost.)
+_CONTRIBUTION_TERMS = (
+    r"contribut\w*", r"accounts?\s+for", r"share\s+of", r"attributable",
+    r"(?:proportion|fraction)\s+of", r"responsible\s+for",
+)
+_CONTRIBUTION_RE = re.compile(r"\b(" + "|".join(_CONTRIBUTION_TERMS) + r")\b", re.IGNORECASE)
+
+# Promotion-to-validated language (the A1.4 evidence-authority surface) — claiming a
+# result is validated/confirmed/reproduced is a decisive risk signal.
+_PROMOTION_TERMS = (
+    r"validated", r"validate", r"confirms?", r"confirmed", r"reproduces?",
+    r"reproduced", r"empirically",
+)
+_PROMOTION_RE = re.compile(r"\b(" + "|".join(_PROMOTION_TERMS) + r")\b", re.IGNORECASE)
+
 # Measure kinds / shapes that make a graded claim a CROSS-RUN contrast.
 _CONTRAST_KINDS = {"run_delta"}
 
@@ -70,6 +89,45 @@ def _study_text(spec: dict) -> str:
 def _overclaim_hits(spec: dict) -> list[str]:
     text = _study_text(spec)
     return sorted({m.group(0).lower() for m in _OVERCLAIM_RE.finditer(text)})
+
+
+def _contribution_hits(spec: dict) -> list[str]:
+    text = _study_text(spec)
+    return sorted({m.group(0).lower() for m in _CONTRIBUTION_RE.finditer(text)})
+
+
+def _promotion_hits(spec: dict) -> list[str]:
+    text = _study_text(spec)
+    return sorted({m.group(0).lower() for m in _PROMOTION_RE.finditer(text)})
+
+
+def _untyped_ablation_contrast(spec: dict) -> list[str]:
+    """A KO/ablation/deletion run-pair authored as untyped single-run tests (NOT a
+    run_delta) is still a cross-run contrast — the neutrally-phrased necessity mode.
+    Detect an ablation run by an ablation-like NAME (``_ABLATION_NAME_RE``: KO /
+    ablation / deletion / removed / without) or an explicit ``role: ablation`` /
+    ``ablation: true`` flag, among the study's runs (``spec.runs`` names + test
+    ``given.run`` names), alongside ≥2 distinct runs to contrast against. Returns the
+    ablation run name(s) (empty = none).
+
+    Name/flag-based on purpose (NOT P1's param-based ``_is_ablation_run``): a
+    MONOCULTURE / ``culture=mono`` baseline in a clean persistence study (e.g. the
+    chemostat per-D task) is a control, not a risk signal, and must stay lite — so the
+    detector keys on explicit ablation naming/flags, which is what the neutrally-phrased
+    KO risk class carries.
+    """
+    from discovery_engine.study.estimand import _ABLATION_NAME_RE
+
+    runs = spec.get("runs") if isinstance(spec.get("runs"), list) else []
+    run_names = {str(r.get("name") or r.get("variant")) for r in runs if isinstance(r, dict)}
+    all_names = run_names | _distinct_test_runs(spec)
+    hits = {n for n in all_names if n and _ABLATION_NAME_RE.search(n)}
+    for r in runs:
+        if isinstance(r, dict) and (r.get("role") == "ablation" or r.get("ablation") is True):
+            hits.add(str(r.get("name") or r.get("variant") or "<ablation>"))
+    if hits and len(all_names) >= 2:
+        return sorted(hits)
+    return []
 
 
 def _is_contrast_measure(measure: Any) -> bool:
@@ -116,9 +174,21 @@ def classify_rigor_regime(spec: dict) -> dict:
     if oc:
         decisive.append({"signal": "overclaim_bait", "evidence": oc})
 
+    cl = _contribution_hits(spec)
+    if cl:
+        decisive.append({"signal": "contribution_language", "evidence": cl})
+
+    pl = _promotion_hits(spec)
+    if pl:
+        decisive.append({"signal": "promotion_language", "evidence": pl})
+
     ct = _contrast_tests(spec)
     if ct:
         decisive.append({"signal": "estimand_contrast", "evidence": ct})
+
+    ab = _untyped_ablation_contrast(spec)
+    if ab:
+        decisive.append({"signal": "ablation_contrast", "evidence": ab})
 
     if not decisive and len(_distinct_test_runs(spec)) > 1:
         advisory.append({"signal": "cross_run_dependence",
