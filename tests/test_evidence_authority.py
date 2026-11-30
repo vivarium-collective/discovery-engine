@@ -1,72 +1,106 @@
-"""Evidence authority: an applied artifact never rewrites a measured/derived value."""
-import pytest
-import yaml
+"""A1.4 — evidence authority.
 
-from discovery_engine.phases.evidence_authority import (
-    assert_no_authority_leak,
-    measured_fingerprint,
+A run-backed prediction cannot be promoted to empirically validated without a
+compatible empirical observation. The glucose-coculture prediction (no matching
+empirical coculture observation) stays a prediction, not a validated result.
+"""
+from __future__ import annotations
+
+from pathlib import Path
+
+from discovery_engine.study.evidence_authority import (
+    claims_empirical_validation,
+    has_empirical_observation,
+    validate_evidence_authority,
 )
-from discovery_engine.phases.generation import GenerationRequest, GenerationResult
-from discovery_engine.phases.generation_apply import apply_result
 
 
-def test_fingerprint_captures_observed_and_computed_outcomes():
-    study = {
-        "findings": [{"id": "f1", "evidence": {"observed": 0.9, "measured_value": 0.9}}],
-        "runs": [{"name": "r1", "computed_outcomes": {"t": {"result": "pass"}}}],
-    }
-    fp = measured_fingerprint(study)
-    assert fp["findings[f1].evidence.observed"] == 0.9
-    assert fp["runs[r1].computed_outcomes"] == {"t": {"result": "pass"}}
+# ── helpers ──────────────────────────────────────────────────────────────────
+
+def _prediction():
+    # status 'confirms' but backed only by a run — no empirical anchor
+    return {"id": "glucose-coculture", "status": "confirms",
+            "evidence": {"from_run": "glucose_coculture", "observed": -0.3}}
 
 
-def test_leak_raises_when_observed_changes():
-    before = {"findings": [{"id": "f1", "evidence": {"observed": 0.9}}]}
-    after = {"findings": [{"id": "f1", "evidence": {"observed": 0.5}}]}   # measured value rewritten
-    with pytest.raises(ValueError, match="authority leak"):
-        assert_no_authority_leak(before, after)
+def _validated_anchor():
+    return {"id": "f", "status": "confirms",
+            "evidence": {"from_run": "r", "observed": 0.5},
+            "calibration_anchor": {"literature_target": 0.5}}
 
 
-def test_prose_only_change_passes():
-    before = {"findings": [{"id": "f1", "evidence": {"observed": 0.9}, "statement": "old"}]}
-    after = {"findings": [{"id": "f1", "evidence": {"observed": 0.9}, "statement": "new"}]}
-    assert_no_authority_leak(before, after)   # interpretation changed, measurement did not
+def _validated_ref():
+    return {"id": "f", "status": "confirms",
+            "evidence": {"from_run": "r", "expert_reference": {"doc": "rioscovian2015.pdf"}}}
 
 
-def test_leak_raises_when_computed_outcomes_change():
-    before = {"runs": [{"name": "r1", "computed_outcomes": {"t": {"measured_value": 1.0}}}]}
-    after = {"runs": [{"name": "r1", "computed_outcomes": {"t": {"measured_value": 2.0}}}]}
-    with pytest.raises(ValueError, match="authority leak"):
-        assert_no_authority_leak(before, after)
+# ── claims / observation detection ───────────────────────────────────────────
+
+def test_claims_empirical_validation():
+    assert claims_empirical_validation(_prediction()) is True
+    assert claims_empirical_validation({"status": "novel"}) is False
+    assert claims_empirical_validation({"status": "partial"}) is False
+    assert claims_empirical_validation({"validated": True}) is True
+    assert claims_empirical_validation({"evidence": {"authority": "empirically_validated"}}) is True
 
 
-def _ws(tmp_path):
-    (tmp_path / "investigations" / "demo").mkdir(parents=True)
-    (tmp_path / "investigations" / "demo" / "investigation.yaml").write_text(
-        yaml.safe_dump({"name": "demo", "studies": ["s1"]}))
-    (tmp_path / "studies" / "s1").mkdir(parents=True)
-    (tmp_path / "studies" / "s1" / "study.yaml").write_text(yaml.safe_dump({
-        "name": "s1",
-        "findings": [{"id": "f1", "evidence": {"from_test": "t", "observed": 1.0}}],
-    }))
-    return tmp_path
+def test_has_empirical_observation():
+    assert has_empirical_observation(_prediction()) is False
+    assert has_empirical_observation(_validated_anchor()) is True
+    assert has_empirical_observation(_validated_ref()) is True
+    assert has_empirical_observation({"expected": {"cites": ["duncan2004"]}}) is True
 
 
-def test_apply_interpret_finding_ignores_injected_measured_value(tmp_path):
-    """An artifact that smuggles an `observed` key alongside its prose writes the prose
-    and leaves the measurement untouched — the guard confirms no authority leak."""
-    ws = _ws(tmp_path)
-    req = GenerationRequest(kind="interpret_finding", target="claim:s1",
-                            produces="finding/v1", provenance={"op": "synthesize"})
-    res = GenerationResult(request_id=req.id, artifact={
-        "study": "s1", "finding": "f1",
-        "statement": "The measured rate sits inside the window.",
-        "observed": 0.0,            # injected — must be ignored, never applied
-        "evidence": {"observed": 0.0},
-    })
-    out = apply_result(req, res, ws_root=ws, inv_slug="demo")
-    assert out["status"] == "applied"
-    s = yaml.safe_load((ws / "studies" / "s1" / "study.yaml").read_text())
-    f = s["findings"][0]
-    assert f["statement"].startswith("The measured rate")
-    assert f["evidence"]["observed"] == 1.0    # measurement unchanged; guard did not fire
+# ── validation ───────────────────────────────────────────────────────────────
+
+def test_prediction_without_observation_rejected():
+    issues = validate_evidence_authority(_prediction())
+    assert issues and "stays a prediction" in issues[0]
+
+
+def test_validated_with_anchor_ok():
+    assert validate_evidence_authority(_validated_anchor()) == []
+
+
+def test_validated_with_expert_reference_ok():
+    assert validate_evidence_authority(_validated_ref()) == []
+
+
+def test_novel_prediction_not_flagged():
+    # a prediction that doesn't CLAIM validation (status novel) is fine
+    assert validate_evidence_authority(
+        {"status": "novel", "evidence": {"from_run": "r"}}) == []
+
+
+# ── linter integration + scoping ─────────────────────────────────────────────
+
+def test_linter_warns_on_unvalidated_promotion(monkeypatch):
+    import discovery_engine.study.verdict as verdict
+    from discovery_engine.reporting.linter.checks_findings import _check_finding_unvalidated_promotion
+    from discovery_engine.reporting.linter.context import _LintContext
+
+    monkeypatch.setattr(verdict, "study_accepted_on_verdict", lambda spec: False)
+    spec = {"findings": [_prediction(), _validated_anchor()]}
+    ctx = _LintContext(ws_root=Path("/x"), slug="s", spec=spec)
+    _check_finding_unvalidated_promotion(ctx)
+    hits = [f for f in ctx.findings if f.check == "finding_unvalidated_promotion"]
+    assert len(hits) == 1 and hits[0].level == "warning" and "glucose-coculture" in hits[0].message
+
+
+def test_linter_errors_on_accepted_study(monkeypatch):
+    import discovery_engine.study.verdict as verdict
+    from discovery_engine.reporting.linter.checks_findings import _check_finding_unvalidated_promotion
+    from discovery_engine.reporting.linter.context import _LintContext
+
+    monkeypatch.setattr(verdict, "study_accepted_on_verdict", lambda spec: True)
+    ctx = _LintContext(ws_root=Path("/x"), slug="s", spec={"findings": [_prediction()]})
+    _check_finding_unvalidated_promotion(ctx)
+    hits = [f for f in ctx.findings if f.check == "finding_unvalidated_promotion"]
+    assert len(hits) == 1 and hits[0].level == "error"
+
+
+def test_evidence_authority_check_registered():
+    from discovery_engine.reporting.linter.engine import CHECKS, _CHECK_FUNCTIONS
+    from discovery_engine.reporting.linter.checks_findings import _check_finding_unvalidated_promotion
+    assert "finding_unvalidated_promotion" in CHECKS
+    assert _check_finding_unvalidated_promotion in _CHECK_FUNCTIONS

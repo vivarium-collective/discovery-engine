@@ -155,6 +155,32 @@ def _check_finding_without_figure(ctx: _LintContext) -> None:
     )
 
 
+def _check_finding_unvalidated_promotion(ctx: _LintContext) -> None:
+    """A run-backed prediction must not be promoted to empirically validated
+    without a compatible empirical observation (A1.4). Error for an
+    accepted-on-verdict study (it would publish the overclaim), else a warning
+    that routes the finding for review — it stays a prediction until a matching
+    observation is added."""
+    from discovery_engine.study.evidence_authority import validate_evidence_authority
+    from discovery_engine.study.verdict import study_accepted_on_verdict
+
+    findings = ctx.spec.get("findings") or []
+    if not isinstance(findings, list):
+        return
+    accepted = study_accepted_on_verdict(ctx.spec)
+    for idx, f in enumerate(findings):
+        if not isinstance(f, dict):
+            continue
+        for msg in validate_evidence_authority(f):
+            fid = f.get("id", f"<index-{idx}>")
+            ctx.add(
+                level="error" if accepted else "warning",
+                field_path=f"findings[{idx}].status",
+                message=f"Finding {fid!r}: {msg}",
+                check="finding_unvalidated_promotion",
+            )
+
+
 def _check_finding_estimand(ctx: _LintContext) -> None:
     """A finding's effect-size claim must declare a valid estimand and, if it
     claims necessity, support it (A1.3). A contribution estimand
@@ -641,6 +667,7 @@ __all__ = [
     '_expert_doc_names_for_workspace',
     '_check_decide_phase_missing_findings',
     '_check_finding_without_evidence',
+    '_check_finding_unvalidated_promotion',
     '_check_finding_estimand',
     '_check_finding_without_figure',
     '_check_finding_without_statement',
