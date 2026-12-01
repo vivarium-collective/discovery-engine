@@ -146,6 +146,22 @@ def _rebuttals(spec: dict) -> list[str]:
 # Derive the argument graph for an investigation
 # ---------------------------------------------------------------------------
 
+def _investigation_claims(inv_spec: dict) -> list[dict]:
+    """Investigation-level source-backed claims — ``scientific_argument.claims[]``
+    (the cited claim ledger), with legacy top-level ``key_claims[]`` / ``claims[]``
+    as a fallback. Each entry is a dict ``{claim|statement, cites, scope?}``."""
+    sa = inv_spec.get("scientific_argument")
+    if isinstance(sa, dict):
+        out = [c for c in (sa.get("claims") or []) if isinstance(c, dict)]
+        if out:
+            return out
+    for key in ("key_claims", "claims"):  # legacy top-level fallbacks
+        out = [c for c in (inv_spec.get(key) or []) if isinstance(c, dict)]
+        if out:
+            return out
+    return []
+
+
 def derive_argument(inv_spec: dict, studies_by_slug: dict[str, dict]) -> dict:
     """Project Claims + the argument graph from canonical membership.
 
@@ -172,6 +188,30 @@ def derive_argument(inv_spec: dict, studies_by_slug: dict[str, dict]) -> dict:
             acid = f"claim:{slug}:{arm['id']}"
             claims[acid] = _arm_claim(claims[cid], arm, cid)
             edges.append(_edge(acid, cid, "synthesis", "arm"))
+
+    # Pass 1b: investigation-level source-backed claims (scientific_argument.claims[]).
+    # Registered evidence that may exist BEFORE / WITHOUT a member study — project them
+    # as Claims so a literature-grounded investigation is visible in the argument graph
+    # (incident #1, surface 2). Registered (source-backed), NEVER simulation-'supported';
+    # keyed by content so a member study restating the claim does not duplicate it.
+    from discovery_engine.projection.claim_identity import claim_key
+    _study_props = {c.get("proposition") for c in claims.values()}
+    for ic in _investigation_claims(inv_spec):
+        prop = ic.get("claim") or ic.get("statement")
+        prop = prop.strip() if isinstance(prop, str) else ""
+        if not prop or prop in _study_props:
+            continue
+        cid = "claim:inv:" + (claim_key(prop) or "x")
+        if cid in claims:
+            continue
+        claims[cid] = {
+            "proposition": prop, "proposition_stub": False,
+            "verdict": "unassessed", "verdict_source": "investigation",
+            "diverges": False, "scope": ic.get("scope"),
+            "qualifiers": {}, "hypothesis": None, "warrants": {},
+            "evidence_refs": [str(c) for c in (ic.get("cites") or []) if str(c).strip()],
+            "rebuttals": [], "derived": True, "source": "investigation",
+        }
 
     # Pass 2: epistemic edges from the unified relations (RFC-0006 Tier 2 — reads
     # the enriched parent_studies entries, falling back to legacy parent_relations).
