@@ -223,6 +223,13 @@ _SIM_SCAFFOLDING_CHECKS = frozenset({
     "_check_missing_simulation_set",
     "_check_missing_visualizations",
     "_check_study_missing_tests",
+    # The render-guarantee checks presuppose a COMPOSITE baseline / composite-render
+    # path (the workbench study-detail loader demands a non-empty baseline). A
+    # register-only literature_evidence study has none, so these are skipped for it too
+    # (incident #2 — follow-up to surface 3). The baseline requirement stays intact for
+    # real simulation studies, which are NOT register-only.
+    "_check_render_guarantee_baseline",
+    "_check_renders_via_dashboard",
 })
 
 
