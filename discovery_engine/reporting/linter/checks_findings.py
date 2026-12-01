@@ -181,6 +181,29 @@ def _check_finding_unvalidated_promotion(ctx: _LintContext) -> None:
             )
 
 
+def _check_finding_evidence_source(ctx: _LintContext) -> None:
+    """A finding's typed evidence source must not claim more AUTHORITY than its kind
+    allows — a ``literature`` source can never be ``measured`` (anti-masquerade,
+    Round-3 P0). Error: asserting an authority a source can't support is an unsound
+    grounding claim, like an unsound estimand."""
+    from discovery_engine.study.evidence_authority import validate_evidence_source
+
+    findings = ctx.spec.get("findings") or []
+    if not isinstance(findings, list):
+        return
+    for idx, f in enumerate(findings):
+        if not isinstance(f, dict):
+            continue
+        for msg in validate_evidence_source(f):
+            fid = f.get("id", f"<index-{idx}>")
+            ctx.add(
+                level="error",
+                field_path=f"findings[{idx}].evidence.source.authority",
+                message=f"Finding {fid!r}: {msg}",
+                check="finding_evidence_source_unsound",
+            )
+
+
 def _check_finding_estimand(ctx: _LintContext) -> None:
     """A finding's effect-size claim must declare a valid estimand and, if it
     claims necessity, support it (A1.3). A contribution estimand
@@ -749,6 +772,7 @@ __all__ = [
     '_check_decide_phase_missing_findings',
     '_check_finding_without_evidence',
     '_check_finding_unvalidated_promotion',
+    '_check_finding_evidence_source',
     '_check_finding_estimand',
     '_check_finding_estimand_completeness',
     '_check_finding_numeric_sanity',
