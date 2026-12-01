@@ -58,9 +58,9 @@ the stages, the functions, the skills, and the flow into investigations, studies
 \vspace{1.1em}
 {\large\color{ink}\textbf{Question \,$\rightarrow$\, Hypothesize \,$\rightarrow$\, Model \,$\rightarrow$\, Experiment \,$\rightarrow$\, Evaluate \,$\rightarrow$\, Synthesize}\par}
 \vspace{2.4cm}
-{\large discovery-engine \textbf{0.9.0} \; (\code{main})\par}
+{\large discovery-engine \textbf{0.10.0} \; (\code{main})\par}
 \vspace{0.4em}
-{\color{muted} 2026-11-27\par}
+{\color{muted} 2026-12-01\par}
 \vspace{2cm}
 {\color{muted}\small
 \begin{tabular}{@{}r@{\;\;}l@{}}
@@ -232,6 +232,19 @@ a one-click \emph{approve / reject / resolve}, with the candidate change, the in
 discriminating test shown inline; approving a revision is a \emph{signal} the engine applies on its next
 cycle, never an in-place model edit.
 
+\paragraph{Rigor as a first-class layer (0.8--0.10).} The written record now carries an explicit
+\textbf{auditability layer}. The \textbf{report linter} (\code{lint\_workspace\_report}) checks every
+authored finding, and the typed-\textbf{estimand guards} (\code{study/estimand.py}) reject an overclaim at
+the source: an \emph{unsupported necessity} claim or an \emph{unvalidated promotion} (A1.3/A1.4), an
+\emph{omitted materially-distinct estimand} when the counterfactual is in hand (P1), a \emph{cross-run
+claim without the typed contrast} (P2), and a \emph{numeric mismatch} between a reported incremental /
+share and the recomputed value (P3). The per-study \textbf{rigor scorecard} (\code{study\_rigor}) grades
+replication, controls, estimand / threshold provenance, held-out generalization and conservation; and an
+\textbf{adaptive-rigor regime} (\code{classify\_rigor\_regime}) reads a task's risk signals (overclaim
+bait, contribution / promotion language, ablation / estimand contrast) to tag it \code{lite} vs
+\code{full}. A \code{lite} task skips the heavy contrast / robustness grading while keeping run-backing,
+acceptance provenance and the finding guards --- \emph{lite $\neq$ unaudited}.
+
 % ===========================================================================
 \section{The cycle at a glance}
 
@@ -302,6 +315,7 @@ C $\cdot$ Design    & \code{design\_discriminating\_study} & design the test  & 
 D $\cdot$ Build     & \code{build\_catalog} / \code{bind\_model\_versions} & acquire \& bind the model & pure\\
 M $\cdot$ Inspect   & \code{inspect\_component} / \code{assess\_gap\_closure} & assess coverage \& gap-closure & pure\\
 F $\cdot$ Evaluate  & \code{compare\_hypotheses} + \code{detect\_finding\_candidates} & verdicts + candidates & pure\\
+Rigor $\cdot$ Lint  & \code{study\_rigor} + \code{lint\_workspace\_report} & score + lint the record & pure\\
 Grading     & \code{compute\_outcomes}          & the sync that feeds the verdict & \textcolor{warn}{\textbf{mut.}}\\
 Growth      & \code{suggest\_studies}           & propose the next studies  & pure\\
 \quad $\cdot$ select & \code{select\_for\_launch}       & the autonomy gate         & pure\\
@@ -497,6 +511,20 @@ emits a typed \textbf{EvidenceUpdate}: \code{revise-model} when competing model 
 the refuting observable (the model choice is implicated), else \code{revise-hypothesis} (the
 model is coherent; the prediction was wrong). The diagnosis steers \emph{which} child seed the
 Growth phase proposes. \real.
+
+\stage{Rigor --- study\_rigor {\normalfont+} lint\_workspace\_report}{pure; the auditability layer}
+\textbf{Rigor \& report-lint.} Over the written record, two pure checks keep a finding honest. The
+\textbf{report linter} (\code{lint\_workspace\_report}) runs the typed-estimand guards in
+\code{study/estimand.py}: \code{validate\_finding\_estimand} rejects an unsupported necessity claim or an
+unvalidated promotion (A1.3/A1.4); \code{validate\_finding\_completeness} flags an omitted
+materially-distinct estimand when the counterfactual is present (P1); \code{validate\_finding\_typing}
+rejects a cross-run claim lacking the typed contrast (P2); \code{validate\_finding\_numeric\_sanity}
+recomputes the incremental / share and flags a mismatch (P3). The \textbf{rigor scorecard}
+(\code{study\_rigor}) scores each study across the rigor dimensions (replication, controls, estimand /
+threshold provenance, held-out generalization, conservation), and the \textbf{adaptive-rigor detector}
+(\code{classify\_rigor\_regime}) tags a study \code{lite} vs \code{full} by its risk signals; a \code{lite}
+task skips the heavy contrast / robustness grading while keeping run-backing, acceptance provenance and the
+finding guards (\emph{lite $\neq$ unaudited}). \real.
 
 \stage{Grading --- compute\_outcomes}{the one run-data path; mutating}
 The reconcile sync that writes each run's \code{computed\_outcomes} block, which the roll-ups read
