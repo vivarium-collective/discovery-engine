@@ -239,6 +239,12 @@ def is_descriptive_study(spec: dict) -> bool:
     spec = spec or {}
     if _authored_verdict(spec) in _DESCRIPTIVE_VERDICTS:
         return True
+    # A register-only study (study_type: literature_evidence) runs no simulation and
+    # defends no hypothesis under test — the hypothesis-test rigor dimensions don't
+    # apply, same as a descriptive reference (incident #1, surface 3).
+    from discovery_engine.reporting.rigor.common import is_register_only_study
+    if is_register_only_study(spec):
+        return True
     gate = str(spec.get("gate_status") or "").strip().lower()
     if gate == "not_applicable" and not _has_acceptance(spec):
         return True
