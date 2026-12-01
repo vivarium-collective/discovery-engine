@@ -73,3 +73,75 @@ def validate_evidence_authority(finding: dict) -> list[str]:
             "prediction/novel status rather than 'confirms'"
         ]
     return []
+
+
+# ---------------------------------------------------------------------------
+# Generalized evidence authority (Round-3 P0) — one contract, multiple admissible
+# sources. Additive: the A1.4 guard above is unchanged; these build on the typed
+# evidence source (``evidence_source.py``) + the compatibility gate
+# (``evidence_compat.py``) so empirical / literature observations are first-class
+# grounding, never masquerading as runs, and never validating across an
+# incompatible context.
+# ---------------------------------------------------------------------------
+
+def admissible_compatible_evidence(finding: dict, claim_context: "dict | None" = None) -> bool:
+    """True when the finding carries an admissible evidence source that is
+    COMPATIBLE with the claim it grounds. Generalizes
+    :func:`has_empirical_observation`: a simulation run, an empirical observation,
+    or a literature citation all count — provided the evidence's measurement
+    semantics do not conflict with ``claim_context`` (quantity / units / context).
+    A claim_context of ``None`` skips the compatibility check (grounding presence
+    only)."""
+    if not isinstance(finding, dict):
+        return False
+    from discovery_engine.study.evidence_source import evidence_source, measurement_semantics
+    src = evidence_source(finding)
+    # a source is admissible grounding if it is run-backed OR carries an anchor.
+    grounded = _evidence(finding).get("from_test") or _evidence(finding).get("from_run") \
+        or has_empirical_observation(finding) \
+        or bool((finding.get("provenance") or {}).get("run_ids")) \
+        or src.get("kind") in ("empirical", "literature", "simulation") and not src.get("inferred") is True
+    # a declared (non-inferred) source is itself the grounding claim.
+    if isinstance(_evidence(finding).get("source"), dict):
+        grounded = True
+    if not grounded:
+        return False
+    if claim_context is None:
+        return True
+    from discovery_engine.study.evidence_compat import evidence_compatible
+    ok, _ = evidence_compatible(claim_context, measurement_semantics(finding))
+    return ok
+
+
+def validate_evidence_source(finding: dict, claim_context: "dict | None" = None) -> list[str]:
+    """Return evidence-SOURCE issues for one finding (empty = sound). Two rules:
+
+    1. **Anti-masquerade** — a source may not claim more authority than its kind
+       allows (literature can never be ``measured``). (The typed-source accessor
+       already caps this, so this flags an *authored* over-claim before capping.)
+    2. **Incompatible validation** — a finding that claims empirical validation
+       while its evidence's measurement semantics CONFLICT with the claim context
+       is validating across an incompatible condition; it stays a prediction.
+    """
+    if not isinstance(finding, dict):
+        return []
+    from discovery_engine.study.evidence_source import (
+        AUTHORITY_RANK, MAX_AUTHORITY_BY_KIND, EVIDENCE_KINDS, measurement_semantics,
+    )
+    issues: list[str] = []
+    declared = _evidence(finding).get("source")
+    if isinstance(declared, dict) and declared.get("kind") in EVIDENCE_KINDS:
+        kind, auth = declared["kind"], declared.get("authority")
+        cap = MAX_AUTHORITY_BY_KIND[kind]
+        if auth and AUTHORITY_RANK.get(auth, 0) > AUTHORITY_RANK[cap]:
+            issues.append(
+                f"evidence.source.authority={auth!r} exceeds what a {kind!r} source can claim "
+                f"(max {cap!r}); a {kind} source cannot be treated as {auth}")
+    if claim_context is not None and claims_empirical_validation(finding):
+        from discovery_engine.study.evidence_compat import evidence_compatible
+        ok, why = evidence_compatible(claim_context, measurement_semantics(finding))
+        if not ok:
+            issues.append(
+                f"finding claims empirical validation but its evidence is incompatible with the "
+                f"claim ({why}) — it validates across an incompatible condition; it stays a prediction")
+    return issues
