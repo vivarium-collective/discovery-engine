@@ -1,6 +1,6 @@
 <title>Discovery Engine Map</title>
 <meta name="claude:viewport-fit-sides" content="cover">
-<meta name="description" content="An interactive map of the discovery-engine 0.9.0 cycle: stages, functions, skills, and the flow into investigations, studies, and models.">
+<meta name="description" content="An interactive map of the discovery-engine 0.10.0 cycle: stages, functions, skills, and the flow into investigations, studies, and models.">
 <style>
 /* Layout: a clockwise racetrack loop of the cycle's stages around a central engine core
    (the four substrate artifacts). Every edge runs along the perimeter — no crossings. */
@@ -239,7 +239,7 @@ footer{color:var(--faint);font-size:.72rem;text-align:center;padding:4px 0 26px;
     <h1>The Discovery Engine</h1>
     <nav class="stages-nav" id="stagesNav" aria-label="Cycle stages — click a stage to highlight its nodes"></nav>
     <p class="stage-cap" id="stageCap" hidden></p>
-    <p class="sub">A clickable map of the derive-first cycle — click a stage above to highlight it, or any node for its functions, skills &amp; I/O. <span class="mono" style="color:var(--muted)">discovery-engine 0.9.0</span> &nbsp;·&nbsp; <button class="linkbtn" data-pop="intro">How to read this ⌄</button></p>
+    <p class="sub">A clickable map of the derive-first cycle — click a stage above to highlight it, or any node for its functions, skills &amp; I/O. <span class="mono" style="color:var(--muted)">discovery-engine 0.10.0</span> &nbsp;·&nbsp; <button class="linkbtn" data-pop="intro">How to read this ⌄</button></p>
     <div class="toolbar">
       <div class="search"><span style="color:var(--faint);font-size:.8rem">⌕</span><input id="q" placeholder="Search stages, functions, skills…" aria-label="Search" autocomplete="off"></div>
       <button class="iconbtn" id="play" aria-pressed="false">▶ Play the cycle</button>
@@ -310,7 +310,7 @@ footer{color:var(--faint);font-size:.72rem;text-align:center;padding:4px 0 26px;
     <span class="lk"><span class="sw" style="background:var(--b-discovery)"></span> discovery</span>
   </div>
 
-  <footer>discovery-engine 0.9.0 · derive-first · one measured input · one LLM seam · the loop closes</footer>
+  <footer>discovery-engine 0.10.0 · derive-first · one measured input · one LLM seam · the loop closes</footer>
 </div>
 
 <div class="scrim" id="scrim"></div>
@@ -328,7 +328,7 @@ footer{color:var(--faint);font-size:.72rem;text-align:center;padding:4px 0 26px;
 <script type="application/json" id="cycle-spec">
 {
   "_comment": "CANONICAL source of truth for the Discovery Engine cycle map. The interactive map (docs/cycle-map.html) and the PDF map (docs/discovery-engine-cycle-map.tex) render from this; docs/build_cycle_map.py injects it into the HTML as an inline JSON block; tests/test_cycle_spec_drift.py asserts every referenced function/skill/CLI-verb actually exists in the engine. Public six-stage vocabulary per docs/glossary.md. Edit this file, not the embedded copy in the HTML.",
-  "version": "0.9.0",
+  "version": "0.10.0",
   "public_cycle": [
     "Question",
     "Hypothesize",
@@ -392,7 +392,8 @@ footer{color:var(--faint);font-size:.72rem;text-align:center;padding:4px 0 26px;
       "philosophical": "Evaluate",
       "nodes": [
         "reconcile",
-        "evaluate"
+        "evaluate",
+        "rigor"
       ],
       "meaning": "Compare predicted and observed results; assess reliability and support.",
       "public": "Assess evidence integrity and competing claims."
@@ -932,6 +933,55 @@ footer{color:var(--faint);font-size:.72rem;text-align:center;padding:4px 0 26px;
       "blurb": "Picks a favored hypothesis and a status (supported / provisionally-supported / contested / unresolved / gated). A settled flip on VERIFIED evidence mints a FindingCandidate — a pending nomination, not yet a Discovery. On a refutation, diagnose_refutation decides whether the model or the hypothesis was wrong, steering which child Growth seeds. It also raises verdict_overreach when an authored claim outruns its evidence: critique_triggers catches a gate_status OR an evaluation verdict (supported/contested) asserted over a not_started roll-up (no run graded anything), and composite_overreach_triggers catches a settled verdict whose baseline composite does not resolve (derived: unresolvable-model) — a study whose model cannot be reconstructed cannot be 'supported'. (The legacy detect_discoveries path is retired.)"
     },
     {
+      "id": "rigor",
+      "stage": "evaluate",
+      "label": "Rigor & Report Lint",
+      "band": "phase",
+      "grade": "conditional",
+      "purity": "pure",
+      "prov": [
+        "D"
+      ],
+      "fns": [
+        [
+          "study_rigor",
+          "reporting/rigor/study_rigor.py"
+        ],
+        [
+          "classify_rigor_regime",
+          "study/rigor_regime.py"
+        ],
+        [
+          "lint_workspace_report",
+          "reporting/linter/engine.py"
+        ],
+        [
+          "validate_finding_completeness",
+          "study/estimand.py"
+        ],
+        [
+          "validate_finding_typing",
+          "study/estimand.py"
+        ],
+        [
+          "validate_finding_numeric_sanity",
+          "study/estimand.py"
+        ]
+      ],
+      "skills": [
+        "harden",
+        "report",
+        "tests"
+      ],
+      "reads": [
+        "study"
+      ],
+      "writes": [],
+      "consumes": "per-study findings + graded behavior_tests + the run store",
+      "produces": "a per-study rigor scorecard (gap/warn/ok by dimension) + report-lint findings on the written record",
+      "blurb": "The auditability layer over the written record. study_rigor scores each study across the rigor dimensions (replication, controls & calibration, estimand / threshold provenance, held-out generalization, conservation…); the report linter (lint_workspace_report) checks every authored finding for an unsound estimand or an over-claim. The typed-estimand guards live in study/estimand.py: A1.3 / A1.4 reject an unsupported necessity claim or an unvalidated promotion; P1 (validate_finding_completeness) flags an omitted materially-distinct estimand when the counterfactual is in hand; P2 (validate_finding_typing) rejects a cross-run claim lacking the typed contrast; P3 (validate_finding_numeric_sanity) recomputes the incremental / share and flags a numeric mismatch. The adaptive-rigor detector classify_rigor_regime reads the task's risk signals (overclaim bait, contribution / promotion language, ablation / estimand contrast) to tag a study lite vs full; study_rigor's lite path then skips the heavy contrast / robustness grading for a low-stakes task while KEEPING run-backing, acceptance provenance and the finding guards — lite ≠ unaudited."
+    },
+    {
       "id": "gate",
       "stage": "question",
       "label": "The Gate",
@@ -1386,6 +1436,7 @@ footer{color:var(--faint);font-size:.72rem;text-align:center;padding:4px 0 26px;
     "inspect",
     "grade",
     "evaluate",
+    "rigor",
     "gate",
     "emit",
     "fill",
@@ -1622,7 +1673,7 @@ const byId = Object.fromEntries(NODES.map(n=>[n.id,n]));
 const esc = s => s.replace(/[&<>]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]));
 
 /* exact investigation.yaml / study.yaml / runs.db fields each stage reads (r) & writes (w),
-   verified against discovery-engine 0.9.0 HEAD fc06009. keys: inv=investigation.yaml, study=study.yaml, runs=runs.db */
+   verified against discovery-engine 0.10.0 HEAD fc06009. keys: inv=investigation.yaml, study=study.yaml, runs=runs.db */
 const IO = {
  inputs:{r:{inv:["studies[] / members[]"],study:["— the whole study.yaml is loaded","investigation (back-ref, fallback)"],runs:["run_id, completed_at (via runs.db)"]},w:{}},
  core:{r:{inv:["knowledge, argument (authored blocks)","question, audience","plan_gates[]","executive.decisions_needed[]","hypotheses[].predictions[]","model_versions[]","validation_snapshot"],study:["verdict / conclusion_verdict","findings[].{id,status,statement}","behavior_tests[] / tests[]","runs[].outcomes / computed_outcomes","claim, title, question","parent_studies[].relation","baseline[] / variants[]"]},w:{}},

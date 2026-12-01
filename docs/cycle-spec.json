@@ -1,6 +1,6 @@
 {
   "_comment": "CANONICAL source of truth for the Discovery Engine cycle map. The interactive map (docs/cycle-map.html) and the PDF map (docs/discovery-engine-cycle-map.tex) render from this; docs/build_cycle_map.py injects it into the HTML as an inline JSON block; tests/test_cycle_spec_drift.py asserts every referenced function/skill/CLI-verb actually exists in the engine. Public six-stage vocabulary per docs/glossary.md. Edit this file, not the embedded copy in the HTML.",
-  "version": "0.9.0",
+  "version": "0.10.0",
   "public_cycle": [
     "Question",
     "Hypothesize",
@@ -64,7 +64,8 @@
       "philosophical": "Evaluate",
       "nodes": [
         "reconcile",
-        "evaluate"
+        "evaluate",
+        "rigor"
       ],
       "meaning": "Compare predicted and observed results; assess reliability and support.",
       "public": "Assess evidence integrity and competing claims."
@@ -604,6 +605,55 @@
       "blurb": "Picks a favored hypothesis and a status (supported / provisionally-supported / contested / unresolved / gated). A settled flip on VERIFIED evidence mints a FindingCandidate — a pending nomination, not yet a Discovery. On a refutation, diagnose_refutation decides whether the model or the hypothesis was wrong, steering which child Growth seeds. It also raises verdict_overreach when an authored claim outruns its evidence: critique_triggers catches a gate_status OR an evaluation verdict (supported/contested) asserted over a not_started roll-up (no run graded anything), and composite_overreach_triggers catches a settled verdict whose baseline composite does not resolve (derived: unresolvable-model) — a study whose model cannot be reconstructed cannot be 'supported'. (The legacy detect_discoveries path is retired.)"
     },
     {
+      "id": "rigor",
+      "stage": "evaluate",
+      "label": "Rigor & Report Lint",
+      "band": "phase",
+      "grade": "conditional",
+      "purity": "pure",
+      "prov": [
+        "D"
+      ],
+      "fns": [
+        [
+          "study_rigor",
+          "reporting/rigor/study_rigor.py"
+        ],
+        [
+          "classify_rigor_regime",
+          "study/rigor_regime.py"
+        ],
+        [
+          "lint_workspace_report",
+          "reporting/linter/engine.py"
+        ],
+        [
+          "validate_finding_completeness",
+          "study/estimand.py"
+        ],
+        [
+          "validate_finding_typing",
+          "study/estimand.py"
+        ],
+        [
+          "validate_finding_numeric_sanity",
+          "study/estimand.py"
+        ]
+      ],
+      "skills": [
+        "harden",
+        "report",
+        "tests"
+      ],
+      "reads": [
+        "study"
+      ],
+      "writes": [],
+      "consumes": "per-study findings + graded behavior_tests + the run store",
+      "produces": "a per-study rigor scorecard (gap/warn/ok by dimension) + report-lint findings on the written record",
+      "blurb": "The auditability layer over the written record. study_rigor scores each study across the rigor dimensions (replication, controls & calibration, estimand / threshold provenance, held-out generalization, conservation…); the report linter (lint_workspace_report) checks every authored finding for an unsound estimand or an over-claim. The typed-estimand guards live in study/estimand.py: A1.3 / A1.4 reject an unsupported necessity claim or an unvalidated promotion; P1 (validate_finding_completeness) flags an omitted materially-distinct estimand when the counterfactual is in hand; P2 (validate_finding_typing) rejects a cross-run claim lacking the typed contrast; P3 (validate_finding_numeric_sanity) recomputes the incremental / share and flags a numeric mismatch. The adaptive-rigor detector classify_rigor_regime reads the task's risk signals (overclaim bait, contribution / promotion language, ablation / estimand contrast) to tag a study lite vs full; study_rigor's lite path then skips the heavy contrast / robustness grading for a low-stakes task while KEEPING run-backing, acceptance provenance and the finding guards — lite ≠ unaudited."
+    },
+    {
       "id": "gate",
       "stage": "question",
       "label": "The Gate",
@@ -1058,6 +1108,7 @@
     "inspect",
     "grade",
     "evaluate",
+    "rigor",
     "gate",
     "emit",
     "fill",
