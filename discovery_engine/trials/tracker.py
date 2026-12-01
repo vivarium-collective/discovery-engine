@@ -546,7 +546,7 @@ def _timeline_viz(events: list, sources: list) -> tuple[str, str]:
     for i, e, x in pts:
         if x is None:
             continue
-        left = (x - t0) / span * 100
+        left = 1 + (x - t0) / span * 98   # inset so the first/last markers aren't clipped at the edges
         files = "".join(
             f"<span class='file'>{_esc(f['path'])} <i>+{_esc(f.get('add','?'))}/-{_esc(f.get('del','?'))}</i></span>"
             for f in (e.get("files") or []))
@@ -565,15 +565,51 @@ def _timeline_viz(events: list, sources: list) -> tuple[str, str]:
             + f"</div><div class='detsum'>{_esc(e['summary'])}</div>"
             f"<div class='exp'>{det or '<span class=\"empty\">(no further detail recorded)</span>'}</div></div>")
 
+    # cumulative metrics over time, sharing the swimlanes' x-axis (each line scaled to its own total
+    # so every metric's step pattern is visible against the events that drove it)
+    order_pts = sorted(((x, e) for _, e, x in pts if x is not None), key=lambda z: z[0])
+    cc = {"events": 0, "runs": 0, "grades": 0, "engine": 0}
+    ser: dict = {k: [] for k in cc}
+    for x, e in order_pts:
+        px = 1 + (x - t0) / span * 98
+        cc["events"] += 1
+        if e.get("kind") == "run":
+            cc["runs"] += 1
+        if e.get("kind") == "grade":
+            cc["grades"] += 1
+        if e.get("kind") == "engine":
+            cc["engine"] += 1
+        for k in cc:
+            ser[k].append((px, cc[k]))
+    H = 42
+    # metric colours chosen distinct from the source-marker colours above, so the lines aren't confused
+    # with the swimlane dots. order = draw order (events first / underneath).
+    _mc = {"events": "var(--fg)", "runs": "#1f9e6b", "grades": "#e0912b", "engine": "#2f6fe0"}
+    _mlabel = {"events": "events", "runs": "runs", "grades": "gradings", "engine": "engine commits"}
+
+    def _poly(pp, color, mx):
+        d = " ".join(f"{px:.2f},{H - (v / max(mx, 1)) * H:.2f}" for px, v in pp)
+        return (f"<polyline points='{d}' fill='none' stroke='{color}' stroke-width='1.6' "
+                f"vector-effect='non-scaling-stroke'/>")
+    msvg = (f"<svg class='mchart' viewBox='0 0 100 {H}' preserveAspectRatio='none'>"
+            + "".join(_poly(ser[k], _mc[k], cc[k]) for k in ("events", "runs", "grades", "engine")) + "</svg>")
+    mleg = "".join(f"<span class='mi'><i style='background:{_mc[k]}'></i>{_mlabel[k]} ({cc[k]})</span>"
+                   for k in ("events", "runs", "grades", "engine"))
+    metric_row = (f"<div class='lane metricrow'><div class='lanelab'>metrics</div>"
+                  f"<div class='lanetrack mtrack'>{msvg}</div></div>"
+                  f"<div class='lane mlegrow'><div class='lanelab'></div>"
+                  f"<div class='mleg'><b>Metrics over time</b> — cumulative, each line scaled to its own "
+                  f"total: {mleg}</div></div>")
+
     def lab(t):
         return datetime.datetime.fromtimestamp(t, datetime.timezone.utc).strftime("%b %d %H:%M")
-    ticks = "".join(f"<span class='tick' style='left:{(tt - t0) / span * 100:.1f}%'>{lab(tt)}</span>"
+    ticks = "".join(f"<span class='tick' style='left:{1 + (tt - t0) / span * 98:.1f}%'>{lab(tt)}</span>"
                     for tt in (t0, t0 + span * 0.25, t0 + span * 0.5, t0 + span * 0.75, t1))
     lane_html = "".join(
         f"<div class='lane'><div class='lanelab src {s}'>{_esc(s)}</div>"
         f"<div class='lanetrack'>{''.join(lanes.get(s, []))}</div></div>" for s in src)
-    viz = f"<div class='tlviz'>{lane_html}<div class='lane axis'><div class='lanelab'></div>" \
-          f"<div class='axistrack'>{ticks}</div></div></div>"
+    viz = (f"<div class='tlviz'>{lane_html}{metric_row}<div class='lane axis'><div class='lanelab'></div>"
+           f"<div class='axistrack'>{ticks}</div></div></div>")
     return viz, "".join(store)
 
 
@@ -823,8 +859,15 @@ def render_tracker_html(data: dict, *, refresh_seconds: int = 0) -> str:
     body {{ font-size: 11px; }}
   }}
   /* horizontal swimlane timeline */
-  .tlviz{{overflow-x:auto;padding:2px 0 0}}
-  .lane{{display:grid;grid-template-columns:96px 1fr;align-items:center;border-top:1px solid var(--line);min-width:1180px}}
+  .tlviz{{overflow:visible;padding:2px 0 0}}
+  .lane{{display:grid;grid-template-columns:96px 1fr;align-items:center;border-top:1px solid var(--line)}}
+  .metricrow{{min-height:48px}} .mtrack{{position:relative;height:44px}}
+  .mchart{{width:100%;height:42px;display:block}}
+  .mlegrow{{min-height:22px;border-top:0}}
+  .mleg{{display:flex;flex-wrap:wrap;align-items:center;gap:14px;font-size:.72rem;color:var(--fg);padding:3px 0}}
+  .mleg>b{{font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.03em;font-size:.62rem}}
+  .mleg .mi{{display:flex;align-items:center;gap:5px}}
+  .mleg i{{width:16px;height:3px;display:inline-block;border-radius:2px}}
   .lanelab{{font-size:.62rem;text-transform:uppercase;letter-spacing:.04em;padding-right:10px;text-align:right;white-space:nowrap;color:var(--muted)}}
   .lanelab.src{{background:none}}
   .lanetrack{{position:relative;height:30px}}
@@ -912,8 +955,8 @@ def render_tracker_html(data: dict, *, refresh_seconds: int = 0) -> str:
       <div class="tldetail" id="tldetail"><p class="empty">Click any event marker above to see its full detail here.</p></div>
       <div id="evstore" hidden>{tl_store}</div>
     </div>
-    <details class="listwrap"><summary>full event list ({c['events']})</summary>
-      <div class="panel"><div class="timeline" id="events">{ev_cards}</div></div></details>
+    <div class="panel listwrap"><h3>Full event list ({c['events']})</h3>
+      <div class="timeline" id="events">{ev_cards}</div></div>
   </section>
 
   <section class="tabpane" id="pane-evidence" hidden>
