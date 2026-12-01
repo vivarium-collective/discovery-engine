@@ -58,7 +58,7 @@ the stages, the functions, the skills, and the flow into investigations, studies
 \vspace{1.1em}
 {\large\color{ink}\textbf{Question \,$\rightarrow$\, Hypothesize \,$\rightarrow$\, Model \,$\rightarrow$\, Experiment \,$\rightarrow$\, Evaluate \,$\rightarrow$\, Synthesize}\par}
 \vspace{2.4cm}
-{\large discovery-engine \textbf{0.10.0} \; (\code{main})\par}
+{\large discovery-engine \textbf{0.11.0} \; (\code{main})\par}
 \vspace{0.4em}
 {\color{muted} 2026-12-01\par}
 \vspace{2cm}
@@ -232,7 +232,7 @@ a one-click \emph{approve / reject / resolve}, with the candidate change, the in
 discriminating test shown inline; approving a revision is a \emph{signal} the engine applies on its next
 cycle, never an in-place model edit.
 
-\paragraph{Rigor as a first-class layer (0.8--0.10).} The written record now carries an explicit
+\paragraph{Rigor as a first-class layer (0.8--0.11).} The written record now carries an explicit
 \textbf{auditability layer}. The \textbf{report linter} (\code{lint\_workspace\_report}) checks every
 authored finding, and the typed-\textbf{estimand guards} (\code{study/estimand.py}) reject an overclaim at
 the source: an \emph{unsupported necessity} claim or an \emph{unvalidated promotion} (A1.3/A1.4), an
@@ -243,7 +243,14 @@ replication, controls, estimand / threshold provenance, held-out generalization 
 \textbf{adaptive-rigor regime} (\code{classify\_rigor\_regime}) reads a task's risk signals (overclaim
 bait, contribution / promotion language, ablation / estimand contrast) to tag it \code{lite} vs
 \code{full}. A \code{lite} task skips the heavy contrast / robustness grading while keeping run-backing,
-acceptance provenance and the finding guards --- \emph{lite $\neq$ unaudited}.
+acceptance provenance and the finding guards --- \emph{lite $\neq$ unaudited}. And \textbf{evidence
+authority} (0.11) generalizes the single measured input into \emph{one contract with multiple admissible
+sources}: \code{evidence\_source} types each grounding as simulation / empirical / literature with an
+authority (measured / reported / asserted), \code{evidence\_compatible} refuses to validate a claim with
+evidence of a conflicting quantity / units / context, and \code{validate\_evidence\_source} enforces
+anti-masquerade (a literature source can never be \code{measured}) --- so empirical observations and a
+literature register are first-class grounding \emph{without} \code{runs.db}, which stays authoritative for
+simulation provenance.
 
 % ===========================================================================
 \section{The cycle at a glance}
@@ -524,7 +531,14 @@ recomputes the incremental / share and flags a mismatch (P3). The \textbf{rigor 
 threshold provenance, held-out generalization, conservation), and the \textbf{adaptive-rigor detector}
 (\code{classify\_rigor\_regime}) tags a study \code{lite} vs \code{full} by its risk signals; a \code{lite}
 task skips the heavy contrast / robustness grading while keeping run-backing, acceptance provenance and the
-finding guards (\emph{lite $\neq$ unaudited}). \real.
+finding guards (\emph{lite $\neq$ unaudited}). \textbf{Evidence authority} generalizes the one measured
+input into one contract with multiple admissible sources: \code{evidence\_source} (study/evidence\_source.py)
+types each grounding as simulation / empirical / literature with an authority (measured / reported /
+asserted); \code{evidence\_compatible} (study/evidence\_compat.py) rejects validating a claim with evidence
+of a conflicting quantity / units / context; \code{validate\_evidence\_source} enforces anti-masquerade ---
+a literature source can never be \code{measured} (\code{finding\_evidence\_source\_unsound}). Empirical
+observations and a literature register are first-class grounding without \code{runs.db}, which stays
+authoritative for simulation provenance. \real.
 
 \stage{Grading --- compute\_outcomes}{the one run-data path; mutating}
 The reconcile sync that writes each run's \code{computed\_outcomes} block, which the roll-ups read

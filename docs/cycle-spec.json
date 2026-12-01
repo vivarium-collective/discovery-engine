@@ -1,6 +1,6 @@
 {
   "_comment": "CANONICAL source of truth for the Discovery Engine cycle map. The interactive map (docs/cycle-map.html) and the PDF map (docs/discovery-engine-cycle-map.tex) render from this; docs/build_cycle_map.py injects it into the HTML as an inline JSON block; tests/test_cycle_spec_drift.py asserts every referenced function/skill/CLI-verb actually exists in the engine. Public six-stage vocabulary per docs/glossary.md. Edit this file, not the embedded copy in the HTML.",
-  "version": "0.10.0",
+  "version": "0.11.0",
   "public_cycle": [
     "Question",
     "Hypothesize",
@@ -607,7 +607,7 @@
     {
       "id": "rigor",
       "stage": "evaluate",
-      "label": "Rigor & Report Lint",
+      "label": "Rigor, Evidence & Report Lint",
       "band": "phase",
       "grade": "conditional",
       "purity": "pure",
@@ -638,6 +638,18 @@
         [
           "validate_finding_numeric_sanity",
           "study/estimand.py"
+        ],
+        [
+          "evidence_source",
+          "study/evidence_source.py"
+        ],
+        [
+          "evidence_compatible",
+          "study/evidence_compat.py"
+        ],
+        [
+          "validate_evidence_source",
+          "study/evidence_authority.py"
         ]
       ],
       "skills": [
@@ -651,7 +663,7 @@
       "writes": [],
       "consumes": "per-study findings + graded behavior_tests + the run store",
       "produces": "a per-study rigor scorecard (gap/warn/ok by dimension) + report-lint findings on the written record",
-      "blurb": "The auditability layer over the written record. study_rigor scores each study across the rigor dimensions (replication, controls & calibration, estimand / threshold provenance, held-out generalization, conservation…); the report linter (lint_workspace_report) checks every authored finding for an unsound estimand or an over-claim. The typed-estimand guards live in study/estimand.py: A1.3 / A1.4 reject an unsupported necessity claim or an unvalidated promotion; P1 (validate_finding_completeness) flags an omitted materially-distinct estimand when the counterfactual is in hand; P2 (validate_finding_typing) rejects a cross-run claim lacking the typed contrast; P3 (validate_finding_numeric_sanity) recomputes the incremental / share and flags a numeric mismatch. The adaptive-rigor detector classify_rigor_regime reads the task's risk signals (overclaim bait, contribution / promotion language, ablation / estimand contrast) to tag a study lite vs full; study_rigor's lite path then skips the heavy contrast / robustness grading for a low-stakes task while KEEPING run-backing, acceptance provenance and the finding guards — lite ≠ unaudited."
+      "blurb": "The auditability layer over the written record. study_rigor scores each study across the rigor dimensions (replication, controls & calibration, estimand / threshold provenance, held-out generalization, conservation…); the report linter (lint_workspace_report) checks every authored finding for an unsound estimand or an over-claim. The typed-estimand guards live in study/estimand.py: A1.3 / A1.4 reject an unsupported necessity claim or an unvalidated promotion; P1 (validate_finding_completeness) flags an omitted materially-distinct estimand when the counterfactual is in hand; P2 (validate_finding_typing) rejects a cross-run claim lacking the typed contrast; P3 (validate_finding_numeric_sanity) recomputes the incremental / share and flags a numeric mismatch. The adaptive-rigor detector classify_rigor_regime reads the task's risk signals (overclaim bait, contribution / promotion language, ablation / estimand contrast) to tag a study lite vs full; study_rigor's lite path then skips the heavy contrast / robustness grading for a low-stakes task while KEEPING run-backing, acceptance provenance and the finding guards — lite ≠ unaudited. Evidence authority (one contract, multiple admissible sources): evidence_source types each grounding as simulation / empirical / literature with an authority (measured / reported / asserted); evidence_compatible rejects validating a claim with evidence of a conflicting quantity / units / context; validate_evidence_source enforces anti-masquerade — a literature source can never be 'measured' (finding_evidence_source_unsound). Empirical observations and a literature register are first-class grounding WITHOUT runs.db, which stays authoritative for simulation provenance."
     },
     {
       "id": "gate",
