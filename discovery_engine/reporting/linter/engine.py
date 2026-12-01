@@ -210,6 +210,21 @@ STUDY_COMPLETENESS_CHECKS = frozenset({
     "declared_composite_unresolved",
 })
 
+# Checks that PRESUPPOSE a simulation study (baseline / variants / runs / readouts /
+# conditions / simulation_set / tests / a figure of a run). A register-only study
+# (study_type: literature_evidence) runs no simulation, so these are skipped for it —
+# by function name, applied in the per-study loop below (incident #1, surface 3).
+_SIM_SCAFFOLDING_CHECKS = frozenset({
+    "_check_missing_baseline",
+    "_check_missing_variants",
+    "_check_missing_planned_runs",
+    "_check_missing_readouts",
+    "_check_missing_conditions_block",
+    "_check_missing_simulation_set",
+    "_check_missing_visualizations",
+    "_check_study_missing_tests",
+})
+
 
 _CHECK_FUNCTIONS = (
     _check_contract_observables,
@@ -402,9 +417,15 @@ def lint_workspace_report(
             raise KeyError(f"unknown lint ruleset {name!r}; available: {available_rulesets()}")
         study_checks += _RULESETS[name][0]
         inv_checks += _RULESETS[name][1]
+    from discovery_engine.reporting.rigor.common import is_register_only_study
     for slug, spec in _iter_study_specs(ws_root):
         ctx = _LintContext(ws_root=ws_root, slug=slug, spec=spec, strict=strict, ws_cache=ws_cache)
+        # A register-only study (study_type: literature_evidence) runs no simulation,
+        # so the simulation-scaffolding checks do not apply to it (incident #1, surface 3).
+        register_only = is_register_only_study(spec)
         for fn in study_checks:
+            if register_only and fn.__name__ in _SIM_SCAFFOLDING_CHECKS:
+                continue
             try:
                 fn(ctx)
             except Exception as e:  # noqa: BLE001

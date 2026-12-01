@@ -271,13 +271,30 @@ def classify_finding_evidence(finding: dict, study_spec: dict,
     # including a falsy non-string like `False`/`0` from a YAML typo, is normalized and routed to
     # the non-simulation branch — malformed source_type fails CLOSED (never silently verified).
     _raw_src = ev.get("source_type")
+    if _raw_src is None:
+        # Reconcile with the #270 typed evidence source (evidence.source.kind) when the
+        # legacy evidence.source_type is absent — one source-of-truth for the kind.
+        _src = ev.get("source") if isinstance(ev.get("source"), dict) else {}
+        _raw_src = _src.get("kind")
     source_type = SIMULATION if _raw_src is None else (str(_raw_src).strip().lower() or SIMULATION)
     base = {"finding": fid, "measure": measure, "observed": observed,
             "run_ids": run_ids, "from_test": from_test, "source_type": source_type,
             "uncertainty": ev.get("uncertainty"),
             "measured_value": None, "evaluated_by": None}
 
+    # A non-simulation, source-backed finding with a DIRECTIONAL observation
+    # (increase / decrease / no_effect / ruled_out) is registered evidence of its stated
+    # strength, NOT "prose-only" (incident #1). Classify it source-backed PROVISIONAL
+    # before the numeric-value gate; only a finding with no observation at all (or
+    # simulation evidence) stays UNSUPPORTED. It never upgrades to VERIFIED — runs.db
+    # stays authoritative for simulation provenance.
     if val is None:
+        if source_type != SIMULATION and observed is not None and str(observed).strip() != "":
+            kind = source_type if source_type in SOURCE_TYPES else f"unknown source_type '{source_type}'"
+            return {**base, "status": PROVISIONAL,
+                    "reason": f"source-backed {kind} evidence (directional: {observed}) — registered "
+                              f"at its stated strength; the simulation run rule does not apply "
+                              f"(a source-specific validator can strengthen it, DE-11)"}
         return {**base, "status": UNSUPPORTED,
                 "reason": "no numeric observed value — a prose-only finding is not evidence"}
 
@@ -296,8 +313,10 @@ def classify_finding_evidence(finding: dict, study_spec: dict,
 
     # The registered-run VERIFIED rule below matches `observed` against a simulation run's
     # code-graded outcome, so it applies ONLY to simulation evidence. Non-simulation evidence
-    # (lab / external_dataset / literature, or any unrecognized source) is never VERIFIED by it —
-    # it stays PROVISIONAL until a source-specific validator exists (DE-11 follow-up).
+    # with a NUMERIC value (lab / external_dataset / literature, or any unrecognized source) is
+    # never VERIFIED by it — it stays PROVISIONAL until a source-specific validator exists
+    # (DE-11 follow-up). (A directional, non-numeric non-simulation observation was already
+    # classified source-backed PROVISIONAL above.)
     if source_type != SIMULATION:
         kind = source_type if source_type in SOURCE_TYPES else f"unknown source_type '{source_type}'"
         return {**base, "status": PROVISIONAL,

@@ -34,9 +34,26 @@ _HIGH_CV = 0.5
 # (stronger credit); a ``confirmatory`` study tests pre-declared criteria (its
 # pass is downgraded when the criteria were not pre-registered — see #18);
 # ``diagnostic`` studies probe a prior failure; ``standard`` is the default.
+# ``literature_evidence`` REGISTERS source-backed observations (literature / lab)
+# as first-class evidence — it runs no simulation, so the simulation-scaffolding
+# expectations (baseline / conditions / variants / runs) do not apply to it
+# (incident #1, surface 3).
 STUDY_TYPES = (
     "exploratory", "confirmatory", "diagnostic", "adversarial", "standard",
+    "literature_evidence",
 )
+
+#: study_type values that REGISTER evidence rather than run a simulation — the
+#: simulation-scaffolding lint checks (baseline / conditions / variants / runs /
+#: tests) are not applicable to them.
+REGISTER_ONLY_STUDY_TYPES = frozenset({"literature_evidence"})
+
+
+def is_register_only_study(spec: dict) -> bool:
+    """True when a study REGISTERS source-backed evidence (no simulation) — a
+    ``study_type`` (or ``kind`` / ``study_kind`` alias) of ``literature_evidence``.
+    Such a study is not expected to carry simulation scaffolding."""
+    return _study_type(spec) in REGISTER_ONLY_STUDY_TYPES
 
 # Emitter kinds a run record may declare to evidence that its trajectory was
 # PERSISTED (not just summarised). A run that emits via one of these — or that
