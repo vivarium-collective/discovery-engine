@@ -34,6 +34,12 @@
 .badge.status-contradicts{background:#fee2e2;border-color:#fca5a5;color:#991b1b}
 .badge.status-novel{background:#ede9fe;border-color:#c4b5fd;color:#5b21b6}
 .badge.status-planned{background:#eef2f7;border-color:#cbd5e1;color:#475569}
+/* INC-R3-02: register-only (source-backed) evidence — distinct from run-derived. */
+.badge.status-registered{background:#e0e7ff;border-color:#c7d2fe;color:#3730a3}
+.registered-panel{border:1px solid var(--border);background:rgba(55,48,163,0.03)}
+.registered-head{margin:0 0 2px 0;font-size:1.05em;color:#3730a3}
+.registered-head .count{color:var(--gray);font-weight:normal;font-size:0.85em;margin-left:6px}
+.registered-note{margin:0 0 10px 0;font-size:0.85em;color:var(--gray);font-style:italic}
 /* Planned / targets — visually set apart from realized results. */
 .planned-panel{border:1px dashed var(--border);background:rgba(71,85,105,0.03)}
 .planned-head{margin:0 0 2px 0;font-size:1.05em;color:#475569}
@@ -102,6 +108,21 @@
     {% endfor %}
   </div>
   </div>{# /realized-views #}
+</div>
+{% endif %}
+
+{% if registered %}
+<div class="panel registered-panel">
+  <h2 class="registered-head">Registered evidence — source-backed <span class="count">({{ registered|length }})</span></h2>
+  <p class="registered-note">Literature / empirical observations registered as evidence (no simulation run). These are source-backed, <strong>not run-derived results</strong> — grouped by tier, and never shown with a run-derived status.</p>
+  {% for tier, rows in registered_by_tier.items() %}
+    <h3 class="group-head" data-group-tier="{{ tier }}">{{ tier }}<span class="count">({{ rows|length }})</span></h3>
+    <div class="group" data-group-tier="{{ tier }}">
+    {% for f in rows %}
+      {% include "_finding_row.html.j2" %}
+    {% endfor %}
+    </div>
+  {% endfor %}
 </div>
 {% endif %}
 
