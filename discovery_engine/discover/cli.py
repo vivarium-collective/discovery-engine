@@ -1506,13 +1506,19 @@ def main(argv: list[str] | None = None) -> int:
         # (e.g. the /viva:discover skill) exports that command — then the drive
         # lands rendered viz + seeded studies via the skill. Purely additive.
         from discovery_engine.discover.investigate import load_resources
+        import os as _os_env
+        # Whether a Reasoner is CONFIGURED — drives the honest-stop taxonomy's
+        # unavailable_reasoning vs budget_exhausted distinction (a missing filler must not
+        # read as "budget"). subprocess_filler() resolves $VIVA_FILLER_CMD internally.
+        _filler_available = bool(getattr(args, "filler_cmd", None) or _os_env.environ.get("VIVA_FILLER_CMD"))
         summary = _investigate(ws, args.investigation, fill=subprocess_filler(),
                                budget=budget, policy=pol, gates=gates,
                                max_iterations=args.max_iterations,
                                goal=getattr(args, "goal", None),
                                apply_cli_verb=subprocess_cli_applier(),
                                resources=load_resources(getattr(args, "resources", None)),
-                               transcript=getattr(args, "transcript", None))
+                               transcript=getattr(args, "transcript", None),
+                               filler_available=_filler_available)
         print(_json.dumps(summary, indent=2, default=str))
         return 0
 

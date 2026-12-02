@@ -106,6 +106,79 @@ SEEK_HUMAN_DATA = "seek_human_data"
 STOP_REASONS = (BUDGET_EXHAUSTED, INSUFFICIENT_EVIDENCE,
                 NO_INFORMATIVE_EXPERIMENT, SEEK_HUMAN_DATA)
 
+# ---------------------------------------------------------------------------
+# Honest-stop taxonomy (Regeneration R3)
+# ---------------------------------------------------------------------------
+# The autonomous loop collapsed distinct halt causes into coarse/overlapping
+# reasons — a stall read as "closed" (resolution), a missing filler as
+# "budget_exhausted". These six MUTUALLY EXCLUSIVE primary states say WHY the
+# loop stopped; ``classify_stop`` picks exactly one by a fixed precedence. The
+# breakdown (which bottlenecks co-occurred) rides a separate ``stop_detail`` —
+# never a second primary.
+GENUINE_RESOLUTION = "genuine_resolution"        # resolved AND settled (not a stall)
+# BUDGET_EXHAUSTED (above) is reused as a primary state.
+UNAVAILABLE_REASONING = "unavailable_reasoning"  # reasoning-stage: no Reasoner/filler configured
+UNAVAILABLE_METHODS = "unavailable_methods"      # execution-stage: no runnable study/method
+MISSING_APPROVAL = "missing_approval"            # engine ready; only a human gate blocks
+
+# A note on an ABSENT sixth state: a "non_discriminating" (undiscriminated-frontier)
+# stall is NOT reachable as a binding primary under current behavior — ``opportunities``
+# tie-breaks deterministically (score → priority → id), so the engine ALWAYS has a unique
+# top pick and never halts at selection; a tied top band only changes WHICH item is picked,
+# never WHETHER one is, and the loop proceeds to the real downstream blocker (fill / method /
+# approval / budget). The tie + edgelessness ride in ``stop_detail`` as diagnostic
+# contributors (planner_limited / argument_disconnected), not as a primary. (It would become
+# reachable only if the engine were made to HALT-on-degenerate-value — a separate behavioral
+# feature, not this classification.)
+
+#: primary stop states in precedence order (first match wins). Capability gaps
+#: (no Reasoner, no method) and the human gate rank ABOVE ``budget_exhausted`` —
+#: a budget cap is the honest reason only when nothing else was actually blocking
+#: (a no-Reasoner / no-method / pending-approval stop must never be masked as "budget").
+PRIMARY_STOP_STATES = (
+    GENUINE_RESOLUTION, UNAVAILABLE_REASONING, UNAVAILABLE_METHODS,
+    MISSING_APPROVAL, BUDGET_EXHAUSTED,
+)
+
+
+def classify_stop(*, resolved_and_settled: bool = False, had_auto_reqs: bool = False,
+                  filler_unavailable: bool = False, no_runnable_method: bool = False,
+                  approval_pending: bool = False, budget_bound: bool = False) -> str:
+    """Pick the ONE primary stop state from the gathered stop-time signals, by a
+    fixed precedence (mutually exclusive — exactly one state per stop):
+
+    1. ``genuine_resolution``   — ``resolved_and_settled`` (resolved AND not a stall).
+    2. ``unavailable_reasoning``— a discriminable auto-gated request exists but the
+       Reasoner/filler is unavailable: NOT configured, OR configured-but-broken (attempted
+       and produced nothing on every attempt, with budget headroom — so the emptiness is
+       the filler's, not the budget's). This closes the missing/broken-filler↔budget
+       conflation — a Reasoner that can't produce is the binding constraint, so it outranks
+       ``budget_exhausted``. (Caller keys ``filler_unavailable`` on config + broken-with-
+       headroom; a configured filler that simply hit the budget cap is NOT unavailable.)
+    3. ``unavailable_methods``  — a request was filled but no runnable study/method exists.
+       A capability gap, so it also outranks a budget cap (a genuine no-method stop is never
+       masked as budget).
+    4. ``missing_approval``     — the engine is otherwise ready and only a human
+       review/expert-input gate blocks.
+    5. ``budget_exhausted``     — a budget cap bound with a configured, functional filler
+       and no capability gap or gate: the honest resource cap (survives even if nothing
+       applied yet, or the remaining frontier is tied).
+
+    Residual (none of the above): ``insufficient_evidence`` — genuinely nothing
+    informative to do, no capability limit.
+    """
+    if resolved_and_settled:
+        return GENUINE_RESOLUTION
+    if had_auto_reqs and filler_unavailable:
+        return UNAVAILABLE_REASONING
+    if no_runnable_method:
+        return UNAVAILABLE_METHODS
+    if approval_pending:
+        return MISSING_APPROVAL
+    if budget_bound:
+        return BUDGET_EXHAUSTED
+    return INSUFFICIENT_EVIDENCE
+
 
 def stop(reason: str, *, detail: str = "", target=None) -> dict:
     """A typed stop decision — a legitimate halt, never a failure. Raises ``ValueError``
