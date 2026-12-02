@@ -44,8 +44,15 @@ scientific_argument:
 - `provisional: true` — an explicit warrant for a relation not yet evidence-backed.
 
 The canonical authored-edge block `argument.edges` is still supported and merges into the
-**same** edge set (deduped by `(from, to, type)`); `claims[].relations[]` is ergonomic
-sugar that normalizes into it — the same relation authored both ways yields exactly one edge.
+**same** edge set (deduped by `(from, to, relation)`); `claims[].relations[]` is ergonomic
+sugar that normalizes into it — the same relation authored both ways yields exactly one edge,
+while two *distinct* relations between the same pair (e.g. `supports` + `generalizes`, which
+share the coarse type `support`) survive as two edges. An unknown relation string is admitted
+(the warrant gate still applies) with coarse type `relates`, and its authored `relation` string
+is preserved for provenance — the vocabulary is intentionally open/extensible.
+
+A self-relation (`to` == the owning claim) is **not** a consequential edge and is dropped — a
+self-edge would score impact and break the tie vacuously.
 
 ## Output
 
@@ -61,8 +68,10 @@ An edge is admitted **only** when the relation carries **(i)** a resolvable evid
 admitted. Specifically, the lift **conjures nothing**:
 
 - a relation with neither evidence nor `provisional` → **rejected**
-- a **dangling** evidence ref (resolves to nothing) → **rejected**
+- **any** dangling evidence ref (even one among several that resolve) → the **whole relation rejected**
+  (never admitted on the resolvable subset with the dangling ref silently dropped)
 - a **dangling** target claim → **rejected**
+- a **self-relation** (`to` == the owning claim) → **rejected**
 - **prose** (`revised_from`, `competing_frameworks[].relation`, "see C1" cross-refs) → **no edges**
 - **co-citation** (two claims sharing `cites`) → **no edges** (density ≠ relation)
 - an investigation with no structured warranted relations → **`edges: 0`** (honest)

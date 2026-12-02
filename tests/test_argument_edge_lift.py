@@ -155,6 +155,34 @@ def test_prose_relations_yield_no_edges():
     assert _claim_edges(_edges(inv)) == []
 
 
+def test_distinct_relations_same_pair_survive_as_two_edges():
+    """F2: two genuinely different relations between the same pair are not collapsed
+    by coarse type (supports+generalizes both coarse-type 'support') — they survive
+    as two edges keyed by relation."""
+    inv = _inv([
+        {"id": "C1", "statement": S1, "cites": ["ref-a"]},
+        {"id": "C2", "statement": S2, "cites": ["ref-b"],
+         "relations": [
+             {"to": "C1", "type": "supports", "evidence": ["ref-b"]},
+             {"to": "C1", "type": "generalizes", "evidence": ["ref-b"]},
+         ]},
+    ])
+    ce = _claim_edges(_edges(inv))
+    assert len(ce) == 2
+    assert {e["relation"] for e in ce} == {"supports", "generalizes"}
+
+
+def test_partial_dangling_evidence_is_rejected():
+    """F3: if ANY listed evidence ref is dangling, reject the whole relation — never
+    admit on the resolvable subset and silently drop the dangling ref."""
+    inv = _inv([
+        {"id": "C1", "statement": S1, "cites": ["ref-a"]},
+        {"id": "C2", "statement": S2, "cites": ["ref-b"],
+         "relations": [{"to": "C1", "type": "refutes", "evidence": ["ref-b", "ghost"]}]},
+    ])
+    assert _claim_edges(_edges(inv)) == []
+
+
 def test_shared_citation_without_relation_yields_no_edges():
     """Co-citation density is not a relation."""
     inv = _inv([

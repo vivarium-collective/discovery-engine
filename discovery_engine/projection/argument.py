@@ -253,10 +253,9 @@ def _lift_claim_relations(inv_spec: dict, node_by_ref: dict[str, str]) -> list[d
             if dst == src:  # a self-relation is not a consequential claim→claim edge
                 continue
             ev = [str(x).strip() for x in (rel.get("evidence") or []) if str(x).strip()]
-            ev_ok = [x for x in ev if x in known]
-            if ev and not ev_ok:                 # evidence given but none resolve -> dangling
-                continue
-            if ev_ok:
+            if ev:
+                if any(x not in known for x in ev):  # ANY dangling ref -> reject the whole
+                    continue                          # relation (never admit on a subset)
                 warrant = "evidence"
             elif rel.get("provisional"):
                 warrant = "provisional"
@@ -266,7 +265,7 @@ def _lift_claim_relations(inv_spec: dict, node_by_ref: dict[str, str]) -> list[d
                     "relation": relation, "warrant": warrant,
                     "derived": True, "source": "investigation"}
             if warrant == "evidence":
-                edge["evidence"] = ev_ok
+                edge["evidence"] = ev
             out.append(edge)
     return out
 
@@ -357,11 +356,13 @@ def derive_argument(inv_spec: dict, studies_by_slug: dict[str, dict]) -> dict:
 
 
 def _dedup_edges(edges: list[dict]) -> list[dict]:
-    """Collapse edges to one per (from, to, type); an evidence-backed edge wins
-    over a provisional one for the same triple (never the reverse)."""
+    """Collapse edges to one per (from, to, relation) — distinct relations between
+    the same pair (e.g. supports + generalizes, which share the coarse type
+    'support') are kept apart. An evidence-backed edge wins over a provisional one
+    for the same triple (never the reverse)."""
     by_key: dict[tuple, dict] = {}
     for e in edges:
-        key = (e.get("from"), e.get("to"), e.get("type"))
+        key = (e.get("from"), e.get("to"), e.get("relation"))
         kept = by_key.get(key)
         if kept is None:
             by_key[key] = e
@@ -418,7 +419,9 @@ def merge_argument(authored: dict | None, derived: dict | None) -> dict:
     """Merge the authored argument half over the derived projection.
 
     Claims merge entry-wise (authored wins, derived fills, empty never clobbers).
-    Edges are unioned and deduped by (from, to, type) — authored edges are added.
+    Edges are unioned and deduped by (from, to, relation) — the same relation
+    authored via both the per-claim sugar and the canonical ``argument.edges`` block
+    collapses to one, while two distinct relations between the same pair survive.
     """
     a_claims = (authored or {}).get("claims") or {}
     d_claims = (derived or {}).get("claims") or {}
@@ -429,7 +432,7 @@ def merge_argument(authored: dict | None, derived: dict | None) -> dict:
     seen: set[tuple] = set()
     merged_edges: list[dict] = []
     for e in list((derived or {}).get("edges") or []) + list((authored or {}).get("edges") or []):
-        key = (e.get("from"), e.get("to"), e.get("type"))
+        key = (e.get("from"), e.get("to"), e.get("relation"))
         if key in seen:
             continue
         seen.add(key)
