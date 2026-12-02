@@ -283,6 +283,35 @@
       "question": "Is the investigation reproducible and adequately communicated?"
     }
   ],
+  "evidence_sources": {
+    "note": "Evidence feeding Evaluate is not only run-derived. The registered-run VERIFIED rule is simulation-specific; lab, external-dataset, and literature findings are first-class source-backed evidence, carried with an uncertainty and never forced through the run-match rule (so never auto-VERIFIED by it).",
+    "types": [
+      {
+        "source": "simulation",
+        "evidence": "measured",
+        "run": "registered run",
+        "note": "observed is matched against a pre-registered acceptance band; VERIFIED on a within-tolerance match to the run's computed value."
+      },
+      {
+        "source": "lab",
+        "evidence": "reported",
+        "run": "no run",
+        "note": "an empirical result registered with an uncertainty; first-class, but not run-verified."
+      },
+      {
+        "source": "external_dataset",
+        "evidence": "curated",
+        "run": "no run",
+        "note": "a value from a curated external dataset, registered with an uncertainty; first-class, but not run-verified."
+      },
+      {
+        "source": "literature",
+        "evidence": "asserted / directional",
+        "run": "no run — bypasses Execute",
+        "note": "a register-only (literature_evidence) study records source-backed observations with no simulation run at all."
+      }
+    ]
+  },
   "generation_lifecycle": [
     "Request",
     "Generate",
@@ -387,9 +416,10 @@
         "runs"
       ],
       "writes": [],
-      "consumes": "each finding + its cited run",
+      "consumes": "each finding + its source (a cited run, or a registered lab / dataset / literature source)",
       "produces": "{ledger, summary, by_study, reproducibility_gaps} — verified / provisional / contradicted / unsupported",
-      "blurb": "Classifies every finding by provenance and rolls each study up by its worst finding. VERIFIED requires the cited run completed AND observed matches the computed value within tolerance — a study with no registered run (no runs.db, no .pbg/runs.jsonl run-log entry) can never be verified. It also emits reproducibility_gaps: a study that RECORDS a run, or is marked completed/ran, with no registered run is an unbacked 'ran' claim — the run-side twin of an authored verdict with no evidence — surfaced as an advisory reproducibility_gap, never silently trusted."
+      "blurb": "Classifies every finding by provenance and rolls each study up by its worst finding. The run-match rule is simulation-specific: VERIFIED requires the cited run completed AND observed matches the computed value within tolerance — a SIMULATION finding with no registered run (no runs.db, no .pbg/runs.jsonl run-log entry) can never be verified. Evidence is not only run-derived, though: lab, external-dataset and literature findings are first-class source-backed evidence (see Evidence sources) — each carried with an uncertainty and never forced through the run-match rule, so a register-only study bypasses Execute entirely rather than being read as an unbacked run. It also emits reproducibility_gaps: a study that RECORDS a run, or is marked completed/ran, with no registered run is an unbacked 'ran' claim — the run-side twin of an authored verdict with no evidence — surfaced as an advisory reproducibility_gap, never silently trusted.",
+      "extra": "evidence"
     },
     {
       "id": "plan",
