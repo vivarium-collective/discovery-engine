@@ -2,11 +2,64 @@
 <html lang="en"><head>
 <meta charset="UTF-8"><title>{{ workspace_name }}</title>
 <link rel="stylesheet" href="assets/style.css">
+<style>
+/* INC-R3-02 investigation-level content — small additions on top of style.css */
+.inv{border:1px solid var(--border);border-radius:6px;padding:10px 12px;margin:10px 0}
+.inv .inv-head{display:flex;flex-wrap:wrap;align-items:baseline;gap:8px}
+.inv .inv-title{font-weight:600;font-size:1.05em}
+.inv .inv-q{color:var(--gray);font-size:0.9em;margin:3px 0}
+.inv .verdict{margin:4px 0}
+.inv .claims{margin-top:6px}
+.inv .claims ul{margin:4px 0 0 0;padding-left:18px}
+.inv .claims li{margin:2px 0;font-size:0.92em}
+.inv .claims .cid{font-family:ui-monospace,Menlo,monospace;font-weight:600;color:var(--accent2)}
+.inv .meta{color:var(--gray);font-size:0.82em}
+.vbadge{display:inline-block;padding:1px 8px;border-radius:10px;font-size:0.75em;border:1px solid var(--border);background:rgba(0,0,0,0.04)}
+.vbadge.supported{background:#d1fae5;border-color:#a7f3d0;color:#065f46}
+.vbadge.refuted,.vbadge.unsupported{background:#fee2e2;border-color:#fca5a5;color:#991b1b}
+.vbadge.mixed,.vbadge.partial{background:#fef3c7;border-color:#fde68a;color:#92400e}
+</style>
 </head><body>
 <header><h1>{{ workspace_name }}</h1>
 <p class="subtitle">Workspace dashboard · regenerated {{ generated_at }}</p></header>
 <main>
 <div id="guidance" class="guidance panel"></div>
+{% if investigations %}
+<div class="panel"><h2>Investigations</h2>
+{% for inv in investigations %}
+<div class="inv">
+  <div class="inv-head">
+    <span class="inv-title">{% if inv.report_link %}<a href="{{ inv.report_link }}">{{ inv.title }}</a>{% else %}{{ inv.title }}{% endif %}</span>
+    {% if inv.verdict_status %}<span class="vbadge {{ inv.verdict_status }}">{{ inv.verdict_status }}</span>{% endif %}
+    <span class="meta">{% if inv.wave %}wave {{ inv.wave }}{% endif %}{% if inv.status %} · {{ inv.status }}{% endif %}</span>
+  </div>
+  {% if inv.question %}<p class="inv-q">{{ inv.question }}</p>{% endif %}
+  {% if inv.verdict %}<p class="verdict"><strong>Verdict:</strong> {{ inv.verdict }}</p>{% endif %}
+  {% if inv.main_claim %}<p class="verdict"><strong>Main claim:</strong> {{ inv.main_claim }}</p>{% endif %}
+  {% if inv.claims %}
+  <details class="claims" open>
+    <summary>{{ inv.claims_count }} claim{{ inv.claims_count != 1 and 's' or '' }}</summary>
+    <ul>
+    {% for c in inv.claims %}
+      <li><span class="cid">{{ c.id }}</span> — {{ c.statement }}{% if c.strength %} <span class="meta">({{ c.strength }})</span>{% endif %}</li>
+    {% endfor %}
+    </ul>
+  </details>
+  {% endif %}
+  {% if inv.open_questions %}
+  <details class="claims">
+    <summary>{{ inv.open_questions_count }} open question{{ inv.open_questions_count != 1 and 's' or '' }}</summary>
+    <ul>
+    {% for q in inv.open_questions %}
+      <li>{% if q is mapping %}{{ q.get('question') or q.get('statement') or q.get('id') or q }}{% else %}{{ q }}{% endif %}</li>
+    {% endfor %}
+    </ul>
+  </details>
+  {% endif %}
+</div>
+{% endfor %}
+</div>
+{% endif %}
 <div class="panel"><h2>Models</h2>
 {% if models %}
 <table><thead><tr><th>Model</th><th>Stages complete</th><th>Report</th></tr></thead><tbody>
