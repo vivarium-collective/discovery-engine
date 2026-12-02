@@ -250,6 +250,8 @@ def _lift_claim_relations(inv_spec: dict, node_by_ref: dict[str, str]) -> list[d
             dst = node_by_ref.get(rel.get("to"))
             if not relation or dst is None:  # unknown relation / dangling target
                 continue
+            if dst == src:  # a self-relation is not a consequential claim→claim edge
+                continue
             ev = [str(x).strip() for x in (rel.get("evidence") or []) if str(x).strip()]
             ev_ok = [x for x in ev if x in known]
             if ev and not ev_ok:                 # evidence given but none resolve -> dangling

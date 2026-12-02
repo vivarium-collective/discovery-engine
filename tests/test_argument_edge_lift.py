@@ -122,6 +122,22 @@ def test_dangling_target_claim_is_rejected():
     assert _claim_edges(_edges(inv)) == []
 
 
+def test_self_loop_rejected_but_distinct_relation_kept():
+    """A warranted self-relation (to == own claim) is NOT a consequential edge — it
+    would break the tie vacuously (self-edge still scores impact). Drop it; a genuine
+    distinct warranted relation on the same claim set still lifts."""
+    inv = _inv([
+        {"id": "C1", "statement": S1, "cites": ["ref-a"],
+         "relations": [{"to": "C1", "type": "supports", "evidence": ["ref-a"]}]},   # self-loop -> drop
+        {"id": "C2", "statement": S2, "cites": ["ref-b"],
+         "relations": [{"to": "C1", "type": "refutes", "evidence": ["ref-b"]}]},    # distinct -> keep
+    ])
+    ce = _claim_edges(_edges(inv))
+    assert len(ce) == 1
+    assert ce[0]["from"] == nid(S2) and ce[0]["to"] == nid(S1)  # the distinct edge, not the self-loop
+    assert all(e["from"] != e["to"] for e in ce)
+
+
 # --------------------------------------------------------------------------- #
 # OVER-CORRECTION / NEGATIVE CONTROLS
 # --------------------------------------------------------------------------- #
