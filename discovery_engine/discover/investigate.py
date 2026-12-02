@@ -100,10 +100,51 @@ def _goal_order(reqs, goal: str | None):
     return sorted(reqs, key=lambda r: -score(r))
 
 
+# --------------------------------------------------------------------------- #
+# Honest-stop signal gathering (Regeneration R3). These derive the stop-time
+# signals ``classify_stop`` consumes; the TOP selectable band — not "any tie
+# somewhere" — drives ``undiscriminated`` (a discriminable top action means the
+# honest stop is why THAT action could not proceed, not non_discriminating).
+# --------------------------------------------------------------------------- #
+
+def _opp_score(o) -> float:
+    return round(float((o.get("value") or {}).get("score") or 0.0), 3)
+
+
+def _stop_detail(opps, argument, steer_kinds) -> dict:
+    """The co-occurring bottlenecks behind a stop (never a second primary state):
+    ``planner_limited`` (size of the tied top band), ``input_limited`` (pending
+    steer/expert-decision items), ``argument_disconnected`` (claims but no edges)."""
+    actionable = [o for o in opps if o.get("kind") not in steer_kinds]
+    steer = [o for o in opps if o.get("kind") in steer_kinds]
+    detail: dict = {}
+    if actionable:
+        top = _opp_score(actionable[0])
+        tied = sum(1 for o in actionable if _opp_score(o) == top)
+        if tied > 1:
+            detail["planner_limited"] = tied
+    if steer:
+        detail["input_limited"] = len(steer)
+    arg = argument or {}
+    if arg.get("claims") and not (arg.get("edges") or []):
+        detail["argument_disconnected"] = True
+    return detail
+
+
+def _rlow(o) -> str:
+    return str(o.get("reason") or "").lower()
+
+
+def _no_method_reason(o) -> bool:
+    r = _rlow(o)
+    return any(s in r for s in ("no runnable", "no method", "cannot run",
+                                "not runnable", "no model", "unrunnable"))
+
+
 def investigate(ws_root, inv_slug, *, fill, budget=None, policy=None, gates=None,
                 max_iterations: int = 8, actor: str = "orchestrator",
                 goal: str | None = None, apply_cli_verb=None,
-                resources=None, transcript=None) -> dict:
+                resources=None, transcript=None, filler_available: bool = True) -> dict:
     """Run a bounded investigation loop. ``fill(request) -> GenerationResult | None`` is the
     filler seam (a ``/viva-*`` skill, ``$VIVA_FILLER_CMD``, or a test oracle); ``budget`` a
     :class:`~discovery_engine.discover.budget.Budget`; ``gates`` an optional
@@ -120,8 +161,7 @@ def investigate(ws_root, inv_slug, *, fill, budget=None, policy=None, gates=None
     ``{iterations, stop_reason, applied, decisions, inv_path, goal}``."""
     from discovery_engine import discover
     from discovery_engine.discover._policy import (
-        BUDGET_EXHAUSTED, INSUFFICIENT_EVIDENCE, NO_INFORMATIVE_EXPERIMENT,
-        AutonomyPolicy, decision_record)
+        BUDGET_EXHAUSTED, AutonomyPolicy, classify_stop, decision_record)
     from discovery_engine.discover.actions import record_decision
     from discovery_engine.discover.cycle import _cycle_with_evidence
     from discovery_engine.phases.generation_apply import run_requests
@@ -133,6 +173,7 @@ def investigate(ws_root, inv_slug, *, fill, budget=None, policy=None, gates=None
     decisions = 0
     applied_total = 0
     stop_reason = None
+    stop_detail = None
     inv_path = None
     i = 0
     eff_goal = goal
@@ -151,13 +192,24 @@ def investigate(ws_root, inv_slug, *, fill, budget=None, policy=None, gates=None
         resolved = resolved_now(ws_root, inv_slug, cyc, inv_spec, studies)
         # Act on the frontier while there is auto-gated generative work — anomalies and other
         # non-blocking items count, so `closed` (no blocking kinds) does not pre-empt the loop.
-        reqs = [r for r in generation_requests(de.opportunities(cyc, inv_spec),
-                                               gates=_gates_for(inv_spec, gates), inv_spec=inv_spec,
-                                               discrepancies=cyc.get("discrepancies"), studies=studies,
-                                               resolved=resolved)
-                if r.gate == "auto"]
+        opps = de.opportunities(cyc, inv_spec)
+        steer_kinds = de._STEER_KINDS
+        all_reqs = generation_requests(opps,
+                                       gates=_gates_for(inv_spec, gates), inv_spec=inv_spec,
+                                       discrepancies=cyc.get("discrepancies"), studies=studies,
+                                       resolved=resolved)
+        reqs = [r for r in all_reqs if r.gate == "auto"]
+        review_pending = any(getattr(r, "gate", None) == "review" for r in all_reqs)
         if not reqs:
-            stop_reason = "closed" if resolved else NO_INFORMATIVE_EXPERIMENT
+            # No auto-gated work left. The engine tie-breaks deterministically and never
+            # halts at selection — a discriminable top action would have emitted an auto
+            # request — so this is genuine resolution, a pending human gate, or nothing
+            # informative. The tie/edgelessness (if any) ride in stop_detail, not as a primary.
+            stop_reason = classify_stop(
+                resolved_and_settled=(resolved and not review_pending),
+                approval_pending=review_pending,
+            )
+            stop_detail = _stop_detail(opps, cyc.get("argument"), steer_kinds)
             break
         reqs = _goal_order(reqs, eff_goal)       # on-goal requests fill first under the budget
         # Compose the seam wrappers so the transcript captures the fully-injected request:
@@ -184,16 +236,34 @@ def investigate(ws_root, inv_slug, *, fill, budget=None, policy=None, gates=None
             if o.get("outcome") == "stop" and o.get("reason") == BUDGET_EXHAUSTED:
                 budget_hit = True
         applied_total += applied_here
-        if budget_hit:
-            stop_reason = BUDGET_EXHAUSTED
-            break
-        if applied_here == 0:
-            stop_reason = INSUFFICIENT_EVIDENCE
+        # Classify a reqs-existed-but-stopped halt. A discriminable top action emitted these
+        # auto reqs, so the honest reason is why THAT action could not proceed.
+        attempted = [o for o in outs if o.get("outcome") != "stop"]
+        # A real human gate = a result queued for review that is NOT just the filler abstaining.
+        hitl_queued = any(o.get("outcome") == "queued_for_review"
+                          and "filler produced nothing" not in _rlow(o) for o in attempted)
+        # The Reasoner is unavailable when NOT configured, or configured-but-broken: attempted,
+        # applied nothing, produced nothing on EVERY attempt, AND budget was not the cap (budget
+        # headroom) — so the emptiness is the filler's, not the budget's. A configured filler
+        # that merely hit the budget cap stays budget_exhausted (a documented boundary: a tiny
+        # budget can cap before a broken filler reveals itself).
+        broken_with_headroom = (filler_available and bool(attempted) and applied_here == 0
+                                and not budget_hit
+                                and all("filler produced nothing" in _rlow(o) for o in attempted))
+        filler_unavailable = (not filler_available) or broken_with_headroom
+        no_method = any(_no_method_reason(o) for o in outs)
+        if budget_hit or applied_here == 0:
+            stop_reason = classify_stop(
+                had_auto_reqs=True, filler_unavailable=filler_unavailable,
+                no_runnable_method=no_method, approval_pending=hitl_queued,
+                budget_bound=budget_hit)
+            stop_detail = _stop_detail(opps, cyc.get("argument"), steer_kinds)
             break
 
     if stop_reason is None:
         stop_reason = "max_iterations"
-    return {"iterations": i, "stop_reason": stop_reason, "applied": applied_total,
+    return {"iterations": i, "stop_reason": stop_reason, "stop_detail": stop_detail,
+            "applied": applied_total,
             "decisions": decisions, "inv_path": str(inv_path) if inv_path else None,
             "goal": eff_goal, "transcript": str(transcript) if transcript else None,
             "resources": len(resources) if resources else 0}
