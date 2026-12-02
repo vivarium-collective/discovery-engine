@@ -464,8 +464,28 @@ Classifies each study \textbf{finding} by provenance into \code{verified} / \cod
 \code{contradicted} / \code{unsupported}, tallies a summary, and rolls each study up by its
 \emph{worst} finding. \textbf{VERIFIED} requires that the cited run \emph{completed} and that
 \code{observed} matches the run's \emph{computed} value within tolerance --- not merely that a
-run id is registered. A study with no \code{runs.db} can never be verified. \real{} --- the one
+run id is registered. This run-match rule is \textbf{simulation-specific}: a \emph{simulation}
+finding with no \code{runs.db} can never be verified. Evidence is not only run-derived, though ---
+\code{lab}, \code{external\_dataset} and \code{literature} findings are first-class
+\emph{source-backed} evidence, each carried with an \code{uncertainty} and never forced through the
+run-match rule, so a \textbf{register-only} (\code{literature\_evidence}) study bypasses Execute
+entirely rather than being read as an unbacked run. \real{} --- the one
 contract (\code{registered\_run\_contract}) for ``what makes a finding run-backed.''
+
+\stage{Evidence sources --- what feeds Evaluate}{four provenance classes}
+A finding's evidence is not only a simulation run. The reconcile ledger recognises four source
+classes, and only the first is checked by the run-match rule above:
+\begin{itemize}[leftmargin=1.3em,itemsep=1pt,topsep=2pt]
+\item \textbf{simulation} --- \emph{measured} by a registered run; \code{observed} matched against a
+  pre-registered acceptance band.
+\item \textbf{lab} --- an \emph{empirical} result registered with an \code{uncertainty}; first-class,
+  not run-verified.
+\item \textbf{external\_dataset} --- a \emph{curated} value registered with an \code{uncertainty};
+  first-class, not run-verified.
+\item \textbf{literature} --- an \emph{asserted / directional} claim; a register-only
+  (\code{literature\_evidence}) study records it with \emph{no simulation run at all}, bypassing
+  Execute.
+\end{itemize}
 
 \stage{B --- plan\_candidate\_actions + select\_portfolio}{pure}
 Recasts the frontier into classified CandidateActions (REPAIR / RESOLVE / REVISE / EXTEND) with a
