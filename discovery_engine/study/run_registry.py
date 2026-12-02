@@ -120,10 +120,47 @@ def _git_out(ws_root, *args) -> str | None:
         return None
 
 
+def _package_git_sha(dist: str, module_file: str | None) -> str | None:
+    """The commit ``dist``'s installed code came from, as its install record says
+    (PEP 610 ``direct_url.json``, written by uv and pip): a git install's
+    ``vcs_info.commit_id``; for an editable install, the HEAD of the checkout the
+    record names, when ``module_file`` is imported from inside it. Anything else (a
+    wheel from an index, a non-editable build of a local directory) records no
+    commit, so None. Never asks git about the directory a module merely sits in: a
+    ``.venv`` inside the workspace's repository would answer with the workspace's
+    commit, which is not the package's. Never raises."""
+    try:
+        from importlib.metadata import distribution
+        raw = distribution(dist).read_text("direct_url.json")
+        record = json.loads(raw) if raw else None
+    except Exception:  # noqa: BLE001 — best-effort provenance, never fatal
+        return None
+    if not isinstance(record, dict):
+        return None
+    vcs = record.get("vcs_info")
+    if isinstance(vcs, dict):
+        commit = vcs.get("commit_id")
+        return commit if vcs.get("vcs") == "git" and isinstance(commit, str) and commit else None
+    dir_info = record.get("dir_info")
+    if not (isinstance(dir_info, dict) and dir_info.get("editable") is True and module_file):
+        return None
+    try:
+        from urllib.parse import unquote, urlsplit
+        url = urlsplit(str(record.get("url") or ""))
+        if url.scheme != "file":
+            return None
+        checkout = Path(unquote(url.path)).resolve()
+        if not Path(module_file).resolve().is_relative_to(checkout):
+            return None
+    except Exception:  # noqa: BLE001
+        return None
+    return _git_out(checkout, "rev-parse", "HEAD")
+
+
 def _pkg_info(dist: str) -> dict:
     """``{version, git_sha}`` for a dist: version from importlib.metadata, git_sha
-    (best-effort) from the git repo containing the imported module — populated for
-    an editable / local checkout, None for a wheel install. Never raises."""
+    from its install record (:func:`_package_git_sha`): a git install's resolved
+    commit or an editable checkout's HEAD, None for a wheel. Never raises."""
     version = git_sha = None
     try:
         from importlib.metadata import version as _pkg_version
@@ -133,9 +170,7 @@ def _pkg_info(dist: str) -> dict:
     try:
         import importlib
         mod = importlib.import_module(_IMPORT_NAME.get(dist, dist.replace("-", "_")))
-        f = getattr(mod, "__file__", None)
-        if f:
-            git_sha = _git_out(Path(f).resolve().parent, "rev-parse", "HEAD")
+        git_sha = _package_git_sha(dist, getattr(mod, "__file__", None))
     except Exception:  # noqa: BLE001
         git_sha = None
     return {"version": version, "git_sha": git_sha}
