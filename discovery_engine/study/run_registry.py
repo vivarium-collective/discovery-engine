@@ -120,24 +120,149 @@ def _git_out(ws_root, *args) -> str | None:
         return None
 
 
+def _own_import_names(dist_obj) -> list[str]:
+    """Top-level import names among the files the distribution installed (its RECORD, and top_level.txt when its
+    build wrote one). An editable install's files are its loaders, though setuptools' top_level.txt still lists its
+    import names. Never raises."""
+    import inspect
+    names: set[str] = set()
+    try:
+        for f in dist_obj.files or ():
+            parts = f.parts
+            if parts and ".." not in parts:
+                names.add(parts[0] if len(parts) > 1 else (inspect.getmodulename(parts[0]) or ""))
+        names.update((dist_obj.read_text("top_level.txt") or "").split())
+    except Exception:  # noqa: BLE001
+        pass
+    return sorted(n for n in names
+                  if n.isidentifier() and n != "__pycache__" and not n.startswith("__editable__"))
+
+
+def _module_origins(names) -> list[str] | None:
+    """The files the top-level ``names`` that resolve would be imported from, located without running any code
+    (``find_spec`` of a top-level name; a dotted name, whose parent ``find_spec`` would import, is skipped). None when
+    a lookup fails (a module in ``sys.modules`` without a spec, say): then what an import would run is unknown."""
+    import importlib.util
+    origins = []
+    for name in names:
+        if "." in name:
+            continue
+        try:
+            spec = importlib.util.find_spec(name)
+        except Exception:  # noqa: BLE001
+            return None
+        if spec is not None and spec.origin and spec.origin not in ("built-in", "frozen"):
+            origins.append(spec.origin)
+    return origins
+
+
+def _git_clean(repo, paths) -> bool:
+    """Whether git reports no change in ``repo`` under ``paths``: nothing modified, staged or untracked (ignored files
+    aside), whatever the repository's own status settings. Takes no lock in the checkout. False when git cannot
+    tell."""
+    try:
+        import subprocess
+        r = subprocess.run(["git", "--no-optional-locks", "-C", str(repo), "status", "--porcelain",
+                            "--untracked-files=normal", "--", *map(str, paths)],
+                           capture_output=True, text=True, timeout=5, check=False)
+        return r.returncode == 0 and not r.stdout.strip()
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def _is_installed_file(dist_obj, origin: str) -> bool:
+    """Whether ``origin`` is one of the files the distribution installed (its RECORD)."""
+    try:
+        target = Path(origin).resolve()
+        return any(Path(dist_obj.locate_file(f)).resolve() == target
+                   for f in (dist_obj.files or ()) if f.name == target.name)
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def _file_url_path(url) -> Path | None:
+    """The local path a ``file:`` URL names (percent-decoded, a Windows drive kept), or None."""
+    try:
+        from urllib.parse import urlsplit
+        from urllib.request import url2pathname
+        parts = urlsplit(str(url or ""))
+        return Path(url2pathname(parts.path)).resolve() if parts.scheme == "file" else None
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def _package_git_sha(dist: str) -> str | None:
+    """The commit ``dist``'s installed code came from, as its install record says (PEP 610 ``direct_url.json``,
+    written by uv and pip), checked against the code an import would run:
+
+    - a git install: the commit its installer resolved (``vcs_info.commit_id``), when each of the package's own
+      import names (from its installed files) that resolves points at a file it installed. Another copy earlier on
+      ``sys.path`` (the workspace root, which the workbench puts first, can hold one) runs instead, so then None;
+    - an editable install: the HEAD of the checkout the record names, when the package imports from inside that
+      checkout under every import name its installed files list (else under the conventional name), git tracks it
+      there (an untracked folder inside another repository would get that repository's commit), and its files there
+      have no uncommitted change (else HEAD is not the code that runs);
+    - anything else (a wheel from an index, a non-editable build of a local folder, an archive), or a lookup that
+      fails: None.
+
+    Never asks git about the folder a module merely sits in, and runs none of the package's code. Never raises."""
+    try:
+        from importlib.metadata import distribution
+        dist_obj = distribution(dist)
+        raw = dist_obj.read_text("direct_url.json")
+        record = json.loads(raw) if raw else None
+    except Exception:  # noqa: BLE001 — best-effort provenance, never fatal
+        return None
+    if not isinstance(record, dict):
+        return None
+    own = _own_import_names(dist_obj)
+    vcs = record.get("vcs_info")
+    if isinstance(vcs, dict):
+        commit = vcs.get("commit_id")
+        if not (vcs.get("vcs") == "git" and isinstance(commit, str) and commit):
+            return None
+        origins = _module_origins(own)
+        if origins is None or not all(_is_installed_file(dist_obj, origin) for origin in origins):
+            return None
+        return commit
+    dir_info = record.get("dir_info")
+    if not (isinstance(dir_info, dict) and dir_info.get("editable") is True):
+        return None
+    checkout = _file_url_path(record.get("url"))
+    origins = _module_origins(own)
+    if origins is None or checkout is None:
+        return None
+    # An editable install's own files are its loaders (skipped) and, from some build backends (top_level.txt), its
+    # import names. With no import name among them, its code is looked for under the conventional name.
+    code = [origin for origin in origins if not _is_installed_file(dist_obj, origin)]
+    if not code:
+        code = _module_origins([_IMPORT_NAME.get(dist, dist.replace("-", "_"))])
+        if not code:
+            return None
+    try:
+        modules = [Path(origin).resolve() for origin in code]
+        if not all(module.is_relative_to(checkout) for module in modules):
+            return None
+    except Exception:  # noqa: BLE001
+        return None
+    if _git_out(checkout, "ls-files", "--error-unmatch", "--", *map(str, modules)) is None:
+        return None
+    if not _git_clean(checkout, [m.parent if m.name == "__init__.py" else m for m in modules]):
+        return None
+    return _git_out(checkout, "rev-parse", "HEAD")
+
+
 def _pkg_info(dist: str) -> dict:
     """``{version, git_sha}`` for a dist: version from importlib.metadata, git_sha
-    (best-effort) from the git repo containing the imported module — populated for
-    an editable / local checkout, None for a wheel install. Never raises."""
-    version = git_sha = None
+    from its install record (:func:`_package_git_sha`): a git install's resolved
+    commit or an editable checkout's HEAD, None for a wheel. Never raises."""
+    version = None
     try:
         from importlib.metadata import version as _pkg_version
         version = _pkg_version(dist)
     except Exception:  # noqa: BLE001
         version = None
-    try:
-        import importlib
-        mod = importlib.import_module(_IMPORT_NAME.get(dist, dist.replace("-", "_")))
-        f = getattr(mod, "__file__", None)
-        if f:
-            git_sha = _git_out(Path(f).resolve().parent, "rev-parse", "HEAD")
-    except Exception:  # noqa: BLE001
-        git_sha = None
+    git_sha = _package_git_sha(dist)
     return {"version": version, "git_sha": git_sha}
 
 
