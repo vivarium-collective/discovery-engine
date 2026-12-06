@@ -113,3 +113,39 @@ def test_goal_order_kind_intent_respects_a_study_goal():
         SimpleNamespace(kind="propose_study", target="study-x", rationale="", produces="study.yaml/v4"),
     ]
     assert _goal_order(reqs, goal)[0].kind == "propose_study"
+
+
+def test_synthesis_goal_elevates_interpret_and_critique_to_auto():
+    """A goal steering toward synthesis must elevate the honest-derivation kinds
+    (interpret_finding, critique) from the default `review` gate to `auto`, so they actually
+    reach the auto-gated frontier `_goal_order` orders — otherwise the goal shapes order but
+    never gating and the drive fills only author_tests/visualize. Branch-point kinds stay
+    `review` even when the goal names them; an un-steered drive is unchanged."""
+    from discovery_engine.discover.investigate import _goal_elevated_gates
+    base = GateConfig()  # the engine defaults: interpret_finding/critique -> review
+    assert base.resolve("interpret_finding") == "review"
+    assert base.resolve("critique") == "review"
+
+    goal = ("Interpret each finding in the chain and adversarially critique the strongest "
+            "claims, then resolve the open decisions.")
+    g = _goal_elevated_gates(base, goal)
+    # the two honest-derivation synthesis kinds are elevated
+    assert g.resolve("interpret_finding") == "auto"
+    assert g.resolve("critique") == "auto"
+    # branch-points stay review even though the goal literally says "resolve ... decisions"
+    assert g.resolve("resolve_decision") == "review"
+    assert g.resolve("propose_study") == "review"
+    assert g.resolve("acquire_model") == "review"
+    # kinds already auto are untouched
+    assert g.resolve("author_tests") == "auto"
+
+
+def test_elevation_is_opt_in_and_leaves_unsteered_and_offtopic_drives_unchanged():
+    from discovery_engine.discover.investigate import _goal_elevated_gates
+    base = GateConfig()
+    # no goal -> same object, nothing elevated
+    assert _goal_elevated_gates(base, None) is base
+    # a goal that does not name interpretation/critique -> interpret_finding/critique stay review
+    g = _goal_elevated_gates(base, "Make this a visual exposition in great detail.")
+    assert g.resolve("interpret_finding") == "review"
+    assert g.resolve("critique") == "review"
