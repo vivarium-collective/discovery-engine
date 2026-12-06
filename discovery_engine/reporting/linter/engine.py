@@ -41,6 +41,9 @@ _INVESTIGATION_CHECK_FUNCTIONS = (
 
 
 CHECKS = (
+    # Strict-parse (TRACE-010): the file loads under a strict yaml.safe_load, so
+    # "passes lint" implies "a standard parser can read it." Error: does not parse.
+    "yaml_strict_parse",
     # Render-guarantee: the spec loads through the dashboard's own load_spec(),
     # so "passes lint" implies "renders" (#96). Error: fails to render.
     "render_blocked",
@@ -414,6 +417,11 @@ def lint_workspace_report(
     # here so every check sees a Path regardless of how the caller passed it.
     ws_root = Path(ws_root)
     out: list[LintFinding] = []
+    # TRACE-010: a spec that strict yaml.safe_load cannot parse is SILENTLY
+    # skipped by the spec iterators, so it would be reported lint-clean. Emit a
+    # blocking finding for each such file FIRST, so the linter's green means
+    # strict-valid, not "we couldn't read it."
+    out.extend(scan_strict_yaml(ws_root))
     ws_cache: dict = {}
     if rulesets is None:
         rulesets = list(dict.fromkeys([*_DEFAULT_RULESETS, *_workspace_rulesets(ws_root)]))
