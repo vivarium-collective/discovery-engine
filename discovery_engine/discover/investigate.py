@@ -70,6 +70,41 @@ _KIND_CUES: dict[str, tuple[str, ...]] = {
 }
 _KIND_BOOST = 2  # weight of a kind-intent match, blended with per-token target overlap
 
+# Synthesis kinds a free-text goal may ELEVATE from review→auto for its own drive. These are
+# pure, honest DERIVATIONS over the existing graph — interpret an existing finding, adversarially
+# critique an existing claim — bound by the engine's no-fabrication / provided-mechanisms-only
+# rules. They neither seed studies, acquire models, nor resolve decisions (the branch-points that
+# always warrant human review), so auto-gating them when a goal explicitly asks for synthesis
+# cannot branch the investigation or fabricate — it just lets the drive do the interpretive work
+# the user asked for instead of queuing all of it. Un-steered drives keep the default gates.
+_GOAL_ELEVATABLE: frozenset = frozenset({"interpret_finding", "critique"})
+
+
+def _goal_intent_kinds(goal: str | None) -> set:
+    """The request KINDS a free-text ``goal`` gestures at, via :data:`_KIND_CUES` (substring stems
+    matched anywhere in the goal). Shared by the ordering boost (:func:`_goal_order`) and the gate
+    elevation (:func:`_goal_elevated_gates`)."""
+    if not goal:
+        return set()
+    g = goal.lower()
+    return {k for k, cues in _KIND_CUES.items() if any(c in g for c in cues)}
+
+
+def _goal_elevated_gates(base, goal: str | None):
+    """Return ``base`` gates with the synthesis kinds the ``goal`` explicitly names elevated to
+    ``auto`` (see :data:`_GOAL_ELEVATABLE`). Without this a goal steering toward interpretation or
+    critique is inert: those kinds default to ``review`` (generation._DEFAULT_BY_KIND), so they are
+    filtered out of the auto-gated frontier BEFORE :func:`_goal_order` can float them up — the goal
+    shapes order but never gating, and the drive fills only author_tests/visualize. Elevation is
+    opt-in (needs the goal to name the kind) and confined to honest derivations, so an un-steered
+    drive and the branch-point kinds (propose_study/acquire_model/resolve_decision) are unchanged."""
+    from discovery_engine.phases.generation import GateConfig
+    elevate = _goal_intent_kinds(goal) & _GOAL_ELEVATABLE
+    if not elevate:
+        return base
+    return GateConfig(default=base.default,
+                      by_kind={**base.by_kind, **{k: "auto" for k in elevate}})
+
 
 def _goal_order(reqs, goal: str | None):
     """Stable-sort auto-gated requests so those most relevant to the free-text ``goal`` fill
@@ -87,7 +122,7 @@ def _goal_order(reqs, goal: str | None):
     import re
     g = goal.lower()
     tokens = {t for t in re.findall(r"[a-z0-9]+", g) if len(t) >= 4}
-    intent_kinds = {k for k, cues in _KIND_CUES.items() if any(c in g for c in cues)}
+    intent_kinds = _goal_intent_kinds(goal)
     if not tokens and not intent_kinds:
         return reqs
 
@@ -195,7 +230,7 @@ def investigate(ws_root, inv_slug, *, fill, budget=None, policy=None, gates=None
         opps = de.opportunities(cyc, inv_spec)
         steer_kinds = de._STEER_KINDS
         all_reqs = generation_requests(opps,
-                                       gates=_gates_for(inv_spec, gates), inv_spec=inv_spec,
+                                       gates=_goal_elevated_gates(_gates_for(inv_spec, gates), eff_goal), inv_spec=inv_spec,
                                        discrepancies=cyc.get("discrepancies"), studies=studies,
                                        resolved=resolved)
         reqs = [r for r in all_reqs if r.gate == "auto"]
