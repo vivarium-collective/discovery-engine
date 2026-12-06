@@ -27,7 +27,7 @@ from discovery_engine.projection.knowledge import canonical_verdict, derive_know
 from discovery_engine.projection.narrative import audit, narrate
 from discovery_engine.study.run_command import render_command, run_command
 from discovery_engine.study.io import (
-    atomic_write, load_yaml, load_yaml_mapping, save_yaml_atomic, update_yaml_atomic)
+    atomic_write, load_yaml, load_yaml_mapping, update_yaml_atomic)
 from discovery_engine.projection.synthesis import open_calls, synthesize_gates
 from discovery_engine.reporting.validation import ValidationContext, run_validators
 
@@ -132,11 +132,33 @@ def add_resolution(inv_spec: dict, kind: str, target: str, rationale: str,
 
 def record_resolution(inv_path: Path | str, kind: str, target: str, rationale: str,
                       by: str | None = None) -> dict:
-    """Load an investigation.yaml, add a resolution, save atomically. Returns the record."""
-    path = Path(inv_path)
-    spec = add_resolution(load_yaml_mapping(path), kind, target, rationale, by)
-    save_yaml_atomic(path, spec)
-    return spec["resolutions"][-1]
+    """Load an investigation.yaml, add a resolution, save atomically (round-trip, in
+    place — appending one resolution keeps an authored file's comments / order). Returns
+    the record. Idempotent on ``(kind, target)``: a second call updates that entry rather
+    than duplicating it. Shares :func:`add_resolution`'s validation contract."""
+    if kind not in RESOLUTION_KINDS:
+        raise ValueError(f"kind must be one of {RESOLUTION_KINDS}, got {kind!r}")
+    if not target:
+        raise ValueError("target is required (the frontier item's target, as the crank prints it)")
+    if not (rationale or "").strip():
+        raise ValueError("a rationale is required — a resolution documents why the item is discharged")
+    rec = {"kind": kind, "target": target, "rationale": rationale}
+    if by:
+        rec["by"] = by
+
+    def _mut(spec):
+        res = spec.get("resolutions")
+        if not isinstance(res, list):
+            res = []
+            spec["resolutions"] = res
+        for i, r in enumerate(res):      # idempotent on (kind, target): update in place, no duplicate
+            if isinstance(r, dict) and r.get("kind") == kind and r.get("target") == target:
+                res[i] = rec
+                return
+        res.append(rec)
+
+    update_yaml_atomic(inv_path, _mut)
+    return rec
 
 
 def record_decision(inv_path: Path | str, decision: dict) -> dict:
@@ -186,69 +208,71 @@ def review_findings(inv_path: Path | str, *, promote=None, hold=None, promote_al
     from discovery_engine.phases.discovery_record import (
         assess_finding_candidate, promote_finding_candidate, CANDIDATE, PROMOTED, HELD)
     pol = AutonomyPolicy.resolve(policy)
-    path = Path(inv_path)
-    spec = load_yaml_mapping(path)
-    # Phase F (②-3): hydrate the legacy-shaped working arrays from the authoritative
-    # `discovery_ledger` container; `finalize_discovery_ledger` rebuilds it + drops them below.
-    from discovery_engine.discover.discovery_ledger import hydrate_discovery_ledger
-    hydrate_discovery_ledger(spec)
-    cands = [c for c in spec.get("finding_candidates") or [] if isinstance(c, dict)]
-    discs = [d for d in spec.get("discoveries") or [] if isinstance(d, dict)]
-    disc_ids = {d.get("id") for d in discs}
-    decisions = list(spec.get("review_decisions") or [])
     promote_set, hold_set = set(promote or []), set(hold or [])
     out = {"promoted": [], "held": [], "skipped": [], "pending": []}
-    changed = False
-    for c in cands:
-        cid = c.get("id")
-        if c.get("status") != CANDIDATE:
-            continue  # already promoted/held
-        if cid in hold_set:
-            c["status"] = HELD
-            out["held"].append(cid); changed = True
-            continue
-        explicit = cid in promote_set
-        if not (explicit or promote_all):
-            out["pending"].append(cid)
-            continue
-        if not explicit and not pol.allows(consequence="discovery", target=cid):
-            out["skipped"].append({"id": cid, "reason": "not authorized by autonomy policy"})
-            continue
-        assessment = assess_finding_candidate(c, discs, reviewer=reviewer)
-        if assessment["review_decision"] != "promote":      # redundant → held, never duplicated
-            c["status"] = HELD; c["assessment"] = assessment
-            out["held"].append(cid); changed = True
-            continue
-        # §4 adequacy gate: a candidate whose claim declares required mechanisms is HELD, not
-        # promoted, until those mechanisms are established — a reviewed promotion must never mint a
-        # Discovery for an overreaching claim. Opt-in: fires only when the candidate carries
-        # `requires`; established mechanisms come from the investigation's `established_mechanisms`.
-        if c.get("requires"):
-            from discovery_engine.phases.model_adequacy import assess_model_adequacy
-            adq = assess_model_adequacy(c.get("claim"), required_mechanisms=c["requires"],
-                                        established_mechanisms=spec.get("established_mechanisms") or [])
-            if adq["verdict"] == "inadequate":
+
+    def _mut(spec):
+        # Phase F (②-3): hydrate the legacy-shaped working arrays from the authoritative
+        # `discovery_ledger` container; `finalize_discovery_ledger` rebuilds it + drops them below.
+        from discovery_engine.discover.discovery_ledger import (
+            hydrate_discovery_ledger, finalize_discovery_ledger)
+        hydrate_discovery_ledger(spec)
+        cands = [c for c in spec.get("finding_candidates") or [] if isinstance(c, dict)]
+        discs = [d for d in spec.get("discoveries") or [] if isinstance(d, dict)]
+        disc_ids = {d.get("id") for d in discs}
+        decisions = list(spec.get("review_decisions") or [])
+        changed = False
+        for c in cands:
+            cid = c.get("id")
+            if c.get("status") != CANDIDATE:
+                continue  # already promoted/held
+            if cid in hold_set:
                 c["status"] = HELD
-                c["assessment"] = {**assessment, "review_decision": "held_inadequate", "adequacy": adq}
-                out["held"].append(cid)
-                changed = True
+                out["held"].append(cid); changed = True
                 continue
-        disc = promote_finding_candidate(c, assessment)
-        if disc["id"] not in disc_ids:
-            discs.append(disc); disc_ids.add(disc["id"])
-        c["status"] = PROMOTED; c["assessment"] = assessment; c["discovery_id"] = disc["id"]
-        decisions.append(decision_record(pol, actor=reviewer, consequence="discovery",
-                                         target=cid, rationale=assessment["rationale"], result=disc["id"]))
-        out["promoted"].append(cid); changed = True
-    if changed:
+            explicit = cid in promote_set
+            if not (explicit or promote_all):
+                out["pending"].append(cid)
+                continue
+            if not explicit and not pol.allows(consequence="discovery", target=cid):
+                out["skipped"].append({"id": cid, "reason": "not authorized by autonomy policy"})
+                continue
+            assessment = assess_finding_candidate(c, discs, reviewer=reviewer)
+            if assessment["review_decision"] != "promote":      # redundant → held, never duplicated
+                c["status"] = HELD; c["assessment"] = assessment
+                out["held"].append(cid); changed = True
+                continue
+            # §4 adequacy gate: a candidate whose claim declares required mechanisms is HELD, not
+            # promoted, until those mechanisms are established — a reviewed promotion must never mint
+            # a Discovery for an overreaching claim. Opt-in: fires only when the candidate carries
+            # `requires`; established mechanisms come from the investigation's `established_mechanisms`.
+            if c.get("requires"):
+                from discovery_engine.phases.model_adequacy import assess_model_adequacy
+                adq = assess_model_adequacy(c.get("claim"), required_mechanisms=c["requires"],
+                                            established_mechanisms=spec.get("established_mechanisms") or [])
+                if adq["verdict"] == "inadequate":
+                    c["status"] = HELD
+                    c["assessment"] = {**assessment, "review_decision": "held_inadequate", "adequacy": adq}
+                    out["held"].append(cid)
+                    changed = True
+                    continue
+            disc = promote_finding_candidate(c, assessment)
+            if disc["id"] not in disc_ids:
+                discs.append(disc); disc_ids.add(disc["id"])
+            c["status"] = PROMOTED; c["assessment"] = assessment; c["discovery_id"] = disc["id"]
+            decisions.append(decision_record(pol, actor=reviewer, consequence="discovery",
+                                             target=cid, rationale=assessment["rationale"], result=disc["id"]))
+            out["promoted"].append(cid); changed = True
+        if not changed:
+            return False                 # idempotent: nothing reviewed, no write
         spec["finding_candidates"] = cands
         spec["discoveries"] = discs
         spec["review_decisions"] = decisions
         # Phase F (②-3): rebuild the authoritative `discovery_ledger` from the edited working
         # arrays and DROP the legacy arrays, so only the container persists.
-        from discovery_engine.discover.discovery_ledger import finalize_discovery_ledger
         finalize_discovery_ledger(spec)
-        save_yaml_atomic(path, spec)
+
+    update_yaml_atomic(inv_path, _mut)
     return out
 
 
@@ -393,13 +417,17 @@ def materialize_design_study(ws_root: Path | str, inv_slug: str, study_slug: str
     child = materialize_design(design, parent_spec, inv_spec, model_version)
     child_slug = child.get("name") or f"{study_slug}-discriminating"
     path = _write_seeded_study(ws, inv_slug, child_slug, child)
-    ip = Path(inv_path)
-    spec = load_yaml_mapping(ip)
-    designs = [d for d in spec.get("experiment_designs") or [] if isinstance(d, dict)]
-    if not any(d.get("id") == design["id"] for d in designs):
+
+    def _mut(spec):
+        designs = spec.get("experiment_designs")
+        if not isinstance(designs, list):
+            designs = []
+            spec["experiment_designs"] = designs
+        if any(isinstance(d, dict) and d.get("id") == design["id"] for d in designs):
+            return False                 # idempotent: design already recorded, no write
         designs.append(design)
-        spec["experiment_designs"] = designs
-        save_yaml_atomic(ip, spec)
+
+    update_yaml_atomic(Path(inv_path), _mut)
     return {"design_id": design["id"], "child_slug": child_slug, "path": str(path),
             "control_issues": design.get("control_issues") or []}
 
@@ -542,13 +570,20 @@ def accept_viz_proposal(ws_root: Path | str, inv_slug: str, vp: str, *, address:
     buf = StringIO()
     y.dump(doc, buf)
     sp.write_text(buf.getvalue(), encoding="utf-8")
-    prop["status"] = "accepted"
-    prop["history"] = [*(prop.get("history") or []),
-                       {"at": _now(), "event": "accepted", "by": by, "rationale": rationale,
-                        "address": address, "entry": name}]
-    _mirror_proposals(spec)
-    save_yaml_atomic(inv_path, spec)
-    return prop
+    out: dict = {}
+
+    def _mut(s):                         # record on the investigation, round-trip in place
+        _hydrate_proposals(s)
+        prop2 = _viz_prop(s, vp)
+        prop2["status"] = "accepted"
+        prop2["history"] = [*(prop2.get("history") or []),
+                            {"at": _now(), "event": "accepted", "by": by, "rationale": rationale,
+                             "address": address, "entry": name}]
+        _mirror_proposals(s)
+        out["prop"] = prop2
+
+    update_yaml_atomic(inv_path, _mut)
+    return out["prop"]
 
 def refresh_narrative(ws_root: Path | str, inv_slug: str, *, rationale: str, by: str = "human") -> dict:
     """Accept-gated refresh of the Narrative tab: stamp ``executive.narrative_basis`` to the
@@ -558,11 +593,16 @@ def refresh_narrative(ws_root: Path | str, inv_slug: str, *, rationale: str, by:
     from discovery_engine.projection.narrative_freshness import stamp_narrative
     if not (rationale or "").strip():
         raise ValueError("a rationale is required — refreshing the narrative certifies the prose was re-read")
-    inv_path, spec, studies = load_cycle_inputs(ws_root, inv_slug)
-    stamp_narrative(spec, studies, rationale=rationale, by=by)
-    _validate_extensions({"executive": spec["executive"]})
-    save_yaml_atomic(inv_path, spec)
-    return spec["executive"]
+    inv_path, _spec, studies = load_cycle_inputs(ws_root, inv_slug)
+    out: dict = {}
+
+    def _mut(spec):
+        stamp_narrative(spec, studies, rationale=rationale, by=by)
+        _validate_extensions({"executive": spec["executive"]})
+        out["executive"] = spec["executive"]
+
+    update_yaml_atomic(inv_path, _mut)
+    return out["executive"]
 
 def accept_verdict(ws_root: Path | str, inv_slug: str, *, rationale: str, by: str = "human") -> dict:
     """Accept-gated verdict accept: set ``executive.verdict_status`` to the engine-computed
@@ -572,15 +612,19 @@ def accept_verdict(ws_root: Path | str, inv_slug: str, *, rationale: str, by: st
     if not (rationale or "").strip():
         raise ValueError("a rationale is required — accepting the verdict edits authored prose")
     inv_path = investigations_dir(Path(ws_root)) / inv_slug / "investigation.yaml"
-    spec = load_yaml_mapping(inv_path)
-    computed = (spec.get("executive") or {}).get("computed_verdict_status")
-    if not computed:
-        raise ValueError("no executive.computed_verdict_status to accept — run the status refresh first")
-    renew_executive(spec, computed_verdict_status=computed,
-                    accept_verdict_rationale=rationale, by=by)
-    _validate_extensions({"executive": spec["executive"]})
-    save_yaml_atomic(inv_path, spec)
-    return spec["executive"]
+    out: dict = {}
+
+    def _mut(spec):
+        computed = (spec.get("executive") or {}).get("computed_verdict_status")
+        if not computed:
+            raise ValueError("no executive.computed_verdict_status to accept — run the status refresh first")
+        renew_executive(spec, computed_verdict_status=computed,
+                        accept_verdict_rationale=rationale, by=by)
+        _validate_extensions({"executive": spec["executive"]})
+        out["executive"] = spec["executive"]
+
+    update_yaml_atomic(inv_path, _mut)
+    return out["executive"]
 
 def reject_viz_proposal(ws_root: Path | str, inv_slug: str, vp: str, *, rationale: str,
                         by: str = "human") -> dict:
@@ -588,51 +632,72 @@ def reject_viz_proposal(ws_root: Path | str, inv_slug: str, vp: str, *, rational
     if not (rationale or "").strip():
         raise ValueError("a rationale is required — a decision on a proposal documents why")
     inv_path = investigations_dir(Path(ws_root)) / inv_slug / "investigation.yaml"
-    spec = load_yaml_mapping(inv_path)
-    _hydrate_proposals(spec)
-    prop = _viz_prop(spec, vp)
-    prop["status"] = "rejected"
-    prop["history"] = [*(prop.get("history") or []),
-                       {"at": _now(), "event": "rejected", "by": by, "rationale": rationale}]
-    _mirror_proposals(spec)
-    save_yaml_atomic(inv_path, spec)
-    return prop
+    out: dict = {}
 
-def _cap_gap_load(ws_root, inv_slug: str, cg: str) -> tuple[Path, dict, dict]:
-    inv_path = investigations_dir(Path(ws_root)) / inv_slug / "investigation.yaml"
-    spec = load_yaml_mapping(inv_path)
+    def _mut(spec):
+        _hydrate_proposals(spec)
+        prop = _viz_prop(spec, vp)
+        prop["status"] = "rejected"
+        prop["history"] = [*(prop.get("history") or []),
+                           {"at": _now(), "event": "rejected", "by": by, "rationale": rationale}]
+        _mirror_proposals(spec)
+        out["prop"] = prop
+
+    update_yaml_atomic(inv_path, _mut)
+    return out["prop"]
+
+def _find_cap_gap(spec: dict, cg: str) -> dict:
+    """Hydrate the proposal working arrays and return the persisted ``cg:`` gap, raising when
+    it is unknown. Pure lookup on an already-loaded spec — shared by :func:`_cap_gap_load` and
+    the round-trip accept/reject writers."""
     _hydrate_proposals(spec)
     gap = next((g for g in spec.get("capability_gaps") or [] if isinstance(g, dict) and g.get("id") == cg), None)
     if gap is None:
         raise ValueError(f"unknown capability gap {cg!r} — run `discover cycle` to persist gaps first")
-    return inv_path, spec, gap
+    return gap
+
+def _cap_gap_load(ws_root, inv_slug: str, cg: str) -> tuple[Path, dict, dict]:
+    inv_path = investigations_dir(Path(ws_root)) / inv_slug / "investigation.yaml"
+    spec = load_yaml_mapping(inv_path)
+    return inv_path, spec, _find_cap_gap(spec, cg)
 
 def accept_capability_gap(ws_root: Path | str, inv_slug: str, cg: str, *, rationale: str,
                           by: str = "human") -> dict:
-    """Rationale-gated accept of a persisted capability gap (load -> module validate -> atomic
-    save). Authorizes a build; never builds. Returns the updated gap."""
+    """Rationale-gated accept of a persisted capability gap (round-trip in place -> module
+    validate -> atomic save). Authorizes a build; never builds. Returns the updated gap."""
     from discovery_engine.feedback import capability_gaps as _cg
-    inv_path, spec, gap = _cap_gap_load(ws_root, inv_slug, cg)
-    _cg.accept_capability_gap(gap, rationale=rationale, by=by)
-    _mirror_proposals(spec)
-    save_yaml_atomic(inv_path, spec)
-    return gap
+    inv_path = investigations_dir(Path(ws_root)) / inv_slug / "investigation.yaml"
+    out: dict = {}
+
+    def _mut(spec):
+        gap = _find_cap_gap(spec, cg)
+        _cg.accept_capability_gap(gap, rationale=rationale, by=by)
+        _mirror_proposals(spec)
+        out["gap"] = gap
+
+    update_yaml_atomic(inv_path, _mut)
+    return out["gap"]
 
 def reject_capability_gap(ws_root: Path | str, inv_slug: str, cg: str, *, rationale: str,
                           by: str = "human") -> dict:
     """Terminal reject (rationale required); the content-addressed id never re-emits."""
     from discovery_engine.feedback import capability_gaps as _cg
-    inv_path, spec, gap = _cap_gap_load(ws_root, inv_slug, cg)
-    _cg.reject_capability_gap(gap, rationale=rationale, by=by)
-    _mirror_proposals(spec)
-    save_yaml_atomic(inv_path, spec)
-    return gap
-
-def _ma_load(ws_root: Path | str, inv_slug: str, ma_id: str, rationale: str):
-    if not (rationale or "").strip():
-        raise ValueError("a non-empty rationale is required")
     inv_path = investigations_dir(Path(ws_root)) / inv_slug / "investigation.yaml"
-    spec = load_yaml_mapping(inv_path)
+    out: dict = {}
+
+    def _mut(spec):
+        gap = _find_cap_gap(spec, cg)
+        _cg.reject_capability_gap(gap, rationale=rationale, by=by)
+        _mirror_proposals(spec)
+        out["gap"] = gap
+
+    update_yaml_atomic(inv_path, _mut)
+    return out["gap"]
+
+def _find_ma_prop(spec: dict, ma_id: str) -> dict:
+    """Hydrate the proposal working arrays and return the still-``proposed`` model-acquisition
+    proposal, raising when it is unknown or already decided. Pure lookup on an already-loaded
+    spec — shared by :func:`_ma_load` and the round-trip accept/decline writers."""
     _hydrate_proposals(spec)
     prop = next((p for p in spec.get("model_acquisition_proposals") or []
                  if isinstance(p, dict) and p.get("id") == ma_id), None)
@@ -641,7 +706,14 @@ def _ma_load(ws_root: Path | str, inv_slug: str, ma_id: str, rationale: str):
     from discovery_engine.phases.model_acquisition import PROPOSED
     if prop.get("status", PROPOSED) != PROPOSED:
         raise ValueError(f"model acquisition proposal {ma_id!r} is already {prop.get('status')!r}")
-    return inv_path, spec, prop
+    return prop
+
+def _ma_load(ws_root: Path | str, inv_slug: str, ma_id: str, rationale: str):
+    if not (rationale or "").strip():
+        raise ValueError("a non-empty rationale is required")
+    inv_path = investigations_dir(Path(ws_root)) / inv_slug / "investigation.yaml"
+    spec = load_yaml_mapping(inv_path)
+    return inv_path, spec, _find_ma_prop(spec, ma_id)
 
 
 def _ma_stamp(prop: dict, entry: dict) -> None:
@@ -664,36 +736,52 @@ def accept_model_acquisition_proposal(ws_root: Path | str, inv_slug: str, ma_id:
     mechanism is accepted but never fed. Returns the updated proposal."""
     from discovery_engine.feedback.capability_gaps import _is_buildable_mechanism
     from discovery_engine.phases.model_acquisition import ACCEPTED
-    inv_path, spec, prop = _ma_load(ws_root, inv_slug, ma_id, rationale)
-    prop["status"] = ACCEPTED
-    _ma_stamp(prop, {"at": _ma_now(), "event": "accepted", "by": by, "rationale": rationale.strip()})
-    mech = prop.get("mechanism")
-    if _is_buildable_mechanism(mech):
-        req = spec.get("required_mechanisms")
-        if not isinstance(req, list):
-            req = []
-        if mech not in req:
-            req.append(mech)
-        spec["required_mechanisms"] = req
-    else:
-        _ma_stamp(prop, {"at": _ma_now(), "event": "accepted_no_gap",
-                         "reason": "mechanism is not identifier-shaped; a buildable mechanism id "
-                                   "is needed to raise a capability gap"})
-    _mirror_proposals(spec)
-    save_yaml_atomic(inv_path, spec)
-    return prop
+    if not (rationale or "").strip():
+        raise ValueError("a non-empty rationale is required")
+    inv_path = investigations_dir(Path(ws_root)) / inv_slug / "investigation.yaml"
+    out: dict = {}
+
+    def _mut(spec):
+        prop = _find_ma_prop(spec, ma_id)
+        prop["status"] = ACCEPTED
+        _ma_stamp(prop, {"at": _ma_now(), "event": "accepted", "by": by, "rationale": rationale.strip()})
+        mech = prop.get("mechanism")
+        if _is_buildable_mechanism(mech):
+            req = spec.get("required_mechanisms")
+            if not isinstance(req, list):
+                req = []
+                spec["required_mechanisms"] = req
+            if mech not in req:
+                req.append(mech)
+        else:
+            _ma_stamp(prop, {"at": _ma_now(), "event": "accepted_no_gap",
+                             "reason": "mechanism is not identifier-shaped; a buildable mechanism id "
+                                       "is needed to raise a capability gap"})
+        _mirror_proposals(spec)
+        out["prop"] = prop
+
+    update_yaml_atomic(inv_path, _mut)
+    return out["prop"]
 
 
 def decline_model_acquisition_proposal(ws_root: Path | str, inv_slug: str, ma_id: str, *,
                                        rationale: str, by: str = "human") -> dict:
     """Rationale-gated decline; no spec-feeding. Returns the updated proposal."""
     from discovery_engine.phases.model_acquisition import DECLINED
-    inv_path, spec, prop = _ma_load(ws_root, inv_slug, ma_id, rationale)
-    prop["status"] = DECLINED
-    _ma_stamp(prop, {"at": _ma_now(), "event": "declined", "by": by, "rationale": rationale.strip()})
-    _mirror_proposals(spec)
-    save_yaml_atomic(inv_path, spec)
-    return prop
+    if not (rationale or "").strip():
+        raise ValueError("a non-empty rationale is required")
+    inv_path = investigations_dir(Path(ws_root)) / inv_slug / "investigation.yaml"
+    out: dict = {}
+
+    def _mut(spec):
+        prop = _find_ma_prop(spec, ma_id)
+        prop["status"] = DECLINED
+        _ma_stamp(prop, {"at": _ma_now(), "event": "declined", "by": by, "rationale": rationale.strip()})
+        _mirror_proposals(spec)
+        out["prop"] = prop
+
+    update_yaml_atomic(inv_path, _mut)
+    return out["prop"]
 
 def _close_built_viz_proposals(on_disk: dict, viz_state: dict, studies: dict) -> list[str]:
     """§2E: flip an ``accepted`` proposal to ``built`` once its materialized entry (matched by
@@ -741,23 +829,29 @@ def review_revision(inv_path: Path | str, proposal_id: str, event: str, rational
     if not (rationale or "").strip():
         raise ValueError("a rationale is required — a decision on a revision documents why")
     path = Path(inv_path)
-    spec = load_yaml_mapping(path)
-    _hydrate_proposals(spec)
-    props = spec.get("revision_proposals") or []
-    prop = next((p for p in props if isinstance(p, dict) and p.get("id") == proposal_id), None)
-    if prop is None:
-        raise ValueError(f"unknown revision proposal {proposal_id!r} in {path}")
-    if prop.get("status", "proposed") != "proposed":
-        raise ValueError(f"proposal {proposal_id!r} is already {prop.get('status')!r}; "
-                         "only a 'proposed' proposal can be approved or rejected")
-    prop["status"] = event
-    hist = list(prop.get("history") or [])
-    hist.append({"at": _dt.datetime.now(_dt.timezone.utc).isoformat(timespec="seconds"),
-                 "event": event, "by": by, "rationale": rationale})
-    prop["history"] = hist
-    _mirror_proposals(spec)
-    save_yaml_atomic(path, spec)
-    return prop
+    out: dict = {}
+
+    def _mut(spec):
+        _hydrate_proposals(spec)
+        props = spec.get("revision_proposals") or []
+        prop = next((p for p in props if isinstance(p, dict) and p.get("id") == proposal_id), None)
+        if prop is None:
+            raise ValueError(f"unknown revision proposal {proposal_id!r} in {path}")
+        if prop.get("status", "proposed") != "proposed":
+            raise ValueError(f"proposal {proposal_id!r} is already {prop.get('status')!r}; "
+                             "only a 'proposed' proposal can be approved or rejected")
+        prop["status"] = event
+        hist = prop.get("history")
+        if not isinstance(hist, list):
+            hist = []
+            prop["history"] = hist
+        hist.append({"at": _dt.datetime.now(_dt.timezone.utc).isoformat(timespec="seconds"),
+                     "event": event, "by": by, "rationale": rationale})
+        _mirror_proposals(spec)
+        out["prop"] = prop
+
+    update_yaml_atomic(path, _mut)
+    return out["prop"]
 
 def _complement_band(band) -> dict | None:
     """The band disjoint from a numeric ``{low, high}`` pass band, or None when it can't be derived."""
@@ -889,27 +983,33 @@ def apply_revision(ws_root: Path | str, inv_slug: str, proposal_id: str,
     invalidated = _ev.invalidate_dependents({"kind": "model", "id": parent_slug}, inv_spec, studies)
 
     path = _write_seeded_study(ws, inv_slug, new_slug, child)
-    doc = load_yaml_mapping(inv_path)  # plain dicts, as review_revision does (atomic safe dump)
-    _hydrate_proposals(doc)
-    if hyps:
-        if not isinstance(doc.get("hypotheses"), list):
-            doc["hypotheses"] = []
-        doc["hypotheses"].extend(hyps)
-    if not isinstance(doc.get("model_versions"), list):
-        doc["model_versions"] = []
-    if not any(isinstance(m, dict) and m.get("id") == mv["id"] for m in doc["model_versions"]):
-        doc["model_versions"].append(mv)
-    for p in doc.get("revision_proposals") or []:
-        if isinstance(p, dict) and p.get("id") == proposal_id:
-            p["status"] = "applied"
-            hist = p.get("history")
-            if not isinstance(hist, list):
-                hist = p["history"] = []
-            hist.append({"at": _dt.datetime.now(_dt.timezone.utc).isoformat(timespec="seconds"),
-                         "event": "applied", "by": "human", "child_study": new_slug,
-                         "model_version": mv["id"]})
-    _mirror_proposals(doc)
-    save_yaml_atomic(inv_path, doc)
+
+    def _mut(doc):                       # round-trip in place (as review_revision does)
+        _hydrate_proposals(doc)
+        if hyps:
+            h = doc.get("hypotheses")
+            if not isinstance(h, list):
+                h = []
+                doc["hypotheses"] = h
+            h.extend(hyps)
+        mvs = doc.get("model_versions")
+        if not isinstance(mvs, list):
+            mvs = []
+            doc["model_versions"] = mvs
+        if not any(isinstance(m, dict) and m.get("id") == mv["id"] for m in mvs):
+            mvs.append(mv)
+        for p in doc.get("revision_proposals") or []:
+            if isinstance(p, dict) and p.get("id") == proposal_id:
+                p["status"] = "applied"
+                hist = p.get("history")
+                if not isinstance(hist, list):
+                    hist = p["history"] = []
+                hist.append({"at": _dt.datetime.now(_dt.timezone.utc).isoformat(timespec="seconds"),
+                             "event": "applied", "by": "human", "child_study": new_slug,
+                             "model_version": mv["id"]})
+        _mirror_proposals(doc)
+
+    update_yaml_atomic(inv_path, _mut)
     return {"status": "applied", "study_path": str(path), "study": new_slug,
             "model_version": mv["id"], "hypotheses": [h["id"] for h in hyps],
             "invalidated": invalidated}
