@@ -7,8 +7,8 @@ rewrote ~1600 lines of investigation.yaml (every long scalar re-wrapped, comment
 dropped), making the diff unreviewable and colliding with concurrent edits.
 """
 from discovery_engine.discover.actions import (
-    record_critique_report, record_decision, record_hypothesis_proposal)
-from discovery_engine.study.io import dump_yaml, update_yaml_atomic
+    record_critique_report, record_decision, record_hypothesis_proposal, record_resolution)
+from discovery_engine.study.io import dump_yaml, load_yaml, update_yaml_atomic
 
 
 # Build the fixture with the canonical writer (dump_yaml == PyYAML safe_dump), so the
@@ -76,3 +76,36 @@ def test_update_yaml_atomic_false_skips_write(tmp_path):
     before = p.read_text(encoding="utf-8")
     update_yaml_atomic(p, lambda spec: False)                   # mutate opts out
     assert p.read_text(encoding="utf-8") == before              # nothing written
+
+
+def test_record_resolution_appends_minimally_and_updates_in_place(tmp_path):
+    p = _write(tmp_path)
+    before = p.read_text(encoding="utf-8")
+    record_resolution(p, "open_challenge", "claim:x", "first rationale")
+    after = p.read_text(encoding="utf-8")
+    for line in before.splitlines():
+        assert line in after, f"recorder reflowed/dropped an authored line: {line!r}"
+    assert after.startswith(before.rstrip("\n"))                # an append, not a rewrite
+    assert "resolutions:" in after and "first rationale" in after
+    # idempotent on (kind, target): a second call UPDATES that entry, never duplicates it
+    record_resolution(p, "open_challenge", "claim:x", "second rationale")
+    spec = load_yaml(p)
+    hits = [r for r in spec["resolutions"] if r.get("target") == "claim:x"]
+    assert len(hits) == 1 and hits[0]["rationale"] == "second rationale"
+
+
+def test_recorder_quotes_boolish_strings_so_safe_load_keeps_them_strings(tmp_path):
+    """A recorder writes with the ruamel round-trip writer, but the spec is read back with
+    safe_load. A bool/null/number-like string value (``no``/``null``/``123``) must be quoted on
+    write, or safe_load re-reads ``rationale: no`` as the boolean ``False`` — silent corruption."""
+    p = _write(tmp_path)
+    record_resolution(p, "open_challenge", "claim:y", "no")     # 'no' is a YAML bool keyword
+    spec = load_yaml(p)                                         # safe_load — the real read path
+    rec = next(r for r in spec["resolutions"] if r.get("target") == "claim:y")
+    assert rec["rationale"] == "no" and isinstance(rec["rationale"], str)
+
+    # the same guard, exercised directly on the shared writer for every value class
+    update_yaml_atomic(p, lambda s: s.__setitem__(
+        "probe", {"boolish": "yes", "nullish": "null", "numish": "007", "plain": "a sentence"}))
+    got = load_yaml(p)["probe"]
+    assert got == {"boolish": "yes", "nullish": "null", "numish": "007", "plain": "a sentence"}

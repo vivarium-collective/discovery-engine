@@ -112,18 +112,45 @@ def save_yaml_atomic(path: Path | str, data: dict) -> None:
     atomic_write(path, dump_yaml(data))
 
 
+import yaml as _pyyaml
+
+_STR_TAG = "tag:yaml.org,2002:str"
+_PY_RESOLVER = _pyyaml.resolver.Resolver()
+
+
+def _represent_quote_ambiguous_str(representer, data):
+    """ruamel round-trip ``str`` representer that single-quotes any plain string PyYAML's
+    ``safe_load`` would read back as a NON-string — ``no``/``yes``/``off`` (bool), ``null``,
+    a number, an empty scalar, etc.
+
+    ruamel's round-trip dumper emits a freshly-inserted plain ``str`` bare (it only preserves
+    quotes it loaded), but every spec is read back with ``safe_load`` (:func:`load_yaml`), so a
+    recorder writing ``rationale: "no"`` would otherwise be re-read as ``False`` — silent data
+    corruption. ``safe_dump`` quotes such strings; this makes the round-trip writer match it.
+    Only EXACT ``str`` instances hit this (the ruamel ``ScalarString`` subclasses that carry a
+    loaded scalar's own style keep their own representers), so authored quoting/plainness is
+    preserved — only ambiguous inserted values are quoted."""
+    style = "'" if _PY_RESOLVER.resolve(_pyyaml.ScalarNode, data, (True, False)) != _STR_TAG else None
+    return representer.represent_scalar(_STR_TAG, data, style=style)
+
+
 def _roundtrip_yaml():
     """Comment-preserving round-trip YAML. ``width`` well past any real line keeps long
     scalars on one line, and the indent matches what :func:`dump_yaml` (PyYAML
     ``safe_dump``) writes — a block sequence whose ``-`` sits at its key's indentation
     (``sequence=2, offset=0``). Every spec on disk was written that way, so round-tripping
     one is a one-field diff; the ruamel default (``sequence=4, offset=2``) instead re-indents
-    every sequence in the file and turns a one-line append into a whole-file reflow."""
+    every sequence in the file and turns a one-line append into a whole-file reflow.
+
+    A ``str`` representer (:func:`_represent_quote_ambiguous_str`) quotes inserted strings that
+    ``safe_load`` would otherwise re-read as a bool/null/number, keeping the ruamel writer and
+    the PyYAML reader agreeing on types."""
     from ruamel.yaml import YAML
     y = YAML()
     y.preserve_quotes = True
     y.width = 4096
     y.indent(mapping=2, sequence=2, offset=0)
+    y.representer.add_representer(str, _represent_quote_ambiguous_str)
     return y
 
 
