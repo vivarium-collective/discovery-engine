@@ -3,7 +3,6 @@ from __future__ import annotations
 import argparse
 from io import StringIO
 from pathlib import Path
-from ruamel.yaml import YAML
 from discovery_engine.study import io as study_io
 from discovery_engine.workspace_paths import WorkspacePaths
 
@@ -22,11 +21,9 @@ def canonicalize_investigation(spec) -> dict:
 
 
 def _ruamel():
-    y = YAML()
-    y.preserve_quotes = True
-    y.width = 4096
-    y.indent(mapping=2, sequence=4, offset=2)
-    return y
+    # the single shared round-trip config (indent matches dump_yaml -> minimal diff)
+    from discovery_engine.study.io import _roundtrip_yaml
+    return _roundtrip_yaml()
 
 
 def migrate_investigation_file(inv_dir, write: bool = False) -> dict:
