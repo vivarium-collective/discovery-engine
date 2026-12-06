@@ -28,15 +28,13 @@ from discovery_engine.reporting.validation import ValidationContext, run_validat
 
 
 def _ruamel() -> YAML:
-    """Comment-preserving round-trip YAML — the same config the canonicalize/reconcile
-    writers use (``study_canonicalize._ruamel``). A ``width`` well past any real line
-    keeps long scalars on one line so an edge enrichment is a one-field diff, not a
-    whole-file reflow that drops load-bearing ``# …`` annotations."""
-    y = YAML()
-    y.preserve_quotes = True
-    y.width = 4096
-    y.indent(mapping=2, sequence=4, offset=2)
-    return y
+    """Comment-preserving round-trip YAML — the single config shared by every spec
+    writer (:func:`discovery_engine.study.io._roundtrip_yaml`). Its indent matches
+    ``dump_yaml``'s ``safe_dump`` output so round-tripping an on-disk spec is a
+    one-field diff, not a whole-file reflow. Kept as a re-export here so the canonicalize
+    / reconcile writers and ``record_decision`` cannot drift to a different indent."""
+    from discovery_engine.study.io import _roundtrip_yaml
+    return _roundtrip_yaml()
 
 #: the canonical scientific verdict vocabulary a human may author
 VERDICT_VOCAB = ("supported", "qualified", "inconclusive", "refuted", "unassessed")

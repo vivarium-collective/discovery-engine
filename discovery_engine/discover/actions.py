@@ -26,7 +26,8 @@ from discovery_engine.investigation.import_ import investigation_members, invest
 from discovery_engine.projection.knowledge import canonical_verdict, derive_knowledge, merge_knowledge
 from discovery_engine.projection.narrative import audit, narrate
 from discovery_engine.study.run_command import render_command, run_command
-from discovery_engine.study.io import atomic_write, load_yaml, load_yaml_mapping, save_yaml_atomic
+from discovery_engine.study.io import (
+    atomic_write, load_yaml, load_yaml_mapping, save_yaml_atomic, update_yaml_atomic)
 from discovery_engine.projection.synthesis import open_calls, synthesize_gates
 from discovery_engine.reporting.validation import ValidationContext, run_validators
 
@@ -151,21 +152,17 @@ def record_decision(inv_path: Path | str, decision: dict) -> dict:
     plain re-dump here silently mangled hand-authored investigation.yaml files.
     """
     import datetime as _dt
-    import io as _io
-    path = Path(inv_path)
-    y = _ruamel()
-    with path.open(encoding="utf-8") as fh:
-        spec = y.load(fh) or {}
     rec = dict(decision)
     rec.setdefault("at", _dt.datetime.now(_dt.timezone.utc).isoformat(timespec="seconds"))
-    log = spec.get("decision_log")
-    if not isinstance(log, list):
-        log = []
-        spec["decision_log"] = log
-    log.append(rec)
-    buf = _io.StringIO()
-    y.dump(spec, buf)
-    atomic_write(path, buf.getvalue())
+
+    def _mut(spec):
+        log = spec.get("decision_log")
+        if not isinstance(log, list):
+            log = []
+            spec["decision_log"] = log
+        log.append(rec)
+
+    update_yaml_atomic(inv_path, _mut)
     return rec
 
 
@@ -261,14 +258,17 @@ def record_hypothesis_proposal(inv_path: Path | str, proposal: dict) -> dict:
     validates the contract; it never authors the content. Returns the recorded proposal."""
     from discovery_engine.phases.hypothesis_proposal import coerce_hypothesis_proposal
     proposal = coerce_hypothesis_proposal(proposal)   # validate + assign id/status/at
-    path = Path(inv_path)
-    spec = load_yaml_mapping(path)
-    have = [p for p in spec.get("hypothesis_proposals") or [] if isinstance(p, dict)]
-    ids = {p.get("id") for p in have}
-    if proposal["id"] not in ids:
+
+    def _mut(spec):
+        have = spec.get("hypothesis_proposals")
+        if not isinstance(have, list):
+            have = []
+            spec["hypothesis_proposals"] = have
+        if proposal["id"] in {p.get("id") for p in have if isinstance(p, dict)}:
+            return False                 # idempotent: already recorded, no write
         have.append(proposal)
-        spec["hypothesis_proposals"] = have
-        save_yaml_atomic(path, spec)
+
+    update_yaml_atomic(inv_path, _mut)
     return proposal
 
 
@@ -279,16 +279,19 @@ def record_model_acquisition_proposal(inv_path: Path | str, proposal: dict) -> d
     model. Returns the recorded proposal."""
     from discovery_engine.phases.model_acquisition import coerce_model_acquisition_proposal
     proposal = coerce_model_acquisition_proposal(proposal)   # validate + assign id/status/at
-    path = Path(inv_path)
-    spec = load_yaml_mapping(path)
-    _hydrate_proposals(spec)
-    have = [p for p in spec.get("model_acquisition_proposals") or [] if isinstance(p, dict)]
-    ids = {p.get("id") for p in have}
-    if proposal["id"] not in ids:
+
+    def _mut(spec):
+        _hydrate_proposals(spec)
+        have = spec.get("model_acquisition_proposals")
+        if not isinstance(have, list):
+            have = []
+            spec["model_acquisition_proposals"] = have
+        if proposal["id"] in {p.get("id") for p in have if isinstance(p, dict)}:
+            return False                 # idempotent: already recorded, no write
         have.append(proposal)
-        spec["model_acquisition_proposals"] = have
         _mirror_proposals(spec)
-        save_yaml_atomic(path, spec)
+
+    update_yaml_atomic(inv_path, _mut)
     return proposal
 
 
@@ -314,17 +317,21 @@ def record_captures(inv_path: Path | str, captures) -> list[dict]:
         d["id"] = "cap:" + hashlib.sha1(
             f"{d['request_id']}|{d.get('at')}|{d.get('outcome')}".encode()).hexdigest()[:12]
         rows.append(d)
-    path = Path(inv_path)
-    spec = load_yaml_mapping(path)
-    have = [x for x in spec.get("agent_captures") or [] if isinstance(x, dict)]
-    ids = {x.get("id") for x in have}
-    new = []
-    for d in rows:
-        if d["id"] not in ids:
-            ids.add(d["id"]); have.append(d); new.append(d)
-    if new:
-        spec["agent_captures"] = have
-        save_yaml_atomic(path, spec)
+    new: list[dict] = []
+
+    def _mut(spec):
+        have = spec.get("agent_captures")
+        if not isinstance(have, list):
+            have = []
+            spec["agent_captures"] = have
+        ids = {x.get("id") for x in have if isinstance(x, dict)}
+        for d in rows:
+            if d["id"] not in ids:
+                ids.add(d["id"]); have.append(d); new.append(d)
+        if not new:
+            return False                 # idempotent: nothing new, no write
+
+    update_yaml_atomic(inv_path, _mut)
     return new
 
 
@@ -338,25 +345,27 @@ def set_hypothesis_proposal_status(inv_path: Path | str, proposal_id: str, statu
         promote_to_hypothesis, ACCEPTED, DECLINED)
     if status not in (ACCEPTED, DECLINED):
         raise ValueError(f"status must be '{ACCEPTED}' or '{DECLINED}', got {status!r}")
-    path = Path(inv_path)
-    spec = load_yaml_mapping(path)
-    props = [p for p in spec.get("hypothesis_proposals") or [] if isinstance(p, dict)]
-    target = next((p for p in props if p.get("id") == proposal_id), None)
-    if target is None:
-        raise ValueError(f"no hypothesis_proposal with id {proposal_id!r}")
-    target["status"] = status
-    target.setdefault("review", {})
-    target["review"] = {"by": by, "rationale": rationale, "at": _dt.datetime.now(
-        _dt.timezone.utc).isoformat(timespec="seconds")}
     promoted = False
-    if status == ACCEPTED:
-        hyps = [h for h in spec.get("hypotheses") or [] if isinstance(h, dict)]
-        if not any(h.get("id") == proposal_id for h in hyps):
-            hyps.append(promote_to_hypothesis(target))
-            spec["hypotheses"] = hyps
-            promoted = True
-    spec["hypothesis_proposals"] = props
-    save_yaml_atomic(path, spec)
+
+    def _mut(spec):
+        nonlocal promoted
+        props = [p for p in spec.get("hypothesis_proposals") or [] if isinstance(p, dict)]
+        target = next((p for p in props if p.get("id") == proposal_id), None)
+        if target is None:
+            raise ValueError(f"no hypothesis_proposal with id {proposal_id!r}")
+        target["status"] = status
+        target["review"] = {"by": by, "rationale": rationale, "at": _dt.datetime.now(
+            _dt.timezone.utc).isoformat(timespec="seconds")}
+        if status == ACCEPTED:
+            hyps = spec.get("hypotheses")
+            if not isinstance(hyps, list):
+                hyps = []
+                spec["hypotheses"] = hyps
+            if not any(isinstance(h, dict) and h.get("id") == proposal_id for h in hyps):
+                hyps.append(promote_to_hypothesis(target))
+                promoted = True
+
+    update_yaml_atomic(inv_path, _mut)
     return {"id": proposal_id, "status": status, "promoted": promoted}
 
 
@@ -401,14 +410,17 @@ def record_critique_report(inv_path: Path | str, report: dict) -> dict:
     change any verdict. The engine validates; the agent authors. Returns the report."""
     from discovery_engine.phases.critique_report import coerce_critique_report
     report = coerce_critique_report(report)          # validate + assign id/status/at
-    path = Path(inv_path)
-    spec = load_yaml_mapping(path)
-    have = [r for r in spec.get("critique_reports") or [] if isinstance(r, dict)]
-    ids = {r.get("id") for r in have}
-    if report["id"] not in ids:
+
+    def _mut(spec):
+        have = spec.get("critique_reports")
+        if not isinstance(have, list):
+            have = []
+            spec["critique_reports"] = have
+        if report["id"] in {r.get("id") for r in have if isinstance(r, dict)}:
+            return False                 # idempotent: already recorded, no write
         have.append(report)
-        spec["critique_reports"] = have
-        save_yaml_atomic(path, spec)
+
+    update_yaml_atomic(inv_path, _mut)
     return report
 
 
@@ -419,17 +431,16 @@ def set_critique_report_status(inv_path: Path | str, report_id: str, status: str
     from discovery_engine.phases.critique_report import ADDRESSED, DISMISSED
     if status not in (ADDRESSED, DISMISSED):
         raise ValueError(f"status must be '{ADDRESSED}' or '{DISMISSED}', got {status!r}")
-    path = Path(inv_path)
-    spec = load_yaml_mapping(path)
-    reports = [r for r in spec.get("critique_reports") or [] if isinstance(r, dict)]
-    target = next((r for r in reports if r.get("id") == report_id), None)
-    if target is None:
-        raise ValueError(f"no critique_report with id {report_id!r}")
-    target["status"] = status
-    target["review"] = {"by": by, "rationale": rationale, "at": _dt.datetime.now(
-        _dt.timezone.utc).isoformat(timespec="seconds")}
-    spec["critique_reports"] = reports
-    save_yaml_atomic(path, spec)
+    def _mut(spec):
+        reports = [r for r in spec.get("critique_reports") or [] if isinstance(r, dict)]
+        target = next((r for r in reports if r.get("id") == report_id), None)
+        if target is None:
+            raise ValueError(f"no critique_report with id {report_id!r}")
+        target["status"] = status
+        target["review"] = {"by": by, "rationale": rationale, "at": _dt.datetime.now(
+            _dt.timezone.utc).isoformat(timespec="seconds")}
+
+    update_yaml_atomic(inv_path, _mut)
     return {"id": report_id, "status": status}
 
 def declare_viz(ws_root: Path | str, inv_slug: str, target: str, declare: dict,

@@ -102,5 +102,56 @@ def atomic_write(path: Path | str, text: str) -> None:
 
 
 def save_yaml_atomic(path: Path | str, data: dict) -> None:
-    """:func:`dump_yaml` + :func:`atomic_write` — the common spec-write path."""
+    """:func:`dump_yaml` + :func:`atomic_write` — the common spec-write path.
+
+    Note: ``safe_dump`` re-serializes the whole mapping, so it does not preserve an
+    authored file's comments / block scalars / key order — a one-field edit becomes a
+    whole-file reflow. For an in-place edit (append a proposal, set a status) use
+    :func:`update_yaml_atomic`, which round-trips and keeps the diff minimal.
+    """
     atomic_write(path, dump_yaml(data))
+
+
+def _roundtrip_yaml():
+    """Comment-preserving round-trip YAML. ``width`` well past any real line keeps long
+    scalars on one line, and the indent matches what :func:`dump_yaml` (PyYAML
+    ``safe_dump``) writes — a block sequence whose ``-`` sits at its key's indentation
+    (``sequence=2, offset=0``). Every spec on disk was written that way, so round-tripping
+    one is a one-field diff; the ruamel default (``sequence=4, offset=2``) instead re-indents
+    every sequence in the file and turns a one-line append into a whole-file reflow."""
+    from ruamel.yaml import YAML
+    y = YAML()
+    y.preserve_quotes = True
+    y.width = 4096
+    y.indent(mapping=2, sequence=2, offset=0)
+    return y
+
+
+def update_yaml_atomic(path: Path | str, mutate) -> dict:
+    """Round-trip, minimal-diff in-place edit of a spec file: load it with the
+    comment-preserving reader, apply ``mutate(spec)`` IN PLACE, and atomically write it
+    back — so appending a proposal / setting a status is a one-field diff, not the
+    whole-file reflow a ``load_yaml`` + :func:`save_yaml_atomic` round would produce.
+
+    ``mutate`` receives the loaded mapping (a ruamel ``CommentedMap``; ``{}`` for a
+    blank file) and MUST mutate it in place. To keep existing items' formatting, append
+    to the sequence a key already holds — do NOT rebuild a plain list and reassign it
+    (that replaces the round-tripped sequence and reflows its items). If ``mutate``
+    returns ``False`` nothing is written (preserves a recorder's idempotent
+    "already present → no-op" behaviour). Returns the (possibly mutated) spec.
+    """
+    import io as _io
+    p = Path(path)
+    y = _roundtrip_yaml()
+    with p.open(encoding="utf-8") as fh:
+        spec = y.load(fh)
+    if spec is None:
+        spec = {}
+    if not isinstance(spec, dict):
+        raise ValueError(f"{p}: top-level YAML is not a mapping")
+    if mutate(spec) is False:
+        return spec
+    buf = _io.StringIO()
+    y.dump(spec, buf)
+    atomic_write(p, buf.getvalue())   # atomic_write pops the parse cache
+    return spec
