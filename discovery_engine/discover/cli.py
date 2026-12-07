@@ -598,15 +598,25 @@ def main(argv: list[str] | None = None) -> int:
                                    help="bounded autonomous run: loop frontier -> emit -> fill ($VIVA_FILLER_CMD) -> apply over the existing verbs, under a budget, logging each decision; halts on closure / budget / no informative move")
     p_investigate.add_argument("investigation", help="investigation slug")
     p_investigate.add_argument("--autonomous", action="store_true",
-                               help="run in autonomous mode (otherwise human-in-the-loop)")
+                               help="stamp this run's decisions as autonomous (provenance only). "
+                                    "On `investigate` it does NOT change what auto-fills: the "
+                                    "branch-point kinds (propose_study/acquire_model/resolve_decision) "
+                                    "and the synthesis kinds still queue for review. To auto-fill, use "
+                                    "--free-run (all kinds), the investigation's discovery.gates, or a "
+                                    "--goal that elevates interpret_finding/critique. (It DOES gate "
+                                    "mutating moves under `campaign`/`advance`.)")
     p_investigate.add_argument("--free-run", action="store_true",
-                               help="treat every request as auto (the free_run gate preset)")
+                               help="treat every request as auto (the free_run gate preset) — this, "
+                                    "not --autonomous, is what makes review-gated kinds auto-fill")
     p_investigate.add_argument("--generation-calls", type=int, default=None, dest="generation_calls",
-                               help="cap on generation (LLM) calls for the run")
+                               help="cap on generation (LLM) calls for the run (the only budget "
+                                    "dimension `investigate` charges)")
     p_investigate.add_argument("--simulation-runs", type=int, default=None, dest="simulation_runs",
-                               help="cap on simulation runs for the run")
+                               help="reserved; NO EFFECT on `investigate`, which fills generation "
+                                    "requests and runs no simulations — use `campaign` to execute")
     p_investigate.add_argument("--model-builds", type=int, default=None, dest="model_builds",
-                               help="cap on model builds for the run")
+                               help="reserved; NOT YET ENFORCED — the bounded loop defers needs_build "
+                                    "and does not build models in-loop")
     p_investigate.add_argument("--max-iterations", type=int, default=8, dest="max_iterations",
                                help="hard cap on loop iterations (default 8)")
     p_investigate.add_argument("--goal", default=None,
@@ -629,15 +639,19 @@ def main(argv: list[str] | None = None) -> int:
                                      "ActionRecord trail, and the five explicit closure states.")
     p_campaign.add_argument("investigation", help="investigation slug")
     p_campaign.add_argument("--autonomous", action="store_true",
-                            help="run in autonomous mode (otherwise human-in-the-loop)")
+                            help="autonomous mode: AutonomyPolicy authorizes the mutating "
+                                 "advance/execute/authoring/reopen moves (otherwise human-in-the-loop "
+                                 "— only approved, non-expert-gated moves run). Distinct from the fill "
+                                 "gate: use --free-run to auto-fill review-gated request kinds")
     p_campaign.add_argument("--free-run", action="store_true",
                             help="treat every request as auto (the free_run gate preset)")
     p_campaign.add_argument("--generation-calls", type=int, default=None, dest="generation_calls",
                             help="cap on generation (LLM) calls for the run")
     p_campaign.add_argument("--simulation-runs", type=int, default=None, dest="simulation_runs",
-                            help="cap on simulation runs for the run")
+                            help="cap on simulation runs for the run (enforced)")
     p_campaign.add_argument("--model-builds", type=int, default=None, dest="model_builds",
-                            help="cap on model builds for the run")
+                            help="reserved; NOT YET ENFORCED — the loop defers needs_build to a run "
+                                 "and does not build models in-loop")
     p_campaign.add_argument("--max-iterations", type=int, default=8, dest="max_iterations",
                             help="hard cap on loop iterations (default 8)")
     p_campaign.add_argument("--resources", default=None,
