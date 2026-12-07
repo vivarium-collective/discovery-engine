@@ -87,6 +87,47 @@ def test_apply_author_tests_appends_and_is_idempotent(tmp_path):
     assert [t["name"] for t in s2["behavior_tests"]] == ["val_in_band"]
 
 
+def test_apply_study_write_is_minimal_diff_not_a_reflow(tmp_path):
+    """interpret_finding / author_tests edit study.yaml IN PLACE (round-trip), not by a
+    whole-file reflow — so an authored study's comments, block scalars, key order, and
+    bool-like string values survive, keeping the diff reviewable (the #286 fix, extended
+    to the study.yaml apply path)."""
+    from discovery_engine.study.io import dump_yaml
+    (tmp_path / "investigations" / "demo").mkdir(parents=True)
+    (tmp_path / "investigations" / "demo" / "investigation.yaml").write_text(
+        yaml.safe_dump({"name": "demo", "studies": ["s1"]}))
+    sdir = tmp_path / "studies" / "s1"
+    sdir.mkdir(parents=True)
+    sp = sdir / "study.yaml"
+    # Authored with the canonical writer (safe_dump), plus a leading comment. `status: 'no'`
+    # is a bool-like string a reflow-with-safe_load round would corrupt to False.
+    body = dump_yaml({
+        "name": "s1",
+        "question": ("A deliberately long authored question that a whole-file reflow would "
+                     "re-wrap onto different lines, destroying the verbatim authored text."),
+        "findings": [{"id": "f1", "status": "no",
+                      "evidence": {"from_test": "t", "observed": 1.0}}],
+    })
+    sp.write_text("# authored study — keep this comment and the layout\n" + body, encoding="utf-8")
+    before = sp.read_text(encoding="utf-8")
+
+    req = GenerationRequest(kind="interpret_finding", target="claim:s1",
+                            produces="finding/v1", provenance={"op": "synthesize"})
+    res = GenerationResult(request_id=req.id, artifact={
+        "study": "s1", "finding": "f1", "statement": "Interpreted.",
+        "explanation": "Within the window."})
+    out = apply_result(req, res, ws_root=tmp_path, inv_slug="demo")
+    after = sp.read_text(encoding="utf-8")
+
+    assert out["status"] == "applied"
+    assert "# authored study" in after                       # comment survives
+    for line in before.splitlines():
+        assert line in after, f"study write reflowed/dropped an authored line: {line!r}"
+    s = yaml.safe_load(after)
+    assert s["findings"][0]["status"] == "no"                # bool-like string kept as a string
+    assert s["findings"][0]["statement"] == "Interpreted."   # the interpretation landed
+
+
 def test_apply_author_tests_malformed_raises(tmp_path):
     ws = _ws(tmp_path)
     req = GenerationRequest(kind="author_tests", target="s1", produces="behavior_tests[]")

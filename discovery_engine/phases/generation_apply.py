@@ -39,13 +39,9 @@ def _apply_finding_interpretation(sdir: Path, finding_id: str, art: dict) -> lis
     """Write the authored interpretation (statement / explanation / status) onto
     the named finding, comment-preserving + atomic. Only those prose slots — never
     the numeric evidence, which is ``finding_observations``' job."""
-    from ruamel.yaml import YAML
-
     from discovery_engine.study import io as study_io
     sp = sdir / "study.yaml"
-    y = YAML()
-    y.preserve_quotes = True
-    y.width = 4096
+    y = study_io._roundtrip_yaml()       # matched indent + bool-string quote guard → minimal diff
     doc = y.load(sp.read_text(encoding="utf-8"))
     target = next((f for f in (doc.get("findings") or [])
                    if isinstance(f, dict) and (f.get("id") or f.get("name")) == finding_id), None)
@@ -71,8 +67,6 @@ def _apply_author_tests(sdir: Path, art: dict) -> list[str]:
     whose name already exists is skipped (never duplicated, never clobbered), so a
     second apply of the same artifact adds nothing (idempotent). Returns the list of
     newly-appended test names; an artifact that names no tests raises ``ValueError``."""
-    from ruamel.yaml import YAML
-
     from discovery_engine.study import io as study_io
     tests = art.get("tests") or art.get("behavior_tests") or []
     if isinstance(tests, dict):          # a single authored test, un-listed
@@ -82,9 +76,7 @@ def _apply_author_tests(sdir: Path, art: dict) -> list[str]:
     if not authored:
         raise ValueError("author_tests artifact set no named behavior_tests")
     sp = sdir / "study.yaml"
-    y = YAML()
-    y.preserve_quotes = True
-    y.width = 4096
+    y = study_io._roundtrip_yaml()       # matched indent + bool-string quote guard → minimal diff
     doc = y.load(sp.read_text(encoding="utf-8"))
     if not isinstance(doc.get("behavior_tests"), list):
         doc["behavior_tests"] = []
@@ -111,16 +103,12 @@ def _apply_explanation(sdir: Path, finding_id: str, art: dict) -> list[str]:
     ``explanation``, comment-preserving + atomic. Derive-first: an empty/missing
     explanation is filled; a non-empty existing one is NOT clobbered (returns an
     empty list, no write). An artifact carrying no prose raises ``ValueError``."""
-    from ruamel.yaml import YAML
-
     from discovery_engine.study import io as study_io
     prose = art.get("explanation") or art.get("prose")
     if not isinstance(prose, str) or not prose.strip():
         raise ValueError("explain artifact set no explanation prose")
     sp = sdir / "study.yaml"
-    y = YAML()
-    y.preserve_quotes = True
-    y.width = 4096
+    y = study_io._roundtrip_yaml()       # matched indent + bool-string quote guard → minimal diff
     doc = y.load(sp.read_text(encoding="utf-8"))
     target = next((f for f in (doc.get("findings") or [])
                    if isinstance(f, dict) and (f.get("id") or f.get("name")) == finding_id), None)
