@@ -102,9 +102,8 @@ def decision_record(policy: AutonomyPolicy, *, actor: str, consequence: str, tar
 BUDGET_EXHAUSTED = "budget_exhausted"
 INSUFFICIENT_EVIDENCE = "insufficient_evidence"
 NO_INFORMATIVE_EXPERIMENT = "no_informative_experiment"
-SEEK_HUMAN_DATA = "seek_human_data"
 STOP_REASONS = (BUDGET_EXHAUSTED, INSUFFICIENT_EVIDENCE,
-                NO_INFORMATIVE_EXPERIMENT, SEEK_HUMAN_DATA)
+                NO_INFORMATIVE_EXPERIMENT)
 
 # ---------------------------------------------------------------------------
 # Honest-stop taxonomy (Regeneration R3)
