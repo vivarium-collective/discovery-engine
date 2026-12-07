@@ -777,8 +777,6 @@ def write_gate_evaluator(study_dir) -> bool:
     """
     from io import StringIO
 
-    from ruamel.yaml import YAML
-
     from discovery_engine.study import io as study_io
 
     study_dir = Path(study_dir)
@@ -798,10 +796,9 @@ def write_gate_evaluator(study_dir) -> bool:
         "diverges_from_authored": diverges,
     }
 
-    # Round-trip load to preserve comments
-    ryaml = YAML()
-    ryaml.preserve_quotes = True
-    ryaml.width = 4096
+    # Round-trip load to preserve comments (shared config: matched indent +
+    # bool-string quote guard; see study.io._roundtrip_yaml)
+    ryaml = study_io._roundtrip_yaml()
 
     rt_spec = ryaml.load(study_yaml.read_text(encoding="utf-8"))
     if rt_spec is None:

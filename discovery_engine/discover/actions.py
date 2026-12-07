@@ -19,8 +19,6 @@ import re
 from io import StringIO
 from pathlib import Path
 
-from ruamel.yaml import YAML
-
 from discovery_engine.projection.argument import derive_argument, merge_argument
 from discovery_engine.investigation.import_ import investigation_members, investigations_dir, studies_dir
 from discovery_engine.projection.knowledge import canonical_verdict, derive_knowledge, merge_knowledge
@@ -511,7 +509,7 @@ def declare_viz(ws_root: Path | str, inv_slug: str, target: str, declare: dict,
     from io import StringIO
     buf = StringIO()
     y.dump(doc, buf)
-    sp.write_text(buf.getvalue(), encoding="utf-8")
+    atomic_write(sp, buf.getvalue())
     inv_path = investigations_dir(Path(ws_root)) / inv_slug / "investigation.yaml"
     return record_resolution(inv_path, "viz_broken", target, rationale, by=by)
 
@@ -569,7 +567,7 @@ def accept_viz_proposal(ws_root: Path | str, inv_slug: str, vp: str, *, address:
     from io import StringIO
     buf = StringIO()
     y.dump(doc, buf)
-    sp.write_text(buf.getvalue(), encoding="utf-8")
+    atomic_write(sp, buf.getvalue())
     out: dict = {}
 
     def _mut(s):                         # record on the investigation, round-trip in place

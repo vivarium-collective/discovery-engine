@@ -765,16 +765,18 @@ def _apply_deps(ws_root: Path, missing: list[DepFinding], src: Path, rev: str) -
     ``dashboard.registry.include``. A package the source workspace does not itself
     declare is left unresolved (never fabricated). Returns ``(added_keys, unresolved)``.
     """
-    from ruamel.yaml import YAML
+    from io import StringIO
+
     from ruamel.yaml.comments import CommentedMap, CommentedSeq
+
+    from discovery_engine.study import io as study_io
 
     src_imports = _source_workspace_yaml(src, rev).get("imports") or {}
     by_stem: dict[str, tuple[str, object]] = {
         _pkg_stem(str(k)): (str(k), v) for k, v in src_imports.items()
     }
 
-    yaml_rt = YAML()
-    yaml_rt.preserve_quotes = True
+    yaml_rt = study_io._roundtrip_yaml()
     wf = ws_root / "workspace.yaml"
     doc = yaml_rt.load(wf.read_text(encoding="utf-8")) or CommentedMap()
 
@@ -810,7 +812,9 @@ def _apply_deps(ws_root: Path, missing: list[DepFinding], src: Path, rev: str) -
         added.append(key)
 
     if added:
-        yaml_rt.dump(doc, wf)
+        buf = StringIO()
+        yaml_rt.dump(doc, buf)
+        study_io.atomic_write(wf, buf.getvalue())
     return added, unresolved
 
 

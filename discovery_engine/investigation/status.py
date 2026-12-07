@@ -146,7 +146,6 @@ def write_investigation_acceptance(inv_dir, workspace=None) -> bool:
     """
     from io import StringIO
 
-    from ruamel.yaml import YAML
     from ruamel.yaml.comments import CommentedMap, CommentedSeq
 
     from discovery_engine.study import io as study_io
@@ -188,10 +187,8 @@ def write_investigation_acceptance(inv_dir, workspace=None) -> bool:
     }
     new_computed_vs = acceptance["verdict_status"]
 
-    # Round-trip load
-    ryaml = YAML()
-    ryaml.preserve_quotes = True
-    ryaml.width = 4096
+    # Round-trip load (shared config: matched indent + bool-string quote guard)
+    ryaml = study_io._roundtrip_yaml()
 
     rt_spec = ryaml.load(inv_yaml.read_text(encoding="utf-8"))
     if rt_spec is None:
