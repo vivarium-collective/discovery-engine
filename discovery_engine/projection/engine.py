@@ -447,7 +447,8 @@ def frontier(cycle_result: dict, inv_spec: dict) -> list[dict]:
     return items
 
 
-def next_action(cycle_result: dict, inv_spec: dict) -> dict | None:
+def next_action(cycle_result: dict, inv_spec: dict, *,
+                _opps: list[dict] | None = None) -> dict | None:
     """The single highest-leverage unresolved item (or ``None`` when closed).
 
     This is the TOP of the value-ranked plan (:func:`opportunities` / :func:`execute_plan`),
@@ -455,8 +456,11 @@ def next_action(cycle_result: dict, inv_spec: dict) -> dict | None:
     and when they did the banner's "Next:" op (read from here) and its consequence chip
     (read from ``execute_plan[0]``) described different items. Deriving both from the one
     ordered plan makes banner, CLI and executor always name the same item. Returned in the
-    frontier-item shape ``{kind, target, priority, op, rationale}`` its consumers expect."""
-    opps = opportunities(cycle_result, inv_spec)
+    frontier-item shape ``{kind, target, priority, op, rationale}`` its consumers expect.
+
+    ``_opps`` is an internal fast-path (the already-computed :func:`opportunities` for this
+    ``(cycle_result, inv_spec)``); it must equal ``opportunities(cycle_result, inv_spec)``."""
+    opps = _opps if _opps is not None else opportunities(cycle_result, inv_spec)
     if not opps:
         return None
     top = opps[0]
@@ -464,11 +468,15 @@ def next_action(cycle_result: dict, inv_spec: dict) -> dict | None:
             "op": top["action_type"], "rationale": top["question"]}
 
 
-def closure(cycle_result: dict, inv_spec: dict) -> dict:
+def closure(cycle_result: dict, inv_spec: dict, *,
+            _frontier: list[dict] | None = None) -> dict:
     """Is the investigation settled? Closed iff no acceptance criterion is unmet, no
     narrative gap is open, and no challenge is unadjudicated — the machine-checkable
-    form of the RFC-0005 closure condition."""
-    f = frontier(cycle_result, inv_spec)
+    form of the RFC-0005 closure condition.
+
+    ``_frontier`` is an internal fast-path (the already-computed :func:`frontier` for this
+    ``(cycle_result, inv_spec)``); it must equal ``frontier(cycle_result, inv_spec)``."""
+    f = _frontier if _frontier is not None else frontier(cycle_result, inv_spec)
     unaddressed = [i["target"] for i in f if i["kind"] == "unaddressed_criterion"]
     gaps = [i for i in f if i["kind"] == "narrative_gap"]
     challenges = [i for i in f if i["kind"] == "open_challenge"]
@@ -511,12 +519,17 @@ def crank(cycle_result: dict, inv_spec: dict) -> dict:
     ``discovery_active`` axes need the evidence state and are refined in the persisted
     ``cycle_state`` (``build_cycle_state`` → ``closure_states_from_cycle``)."""
     from discovery_engine.projection.closure_states import closure_states
-    clo = closure(cycle_result, inv_spec)
+    # Compute the frontier (and the value-ranked opportunities it feeds) ONCE and thread
+    # them into closure/next_action — otherwise closure, next_action→opportunities, and the
+    # frontier field each rebuild the same frontier from scratch (~4×).
+    f = frontier(cycle_result, inv_spec)
+    opps = opportunities(cycle_result, inv_spec, _frontier=f)
+    clo = closure(cycle_result, inv_spec, _frontier=f)
     return {
         "closure": clo,
         "closure_states": closure_states(clo)["states"],
-        "next_action": next_action(cycle_result, inv_spec),
-        "frontier": frontier(cycle_result, inv_spec),
+        "next_action": next_action(cycle_result, inv_spec, _opps=opps),
+        "frontier": f,
         "invariant_violations": invariants(cycle_result),
         "suggestions": cycle_result.get("suggestions") or [],
     }
@@ -571,7 +584,9 @@ def _flag(name: str, evidence: str, intervention: str) -> dict:
     return {"flag": name, "evidence": evidence, "intervention": intervention}
 
 
-def diagnose(cycle_result: dict, inv_spec: dict) -> dict:
+def diagnose(cycle_result: dict, inv_spec: dict, *,
+             _frontier: list[dict] | None = None,
+             _opps: list[dict] | None = None) -> dict:
     """Diagnose the crank's productivity bottlenecks (pure; no oracle required).
 
     Returns ``{closed, frontier_size, validator_pass_rate, census, flags}`` where each
@@ -579,9 +594,13 @@ def diagnose(cycle_result: dict, inv_spec: dict) -> dict:
     doing left), ``input_limited`` (waiting on expert priors/data — steer items dominate),
     ``planner_limited`` (a cluster of equal-value opportunities the value model can't rank),
     ``validation_limited`` (low validator pass-rate / ungrounded claims), and
-    ``capability_limited`` (a validator could not run)."""
-    f = frontier(cycle_result, inv_spec)
-    clo = closure(cycle_result, inv_spec)
+    ``capability_limited`` (a validator could not run).
+
+    ``_frontier`` / ``_opps`` are internal fast-paths (the already-computed
+    :func:`frontier` / :func:`opportunities` for this ``(cycle_result, inv_spec)``); each
+    must equal what this function would compute, so results are identical when omitted."""
+    f = _frontier if _frontier is not None else frontier(cycle_result, inv_spec)
+    clo = closure(cycle_result, inv_spec, _frontier=f)
     records = cycle_result.get("validations") or []
 
     # The validator pass-rate measures ACTIONABLE validators (surfaces=="frontier"), not
@@ -606,7 +625,8 @@ def diagnose(cycle_result: dict, inv_spec: dict) -> dict:
     # ranks by the value score (via opportunities), so a large same-priority tier is fine as long as
     # value separates it. The real limit is a cluster of actionable opportunities that share ONE
     # value score — only there must the plan break the tie by id. Find the largest equal-value group.
-    _vopps = [o for o in opportunities(cycle_result, inv_spec) if o.get("kind") not in _STEER_KINDS]
+    _vopps = [o for o in (_opps if _opps is not None else opportunities(cycle_result, inv_spec, _frontier=f))
+              if o.get("kind") not in _STEER_KINDS]
     _by_score: dict = {}
     for _o in _vopps:
         _s = round(float((_o.get("value") or {}).get("score") or 0.0), 3)
@@ -727,8 +747,14 @@ def _opp_enable(item: dict, suggestions: list) -> float:
     return min(n / 3.0, 1.0)
 
 
-def opportunities(cycle_result: dict, inv_spec: dict) -> list[dict]:
+def opportunities(cycle_result: dict, inv_spec: dict, *,
+                  _frontier: list[dict] | None = None) -> list[dict]:
     """The frontier re-cast as value-ranked opportunities (value-aware discovery).
+
+    ``_frontier`` is an internal fast-path: an aggregator that already computed
+    :func:`frontier` for this ``(cycle_result, inv_spec)`` passes it in to avoid a
+    redundant recompute. It must be exactly ``frontier(cycle_result, inv_spec)`` — a
+    pure function of the same inputs — so the result is identical to omitting it.
 
     Each is a typed object — ``{id, source, action_type, question,
     competing_predictions, proposed_validator, value{info,impact,enable,cost,score},
@@ -742,7 +768,7 @@ def opportunities(cycle_result: dict, inv_spec: dict) -> list[dict]:
     disc = _hyp.discriminating_hypotheses(inv_spec)
     w = _OPP_WEIGHTS
     opps: list[dict] = []
-    for it in frontier(cycle_result, inv_spec):
+    for it in (_frontier if _frontier is not None else frontier(cycle_result, inv_spec)):
         op, target = it["op"], it["target"]
         info, cost = _OPP_INFO.get(op, 0.3), _OPP_COST.get(op, 0.3)
         impact, enable = _opp_impact(target, edges), _opp_enable(it, suggestions)
