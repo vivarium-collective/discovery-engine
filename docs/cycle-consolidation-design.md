@@ -1,5 +1,16 @@
 # Cycle closed-loop consolidation — design (slice ②)
 
+> **Status: SHIPPED.** All three collapses below have landed and are the authoritative
+> on-disk shape: `discovery_ledger[]`, `cycle_proposals[]`, and `cycle_feedback[]` are the
+> sole sources of truth (see `discover/{discovery_ledger,cycle_proposals,cycle_feedback}.py`,
+> each with a `*_view` accessor), wired through `projection/engine.py`, `closure_states.py`,
+> `phases/{evaluation,model_revision}.py`, and the schema. The legacy per-array fields
+> (`finding_candidates[]`/`discoveries[]`/`review_decisions[]`, the four `*_proposals[]`/
+> `capability_gaps[]`, `pending_feedback[]`/`applied_feedback[]`) are read only as one-time
+> migration input. The text below is the historical design rationale; treat its
+> future-tense/"ship last"/"not complete until…" framing as the original plan, not current
+> status.
+
 Part ② of the cycle-grounded field optimization. Collapses the closed-loop **array
 sprawl** into a few typed containers, reducing the duplicated frontier logic the
 `discover→investigate` loop carries. **Grounded in a read of the actual loop + frontier
@@ -27,9 +38,9 @@ separate `applied_feedback` marker list.
   on disk (idempotency). New: set `applied={at}` on the matching `cycle_feedback` entry.
 - **⚠ External stager:** `pending_feedback` is **never written inside `discovery_engine/`** —
   it appears only as *reads*. It is staged by tooling outside the engine (the ingest path /
-  workbench / human-authored YAML). **The collapse is not complete until that external
-  writer emits `cycle_feedback` instead.** This is the gating dependency; until it migrates,
-  the engine must keep reading the old shape.
+  workbench / human-authored YAML). *(Shipped: the authoring target is now `cycle_feedback[]`
+  itself — an authored input slot carrying each entry's own `applied: {at}` flag; the engine
+  still reads the legacy shape as one-time migration input for un-migrated instances.)*
 
 ### ② -2 `cycle_proposals[]{kind}` ← `viz_proposals` + `capability_gaps` + `model_acquisition_proposals` + `revision_proposals`
 Four review-tier proposal arrays that already share `{id, status, source, suggested,

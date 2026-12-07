@@ -107,7 +107,7 @@ cycle stages are untouched.
   matrix compares `full` vs `deterministic_only` / `no_critique` / `no_build`.
 - ✅ **`discover investigate`** (`discover/investigate.py`, #108) — one bounded loop
   over the existing verbs (project → emit → fill → apply under the budget, logging
-  each decision), halting on closure / budget / no-informative-move. 40 `discover`
+  each decision), halting on closure / budget / no-informative-move. 49 `discover`
   verbs total; no new phase logic.
 - ✅ **Skill-level invariants** (#110) — truth-preservation, calibration/abstention,
   contrast sensitivity, pinned by tests.

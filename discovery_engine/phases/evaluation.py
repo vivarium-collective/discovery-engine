@@ -337,7 +337,7 @@ def snapshot_is_stale(prev: dict | None, *, grader, resolver, inputs_hash=None) 
     A change in the *measured inputs* with the SAME evaluator is deliberately NOT
     stale: that is the normal, expected path to a genuine Discovery — new evidence
     (a fresh run) moves a verdict — and suppressing it would re-baseline real results
-    out of existence. Detecting the evidence delta is ``detect_discoveries``' job
+    out of existence. Detecting the evidence delta is ``detect_finding_candidates``' job
     (it diffs the by-study verdicts); this gate exists only to block *method* drift,
     so the two are compared separately (revised 0.6 snapshot-semantics invariant).
 

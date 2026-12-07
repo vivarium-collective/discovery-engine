@@ -118,6 +118,7 @@ discover diagnose <inv>                # classify the crank's productivity bottl
 discover hypotheses <inv>              # the competing-hypothesis support rollup
 discover opportunities <inv>           # value-ranked frontier
 discover suggest <inv>                 # new studies to run next
+discover investigate <inv> [--goal …]  # bounded autonomous drive (project → emit → fill → apply, budgeted)
 
 # Cycle N+1 — the phased discovery cycle
 discover reconcile-evidence <inv>      # A: evidence integrity per finding

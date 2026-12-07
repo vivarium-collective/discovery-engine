@@ -24,8 +24,8 @@ engine). See [`glossary.md`](glossary.md) for the canonical vocabulary.
       push to `main`), replacing the implicit/legacy mechanism.
 - [ ] **PDF map** — relabel `docs/discovery-engine-cycle-map.tex` stage headings to
       the six stages + add the four services + frontier split; recompile. (Next.)
-- [ ] **Prose** — `architecture.md` / `roadmap.md` adopt the six-stage + four-service
-      vocabulary. (Next.)
+- [x] **Prose** — `architecture.md` / `roadmap.md` / `glossary.md` adopt the six-stage +
+      four-service vocabulary.
 
 ## Phase 2 — Public interface (`viva-superpowers` hard rename + DE CLI umbrella)
 
