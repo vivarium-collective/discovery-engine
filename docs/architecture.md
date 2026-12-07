@@ -126,8 +126,9 @@ passing a gate does not mint one, and a flip on merely provisional evidence does
 not either. A FindingCandidate becomes a first-class **Discovery**
 (`discovery_record`) only through a **reviewed promotion** (`discover
 review-findings --promote`, with novelty + counter-evidence assessment) — the one
-path that writes `discoveries[]`. (The legacy `detect_discoveries` auto-record
-path is superseded by this candidate→promotion flow.) On a
+path that advances a `discovery_ledger[]` row to `phase: promoted` (the legacy
+per-array `discoveries[]` is no longer written; the candidate→promotion flow
+replaced the old flip-driven auto-record). On a
 **refutation**, model-error diagnosis (`model_error.diagnose_refutation`) emits a
 typed **EvidenceUpdate** — `revise-model` (competing model arms disagree on the
 refuting observable, so the model is implicated) vs `revise-hypothesis` (no live
@@ -194,10 +195,13 @@ the boundary).
 
 - **reopen** (`reconcile_and_reopen`) — closes the loop back to a human. Staged
   scientist feedback (a compiled request written to the investigation's
-  `pending_feedback[]` by `ingest-feedback`) surfaces as a `pending_feedback`
-  frontier item whose op is **reopen**; `advance` applies it under the autonomy
-  policy, re-opening the closed investigation and recording the applied id in
-  `applied_feedback[]` so it is not re-applied.
+  `cycle_feedback[]` container, e.g. by `ingest-feedback`) surfaces as a
+  `pending_feedback` frontier item whose op is **reopen**; `advance` applies it
+  under the autonomy policy, re-opening the closed investigation and setting
+  `applied: {at}` on the matching `cycle_feedback` row so it is not re-applied.
+  (The frontier *kind* is still named `pending_feedback`; the legacy
+  `pending_feedback[]` / `applied_feedback[]` arrays survive only as one-time
+  migration input into the container.)
 
 ---
 

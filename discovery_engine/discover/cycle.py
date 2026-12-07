@@ -461,7 +461,7 @@ def persist_cycle(inv_path: Path | str, inv_spec: dict, result: dict, *, studies
     hydrate_cycle_proposals(on_disk)
     hydrate_discovery_ledger(on_disk)
     # the prior evaluation snapshot, before build_cycle_state overwrites cycle_state —
-    # detect_discoveries diffs it against the new one to record verdict flips (FR-08.02)
+    # detect_finding_candidates diffs it against the new one to record verdict flips (FR-08.02)
     _prev_snapshot = ((on_disk.get("cycle_state") or {}).get("evaluation_snapshot")
                       if studies is not None else None)
     _renew_executive_decisions(on_disk)  # move resolved decisions out of the open list

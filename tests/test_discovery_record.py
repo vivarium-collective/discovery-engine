@@ -1,9 +1,10 @@
-"""PR 5 commit 1 — a verdict flip on verified evidence is a first-class Discovery.
+"""PR 5 commit 1 — a verdict flip on verified evidence mints a FindingCandidate.
 
-Passing a gate is not a discovery. `detect_discoveries` diffs the prior evaluation
+Passing a gate is not a discovery. `detect_finding_candidates` diffs the prior evaluation
 snapshot against the new one and records only a claim verdict that FLIPPED to a settled
-outcome (`supported`/`contested`) on VERIFIED evidence; `persist_cycle` appends those to
-`investigation.yaml:discoveries[]`, idempotently.
+outcome (`supported`/`contested`) on VERIFIED evidence; `persist_cycle` appends those
+candidates to the `discovery_ledger` container, idempotently. A candidate becomes a
+first-class Discovery only via a reviewed promotion (`discover review-findings`).
 """
 from __future__ import annotations
 
@@ -14,9 +15,8 @@ import yaml
 from discovery_engine.discover.cycle import persist_cycle, run_cycle
 from discovery_engine.discover.discovery_ledger import _split_legacy
 from discovery_engine.phases.discovery_record import (
-    build_discovery,
     build_finding_candidate,
-    detect_discoveries,
+    detect_finding_candidates,
 )
 
 
@@ -36,18 +36,9 @@ def _snap(by_study: dict, fingerprint: str = "fp") -> dict:
     return {"by_study": by_study, "fingerprint": fingerprint}
 
 
-# ---- the pure detector ----------------------------------------------------
-
-def test_flip_to_supported_on_verified_is_a_discovery():
-    prev = _snap({"s1": {"status": "unresolved", "evidence": None}})
-    new = _snap({"s1": {"status": "supported", "evidence": "verified"}}, "fp2")
-    found = detect_discoveries(prev, new, {"s1": {"claim": "X holds"}})
-    assert len(found) == 1
-    d = found[0]
-    assert d["study"] == "s1" and d["from_verdict"] == "unresolved" and d["to_verdict"] == "supported"
-    assert d["scope"] == "X holds" and "established" in d["novelty"]
-    assert d["fingerprint"] == "fp2"
-
+# ---- the pure flip detector (FindingCandidate layer) ----------------------
+# (the positive supported→candidate case is covered by
+# test_detect_finding_candidates_mirrors_flip_detection, below)
 
 def test_flip_to_contested_records_counterevidence():
     prev = _snap({"s1": {"status": "supported", "evidence": "verified"}})
@@ -55,30 +46,30 @@ def test_flip_to_contested_records_counterevidence():
     studies = {"s1": {"claim": "X holds", "findings": [
         {"id": "f1", "status": "contradicts", "statement": "X fails under flow",
          "evidence": {"observed": -2.0}}]}}
-    d = detect_discoveries(prev, new, studies)[0]
-    assert d["to_verdict"] == "contested" and "overturned" in d["novelty"]
-    assert d["counterevidence"] == [{"finding": "f1", "statement": "X fails under flow", "observed": -2.0}]
+    c = detect_finding_candidates(prev, new, studies)[0]
+    assert c["to_verdict"] == "contested"
+    assert c["counterevidence"] == [{"finding": "f1", "statement": "X fails under flow", "observed": -2.0}]
 
 
-def test_passing_a_gate_is_not_a_discovery():
-    # settled verdict but UNVERIFIED evidence -> not a discovery
+def test_passing_a_gate_is_not_a_candidate():
+    # settled verdict but UNVERIFIED evidence -> not recorded
     prev = _snap({"s1": {"status": "unresolved", "evidence": None}})
     new = _snap({"s1": {"status": "supported", "evidence": "provisional"}})
-    assert detect_discoveries(prev, new, {}) == []
-    # a flip to unresolved/gated is not a discovery either
+    assert detect_finding_candidates(prev, new, {}) == []
+    # a flip to unresolved/gated is not recorded either
     new2 = _snap({"s1": {"status": "gated", "evidence": "verified"}})
-    assert detect_discoveries(prev, new2, {}) == []
+    assert detect_finding_candidates(prev, new2, {}) == []
 
 
-def test_unchanged_verdict_is_not_a_discovery():
+def test_unchanged_verdict_is_not_a_candidate():
     prev = _snap({"s1": {"status": "supported", "evidence": "verified"}})
     new = _snap({"s1": {"status": "supported", "evidence": "verified"}}, "fp2")
-    assert detect_discoveries(prev, new, {}) == []
+    assert detect_finding_candidates(prev, new, {}) == []
 
 
-def test_discovery_id_is_stable_for_idempotency():
-    a = build_discovery("s1", "unresolved", "supported", {"claim": "c"}, fingerprint="fp")
-    b = build_discovery("s1", "unresolved", "supported", {"claim": "c"}, fingerprint="fp")
+def test_candidate_id_is_stable_for_idempotency():
+    a = build_finding_candidate("s1", "unresolved", "supported", {"claim": "c"}, fingerprint="fp")
+    b = build_finding_candidate("s1", "unresolved", "supported", {"claim": "c"}, fingerprint="fp")
     assert a["id"] == b["id"]
 
 

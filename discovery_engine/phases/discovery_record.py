@@ -3,14 +3,16 @@
 Passing a gate is not a discovery. A *scientific* discovery is a claim verdict that
 FLIPS to a settled outcome on VERIFIED evidence: a claim newly established
 (``supported``) or overturned (``contested``). This module diffs the persisted
-evaluation snapshot against the freshly computed one and builds a first-class
-``Discovery`` record — ``scope`` (what the claim is), ``novelty`` (established vs
-overturned), ``counterevidence`` (the refuting findings, for an overturn) and
-``evidence_refs`` (the findings + graded runs behind it).
+evaluation snapshot against the freshly computed one via :func:`_verdict_flips`.
 
-Pure. ``persist_cycle`` calls :func:`detect_discoveries` with the prior and new
-``cycle_state.evaluation_snapshot`` and appends the results to
-``investigation.yaml:discoveries[]`` (idempotent by content id).
+Pure. The cycle records each flip as a **FindingCandidate**
+(:func:`detect_finding_candidates`) — an evidence fact carrying the claim, its
+``evidence_refs`` and ``counterevidence`` but no novelty claim. A candidate becomes a
+first-class ``Discovery`` only through a *reviewed* promotion
+(:func:`promote_finding_candidate`, wired to ``discover review-findings``), which attaches
+a novelty/significance assessment. ``persist_cycle`` appends the candidates to the
+``discovery_ledger`` container (idempotent by content id); nothing writes a Discovery
+directly from a flip.
 """
 from __future__ import annotations
 
@@ -63,25 +65,6 @@ def _evidence_refs(study_spec: dict | None) -> list[str]:
     return refs
 
 
-def build_discovery(study: str, from_verdict, to_verdict: str, study_spec: dict | None,
-                    *, fingerprint: str | None, at: str | None = None) -> dict:
-    """Build one Discovery record for a verdict flip. Pure."""
-    refuted = to_verdict == CONTESTED
-    claim = (study_spec or {}).get("claim") or (study_spec or {}).get("question") or study
-    return {
-        "id": _discovery_id(study, to_verdict, fingerprint),
-        "study": study,
-        "from_verdict": from_verdict,
-        "to_verdict": to_verdict,
-        "scope": str(claim)[:400],
-        "novelty": _novelty_text(to_verdict),
-        "counterevidence": _counterevidence(study_spec) if refuted else [],
-        "evidence_refs": _evidence_refs(study_spec),
-        "fingerprint": fingerprint,
-        "at": at or _now(),
-    }
-
-
 def _verdict_flips(prev_snapshot: dict | None, new_snapshot: dict | None):
     """Yield ``(slug, from_verdict, to_verdict)`` for every study whose claim verdict
     FLIPPED to a settled outcome (``supported``/``contested``) on VERIFIED evidence.
@@ -104,20 +87,6 @@ def _verdict_flips(prev_snapshot: dict | None, new_snapshot: dict | None):
         if from_v == to_v:                          # no flip
             continue
         yield slug, from_v, to_v
-
-
-def detect_discoveries(prev_snapshot: dict | None, new_snapshot: dict | None,
-                       studies: dict | None, *, fingerprint: str | None = None) -> list[dict]:
-    """Back-compat: the Discovery records a verdict flip *implies*, unreviewed.
-
-    Retained for callers/tests that want the direct flip→Discovery mapping. The cycle no
-    longer uses this path: a flip now yields a :func:`FindingCandidate` that a reviewed
-    promotion (:func:`promote_finding_candidate`) turns into a Discovery, so a Discovery is
-    a reviewed characterization of novelty — not an automatic synonym for a verdict flip.
-    """
-    fp = fingerprint if fingerprint is not None else (new_snapshot or {}).get("fingerprint")
-    return [build_discovery(slug, from_v, to_v, (studies or {}).get(slug), fingerprint=fp)
-            for slug, from_v, to_v in _verdict_flips(prev_snapshot, new_snapshot)]
 
 
 # ---------------------------------------------------------------------------
@@ -212,7 +181,7 @@ def assess_finding_candidate(candidate: dict, existing_discoveries=None, *,
 def promote_finding_candidate(candidate: dict, assessment: dict, *, at: str | None = None) -> dict:
     """Build the Discovery a reviewed candidate promotion yields. Pure. The Discovery
     carries its ``assessment`` and links back to the ``finding_candidate_id`` it came
-    from; its id matches :func:`build_discovery` so the two paths stay idempotent."""
+    from; its id is content-addressed (:func:`_discovery_id`) so re-promotion is idempotent."""
     study, to_v = candidate["study"], candidate["to_verdict"]
     return {
         "id": _discovery_id(study, to_v, candidate.get("fingerprint")),

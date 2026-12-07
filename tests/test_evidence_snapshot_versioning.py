@@ -88,14 +88,14 @@ def test_empty_ledger_hashes_stably():
 # DE-01 — snapshot-comparison truth table
 #
 # Exercises the exact gate persist_cycle applies — ``[] if snapshot_is_stale(...)
-# else detect_discoveries(...)`` — over the comparison cases in the revised 0.6
+# else detect_finding_candidates(...)`` — over the comparison cases in the revised 0.6
 # snapshot-semantics review. The invariant under test: a methodological change
 # (grader/resolver version) re-baselines a flip; a change in measured inputs under
 # the SAME evaluator does NOT, so a genuine new-evidence Discovery surfaces.
 # ---------------------------------------------------------------------------
 import pytest
 
-from discovery_engine.phases.discovery_record import detect_discoveries
+from discovery_engine.phases.discovery_record import detect_finding_candidates
 
 _STUDIES = {"s1": {"claim": "s1 holds at steady state",
                    "findings": [{"id": "f1", "status": "verified"}]}}
@@ -111,7 +111,7 @@ def _gate(prev, new, studies):
     nv = new.get("versions") or {}
     stale = snapshot_is_stale(prev, grader=nv.get("grader"), resolver=nv.get("resolver"),
                               inputs_hash=new.get("inputs_hash"))
-    return [] if stale else detect_discoveries(prev, new, studies, fingerprint=new.get("fingerprint"))
+    return [] if stale else detect_finding_candidates(prev, new, studies, fingerprint=new.get("fingerprint"))
 
 
 _UNRESOLVED = {"s1": {"status": "unresolved", "evidence": "provisional"}}
