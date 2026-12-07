@@ -324,8 +324,6 @@ def populate_finding_observations(study_dir: Path | str) -> dict:
         is the number of findings that had no resolvable ``evidence.from_test``
         link or no ``measured_value`` available.
     """
-    from ruamel.yaml import YAML
-
     study_dir = Path(study_dir)
     study_yaml = study_dir / "study.yaml"
 
@@ -352,10 +350,8 @@ def populate_finding_observations(study_dir: Path | str) -> dict:
 
     mv_id = _canonical_arm_mv_id(spec, run, study_dir.name)
 
-    # ruamel round-trip load for comment-preserving writes
-    ryaml = YAML()
-    ryaml.preserve_quotes = True
-    ryaml.width = 4096
+    # ruamel round-trip load for comment-preserving writes (shared config)
+    ryaml = study_io._roundtrip_yaml()
 
     original_text = study_yaml.read_text(encoding="utf-8")
     rt_spec = ryaml.load(original_text)

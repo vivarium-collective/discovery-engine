@@ -257,10 +257,9 @@ def compute_outcomes(
     per_run_spec = dict(spec)
     per_run_spec[_tests_key] = [t for t in _all_tests if t not in _cross_run_tests]
 
-    # ruamel round-trip load: preserves comments + block style
-    ryaml = ruamel.yaml.YAML()
-    ryaml.preserve_quotes = True
-    ryaml.width = 4096  # prevent unwanted line-wrapping
+    # ruamel round-trip load: preserves comments + block style (shared config:
+    # matched indent + bool-string quote guard; see study.io._roundtrip_yaml)
+    ryaml = study_io._roundtrip_yaml()
     with open(study_yaml_path, encoding="utf-8") as fh:
         doc = ryaml.load(fh)
 

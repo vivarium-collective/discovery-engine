@@ -756,11 +756,7 @@ def _stamp_parent(parent_yaml: Path, seed_source: "SeedSource", new_slug: str) -
     """
     from io import StringIO
 
-    from ruamel.yaml import YAML
-
-    ryaml = YAML()
-    ryaml.preserve_quotes = True
-    ryaml.width = 4096
+    ryaml = study_io._roundtrip_yaml()
 
     rt_spec = ryaml.load(parent_yaml.read_text(encoding="utf-8"))
     if rt_spec is None:

@@ -261,16 +261,12 @@ def set_band_provenance(
     """
     from io import StringIO
 
-    from ruamel.yaml import YAML
-
     from discovery_engine.study import io as study_io
 
     study_dir = Path(study_dir)
     study_yaml = study_dir / "study.yaml"
 
-    ryaml = YAML()
-    ryaml.preserve_quotes = True
-    ryaml.width = 4096  # avoid line-wrap reflow on long prose values
+    ryaml = study_io._roundtrip_yaml()
 
     original_text = study_yaml.read_text(encoding="utf-8")
     rt_spec = ryaml.load(original_text)

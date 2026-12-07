@@ -273,11 +273,7 @@ def _write_simset_preserving_comments(
     """
     from io import StringIO
 
-    from ruamel.yaml import YAML
-
-    ryaml = YAML()
-    ryaml.preserve_quotes = True
-    ryaml.width = 4096  # avoid line-wrap reflow on long prose values
+    ryaml = study_io._roundtrip_yaml()
 
     rt_spec = ryaml.load(study_yaml.read_text(encoding="utf-8"))
     if rt_spec is None:

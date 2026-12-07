@@ -272,19 +272,17 @@ def migrate_study_file(study_dir: Path | str, write: bool = False) -> dict:
     """
     from io import StringIO
 
-    from ruamel.yaml import YAML
+    from discovery_engine.study import io as study_io
 
     study_yaml = _study_yaml_path(study_dir)
     if not study_yaml.is_file():
         raise FileNotFoundError(f"no study.yaml at {study_yaml}")
 
-    ryaml = YAML()
-    ryaml.preserve_quotes = True
-    ryaml.width = 4096  # avoid line-wrap reflow on long prose values
-    # Match the workspace study.yaml block-seq convention (`-` at offset 2,
-    # content at column 4) so a fresh readouts list is NOT reindented to the
-    # ruamel default (0-offset) — keeps the readouts block's original shape.
-    ryaml.indent(mapping=2, sequence=4, offset=2)
+    # Shared round-trip config (matched indent + bool-string quote guard). The
+    # canonical on-disk block-seq shape is safe_dump's (`-` at offset 0); using
+    # the shared writer keeps every recorder agreeing on one shape instead of
+    # fighting between offset-0 and the ruamel default.
+    ryaml = study_io._roundtrip_yaml()
 
     rt_spec = ryaml.load(study_yaml.read_text(encoding="utf-8"))
     if rt_spec is None:
@@ -320,8 +318,6 @@ def migrate_study_file(study_dir: Path | str, write: bool = False) -> dict:
 
     buf = StringIO()
     ryaml.dump(rt_spec, buf)
-    # atomic write via the shared helper
-    from discovery_engine.study import io as study_io
     study_io.atomic_write(study_yaml, buf.getvalue())
     report["written"] = True
     return report
