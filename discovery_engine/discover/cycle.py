@@ -348,11 +348,15 @@ def build_cycle_state(result: dict, inv_spec: dict, *, model_versions: list | No
     and drift. The full `knowledge`/`argument`/`narrative` are recomputable on demand
     via :func:`run_cycle`, so they are not dumped here."""
     from discovery_engine.projection import engine as de
-    clo = de.closure(result, inv_spec)
-    na = de.next_action(result, inv_spec)
-    opps = de.opportunities(result, inv_spec)
-    diag = de.diagnose(result, inv_spec)
+    # Compute the frontier + value-ranked opportunities ONCE and thread them into the
+    # five derived views; otherwise closure / next_action / opportunities / diagnose /
+    # the frontier field each rebuild the frontier (and several rebuild opportunities)
+    # from scratch — ~7-8× the same pure projection per cycle-state build.
     frontier = de.frontier(result, inv_spec)
+    opps = de.opportunities(result, inv_spec, _frontier=frontier)
+    clo = de.closure(result, inv_spec, _frontier=frontier)
+    na = de.next_action(result, inv_spec, _opps=opps)
+    diag = de.diagnose(result, inv_spec, _frontier=frontier, _opps=opps)
     recs = result.get("validations") or []
     census: dict[str, int] = {}
     for r in recs:
