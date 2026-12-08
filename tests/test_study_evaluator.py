@@ -97,6 +97,34 @@ def test_run_data_kind_not_immediately_bucketed():
     assert out["evaluated_by"] in ("agent", "needs_rerun")
 
 
+def test_empty_kind_with_run_data_shape_grades_natively():
+    """Regression (viva-claude-kit #4): a measure with a path + a pass_if op but
+    NO kind used to SKIP with "non-run-data kind: ''", so auto-eval recorded every
+    authored kind-less test as SKIP. An empty/unset kind now falls through to the
+    native op-driven grader (reduction is keyed by op, not kind)."""
+    reader = _basic_reader()
+    out = se.evaluate_test(
+        {"name": "t", "measure": {"path": "obs.a"},  # no kind
+         "pass_if": {"op": "range", "low": -1e9, "high": 1e9}},
+        reader=reader,
+    )
+    assert out["evaluated_by"] == "code"
+    assert out["result"] == "PASS"
+
+
+def test_empty_kind_without_gradeable_shape_still_routes_to_agent():
+    """Empty kind must not fabricate a verdict: with no path it still lands in the
+    agent bucket (now with a precise 'missing path' reason, not 'non-run-data')."""
+    reader = _basic_reader()
+    out = se.evaluate_test(
+        {"name": "t", "measure": {"kind": ""},
+         "pass_if": {"op": "range", "low": 0, "high": 1}},
+        reader=reader,
+    )
+    assert out["evaluated_by"] == "agent"
+    assert "result" not in out  # no PASS/FAIL fabricated
+
+
 def test_evaluate_study_returns_dict_keyed_by_test_name():
     spec = {
         "tests": [
