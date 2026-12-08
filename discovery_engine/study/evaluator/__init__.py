@@ -236,7 +236,17 @@ def evaluate_test(test: dict, reader: "RunReader", ws_root=None, config=None,
         if sentinel:
             return _agent(f"candidate_model {cm!r} needs a workspace evaluator for kind "
                           f"{kind!r}; refusing to grade the recorded run as the candidate")
-        return _agent(f"non-run-data kind: {kind!r}")
+        if kind:
+            # A NAMED kind we don't recognize and have no workspace evaluator for:
+            # stay honest — it isn't run-data and we can't grade it in code.
+            return _agent(f"non-run-data kind: {kind!r}")
+        # An EMPTY/unset kind with a run-data shape (a path/field/formula + a pass_if
+        # op) is a default direct-observable measure — fall through to the native
+        # grader below rather than skipping. Reduction is keyed by pass_if.op, not
+        # by kind (see _apply_op), so no specific kind is required; a measure that
+        # still lacks a path or pass_if lands in the agent bucket there, with a
+        # precise reason. (Previously every kind-less measure returned
+        # "non-run-data kind: ''" — so auto-eval graded authored tests as SKIP.)
 
     # 3. Require pass_if block
     pass_if = test.get("pass_if")
