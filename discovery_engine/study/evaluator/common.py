@@ -124,3 +124,79 @@ _SUPPORTED_OPS: frozenset[str] = frozenset({
 
 def _op_supported(op: str) -> bool:
     return op in _SUPPORTED_OPS
+
+
+# ---------------------------------------------------------------------------
+# Numeric-threshold validation for the scalar/band ops
+# ---------------------------------------------------------------------------
+#
+# Each op below coerces one or more pass_if keys with ``float(...)`` inside the
+# reduction engine.  A key that is PRESENT but non-numeric (the classic
+# authoring slip ``value: None`` from an unfinished scaffold) used to blow up as
+# ``float(None)`` deep in ``_apply_op``; the exception was then swallowed into
+# the agent bucket, so a typo was indistinguishable from an honest "needs an
+# agent to grade".  ``_pass_if_numeric_error`` catches that up front and turns
+# it into a legible refusal, without changing how a valid numeric value (or a
+# ``config:`` reference, or an ABSENT key that legitimately defaults) grades.
+
+_NUMERIC_PASS_IF_KEYS: dict[str, tuple[str, ...]] = {
+    "range": ("low", "high"),
+    "in_range": ("low", "high"),
+    "in_range_every_generation": ("low", "high"),
+    "generation_average_in_range": ("low", "high"),
+    "<=": ("value", "threshold"),
+    ">=": ("value", "threshold"),
+    "<": ("value", "threshold"),
+    ">": ("value", "threshold"),
+    "==": ("value", "threshold", "target"),
+    "!=": ("value", "threshold"),
+    "eq": ("value", "target"),
+    "equals": ("value", "target"),
+    "max_le": ("value", "threshold"),
+    "max_lt": ("value", "threshold"),
+    "min_ge": ("value", "threshold"),
+    "min_gt": ("value", "threshold"),
+    "cv_below": ("cv_threshold", "value"),
+    "median_within_tolerance": ("target", "tolerance_fraction"),
+}
+
+
+def _is_numeric_passif(v: Any) -> bool:
+    """True when ``float(v)`` would succeed (so grading is unchanged for it).
+
+    Covers ``int``/``float`` and float-coercible strings (e.g. ``"0.5"``); a
+    ``None`` or non-numeric string is rejected.  ``bool`` is an ``int`` subclass
+    and is deliberately treated as numeric so this guard never changes the
+    grade of anything that already coerces cleanly."""
+    if isinstance(v, (int, float)):
+        return True
+    if isinstance(v, str):
+        try:
+            float(v)
+            return True
+        except ValueError:
+            return False
+    return False
+
+
+def _pass_if_numeric_error(op: str, pass_if: dict) -> str | None:
+    """A legible diagnostic when a numeric op's threshold is present but not a
+    number, else ``None``.
+
+    Only keys actually PRESENT in ``pass_if`` are checked, so an absent key that
+    the op defaults (e.g. ``min_gt`` → ``value`` defaults to ``0``) still grades
+    exactly as before.  A ``config:`` reference supplies the expected value
+    dynamically, so its presence defers the check to resolution time."""
+    keys = _NUMERIC_PASS_IF_KEYS.get(op)
+    if not keys or not isinstance(pass_if, dict):
+        return None
+    cfg = pass_if.get("config")
+    if isinstance(cfg, str) and cfg.strip():
+        return None
+    bad = [(k, pass_if[k]) for k in keys
+           if k in pass_if and not _is_numeric_passif(pass_if[k])]
+    if not bad:
+        return None
+    parts = ", ".join(f"{k}={v!r}" for k, v in bad)
+    return (f"pass_if needs a numeric value for op {op!r}: {parts} is not a number — "
+            "fill in the threshold before grading (this test is an unfinished scaffold)")

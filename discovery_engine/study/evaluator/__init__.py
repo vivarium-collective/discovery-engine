@@ -52,6 +52,7 @@ from .common import (
     _equals_ok,
     _needs_rerun,
     _op_supported,
+    _pass_if_numeric_error,
     _sig6,
     _SUPPORTED_OPS,
 )
@@ -257,6 +258,15 @@ def evaluate_test(test: dict, reader: "RunReader", ws_root=None, config=None,
     op = pass_if.get("op", "")
     if not _op_supported(op):
         return _agent(f"unsupported op: {op!r}")
+
+    # 4a. A numeric op whose threshold is present but non-numeric (e.g. the
+    #     scaffold slip ``value: None``) is an authoring error, not an
+    #     ungradeable run. Refuse it legibly here instead of letting
+    #     ``float(None)`` blow up in ``_apply_op`` and get swallowed as an
+    #     opaque "evaluation error" in the agent bucket.
+    num_err = _pass_if_numeric_error(op, pass_if)
+    if num_err is not None:
+        return _agent(num_err)
 
     # 5. Require path/field/formula
     path = (measure.get("path") or measure.get("field") or measure.get("formula") or "").strip()
