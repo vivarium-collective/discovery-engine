@@ -1067,8 +1067,149 @@ def _study_slug_for_generator(generator: str, used: set[str]) -> str:
     return slug
 
 
+def observables_from_spec(spec: dict) -> list[str]:
+    """The observable names a composite emits, read from its emitter(s).
+
+    An emitter node (RAMEmitter / xarray / parquet) carries a ``config.emit``
+    mapping (``{observable: type}``) or list; this walks the composite's
+    ``state`` and collects those keys in declaration order, de-duplicated.
+    Returns ``[]`` when none are declared (then the scaffold falls back to the
+    un-gradeable placeholder a human must fill). Pure — no build/run.
+    """
+    obs: list[str] = []
+
+    def _emit_keys(emit: object) -> list[str]:
+        if isinstance(emit, dict):
+            return [str(k) for k in emit]
+        if isinstance(emit, list):
+            return [str(x) for x in emit]
+        return []
+
+    state = (spec or {}).get("state")
+    if isinstance(state, dict):
+        for node in state.values():
+            if not isinstance(node, dict):
+                continue
+            cfg = node.get("config")
+            if isinstance(cfg, dict) and "emit" in cfg:
+                for k in _emit_keys(cfg["emit"]):
+                    if k and k not in obs:
+                        obs.append(k)
+    return obs
+
+
+def gradeable_behavior_tests(
+    observables: list[str], *, baseline: str = "baseline", limit: int = 3,
+) -> list[dict]:
+    """Minimal GRADEABLE behavior tests for a scaffolded study.
+
+    One test per observable (capped at ``limit``): the observable stays above
+    zero over the run — ``measure: {kind: derived_scalar, field: <obs>}`` +
+    ``pass_if: {op: min_gt, value: 0}`` — the SAME shape the gradeable
+    lotka-volterra starter uses, so the study grades to PASS/FAIL (never the
+    un-gradeable ``field: TBD / value: None`` placeholder, which names no
+    observable and has no numeric threshold). ``min_gt 0`` is a sensible default
+    for non-negative observables (concentrations, counts, biomass, fluxes); the
+    author adjusts the op/threshold for their own observable.
+
+    Returns ``[]`` for no observables, so the caller can fall back to the
+    placeholder stub (and flag that a human must fill it).
+    """
+    tests: list[dict] = []
+    for obs in list(observables)[: max(0, limit)]:
+        tests.append({
+            "name": f"{obs}-stays-positive",
+            "classification": "primary",
+            "description": (
+                f"`{obs}` stays above zero over the run "
+                "(adjust the op/threshold for your observable)."
+            ),
+            "measure": {"kind": "derived_scalar", "field": obs},
+            "pass_if": {"op": "min_gt", "value": 0},
+            "requires_simulation": baseline,
+        })
+    return tests
+
+
+def _placeholder_behavior_test(behavior_name: str) -> dict:
+    """The un-gradeable fallback when no observables could be resolved — a human
+    must fill ``field`` with a real observable and ``value`` with a number."""
+    return {
+        "name": behavior_name,
+        "classification": "primary",
+        "description": "TBD — plain-language statement of the expected behavior.",
+        "measure": {"kind": "derived_scalar", "field": "TBD"},
+        "pass_if": {"op": "<", "value": None},
+        "requires_simulation": "baseline",
+    }
+
+
+def _workspace_package_path(workspace_root: Path) -> str:
+    """The workspace's ``package_path`` from workspace.yaml (``""`` if absent)."""
+    import yaml  # noqa: PLC0415
+
+    try:
+        data = yaml.safe_load(
+            (workspace_root / "workspace.yaml").read_text(encoding="utf-8")
+        ) or {}
+        return str(data.get("package_path") or "")
+    except Exception:  # noqa: BLE001
+        return ""
+
+
+def resolve_composite_observables(workspace_root: Path, composite_id: str) -> list[str]:
+    """The observable names a composite emits — ``[]`` if it can't be resolved.
+
+    Resolves ``composite_id`` to a process_bigraph CompositeSpec (both the static
+    ``*.composite.yaml`` and the ``@composite_generator`` conventions register
+    into the same ``composite_spec`` registry), then reads its emitter config via
+    :func:`observables_from_spec`. An editable install of the workspace's own
+    package is invisible to ``discover_specs``' top-level scan, so when the id
+    still misses we import the module it names (``<module>.<generator>``) to fire
+    its decorator, then retry. Pure resolution — never builds/runs; never raises.
+    """
+    import importlib  # noqa: PLC0415
+    import sys  # noqa: PLC0415
+
+    try:
+        from process_bigraph.composite_spec import discover_specs
+        from process_bigraph.composite_spec import get as get_spec
+    except Exception:  # noqa: BLE001
+        return []
+
+    ws = Path(workspace_root).resolve()
+    pkg = _workspace_package_path(ws)
+    if str(ws) not in sys.path:
+        sys.path.insert(0, str(ws))
+    try:
+        discover_specs(workspace=ws / pkg if pkg else ws)
+    except Exception:  # noqa: BLE001
+        pass
+    spec = _best_effort(lambda: get_spec(composite_id))
+    if spec is None and "." in composite_id:
+        try:
+            importlib.import_module(composite_id.rsplit(".", 1)[0])
+        except Exception:  # noqa: BLE001
+            pass
+        spec = _best_effort(lambda: get_spec(composite_id))
+    if spec is None:
+        return []
+    try:
+        return observables_from_spec(spec.to_dict())
+    except Exception:  # noqa: BLE001
+        return []
+
+
+def _best_effort(fn):
+    try:
+        return fn()
+    except Exception:  # noqa: BLE001
+        return None
+
+
 def _investigation_from_wrapper_study_stub(
     slug: str, generator: str, prev_slug: str | None,
+    observables: list[str] | None = None,
 ) -> dict:
     """A skeleton study.yaml dict (schema_version 4) for one generator.
 
@@ -1090,6 +1231,11 @@ def _investigation_from_wrapper_study_stub(
         [{"study": prev_slug, "condition": "tests-passed", "relation": "builds-on"}]
         if prev_slug else []
     )
+    # GRADEABLE tests when we could resolve the composite's emitted observables;
+    # otherwise the un-gradeable placeholder a human fills (field: TBD / value: None).
+    behavior_tests = gradeable_behavior_tests(observables or []) or [
+        _placeholder_behavior_test(behavior_name)
+    ]
     return {
         "schema_version": 4,
         "name": slug,
@@ -1112,14 +1258,7 @@ def _investigation_from_wrapper_study_stub(
             "params": {},
         }],
         "variants": [],
-        "behavior_tests": [{
-            "name": behavior_name,
-            "classification": "primary",
-            "description": "TBD — plain-language statement of the expected behavior.",
-            "measure": {"kind": "derived_scalar", "field": "TBD"},
-            "pass_if": {"op": "<", "value": None},
-            "requires_simulation": "baseline",
-        }],
+        "behavior_tests": behavior_tests,
         "pipeline_gate": {
             "prerequisites": prerequisites,
             "enables": [],
@@ -1265,7 +1404,8 @@ def scaffold_investigation_from_wrapper(
     for slug, gen in zip(study_slugs, [s.strip() for s in studies if s.strip()]):
         study_dir = wp.studies / slug
         study_path = study_dir / "study.yaml"
-        stub = _investigation_from_wrapper_study_stub(slug, gen, prev_slug)
+        observables = resolve_composite_observables(ws, gen)
+        stub = _investigation_from_wrapper_study_stub(slug, gen, prev_slug, observables=observables)
         acceptance_criteria.append({
             "study": slug,
             "behavior": stub["behavior_tests"][0]["name"],
@@ -1309,6 +1449,71 @@ def scaffold_investigation_from_wrapper(
         "investigation_written": inv_written,
         "studies": study_results,
     }
+
+
+def scaffold_module(
+    workspace: Path, composite: str, *, slug: str | None = None, force: bool = False,
+) -> dict:
+    """Scaffold one minimal GRADEABLE study for a single composite generator.
+
+    Resolves the composite's emitted observables (:func:`resolve_composite_observables`)
+    and writes a ``study.yaml`` whose ``behavior_tests`` grade them
+    (``derived_scalar`` + ``min_gt 0``) rather than leaving the ``field: TBD``
+    placeholder. The thin single-module counterpart to
+    :func:`scaffold_investigation_from_wrapper`'s sweep; both share the one
+    gradeable-stub path. Returns
+    ``{slug, composite, observables, path, written, gradeable}``.
+    """
+    from discovery_engine.study import io as study_io
+    from discovery_engine.workspace_paths import WorkspacePaths
+
+    ws = Path(workspace).resolve()
+    wp = WorkspacePaths.load(ws)
+    slug = slug or _study_slug_for_generator(composite, set())
+    observables = resolve_composite_observables(ws, composite)
+    stub = _investigation_from_wrapper_study_stub(
+        slug, composite, None, observables=observables
+    )
+
+    study_dir = wp.studies / slug
+    study_path = study_dir / "study.yaml"
+    written = False
+    if study_path.exists() and not force:
+        click.echo(f"skip: {study_path} already exists (use --force to overwrite)")
+    else:
+        study_dir.mkdir(parents=True, exist_ok=True)
+        study_io.save_yaml_atomic(study_path, stub)
+        written = True
+        click.echo(f"wrote: {study_path}")
+    return {
+        "slug": slug,
+        "composite": composite,
+        "observables": observables,
+        "path": str(study_path),
+        "written": written,
+        "gradeable": bool(observables),
+    }
+
+
+@cli.command("module")
+@click.argument("composite")
+@click.option("--workspace", "workspace_", default=".", type=click.Path(path_type=Path),
+              help="Workspace root (must contain workspace.yaml). Default: current dir.")
+@click.option("--slug", default=None, help="Study slug (default: derived from the composite id).")
+@click.option("--force", is_flag=True, default=False,
+              help="Overwrite an existing study.yaml.")
+def scaffold_module_cmd(composite: str, workspace_: Path, slug: str | None, force: bool) -> None:
+    """Scaffold a minimal gradeable study for one composite generator."""
+    ws = workspace_.resolve()
+    if not (ws / "workspace.yaml").exists():
+        raise click.ClickException(f"workspace.yaml missing at {ws}")
+    res = scaffold_module(ws, composite, slug=slug, force=force)
+    if res["gradeable"]:
+        click.echo(
+            f"gradeable: {len(res['observables'])} observable(s) → {res['observables']}"
+        )
+    else:
+        click.echo("no observables resolved — study carries the TBD placeholder (fill it in).")
 
 
 @cli.command("investigation-from-wrapper")
