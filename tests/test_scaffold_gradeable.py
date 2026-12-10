@@ -92,3 +92,42 @@ def test_stub_falls_back_to_placeholder_without_observables():
     assert len(bts) == 1
     assert bts[0]["measure"]["field"] == "TBD"
     assert bts[0]["pass_if"]["value"] is None
+
+
+# --------------------------------------------------------------------------- #
+# End-to-end: resolve a real composite's observables → write a gradeable study
+# --------------------------------------------------------------------------- #
+def _write_min_workspace(ws, *, emit_block: str):
+    (ws / "workspace.yaml").write_text("name: tws\npackage_path: pbg_t\n", encoding="utf-8")
+    comp = ws / "pbg_t" / "composites"
+    comp.mkdir(parents=True)
+    (ws / "pbg_t" / "__init__.py").write_text("", encoding="utf-8")
+    (comp / "__init__.py").write_text("", encoding="utf-8")
+    (comp / "m.composite.yaml").write_text(
+        "name: demo\n"
+        "requires:\n  processes: [RAMEmitter]\n"
+        "state:\n"
+        "  stores:\n    biomass: 0.1\n    glucose: 10.0\n"
+        "  emitter:\n"
+        '    _type: step\n    address: "local:RAMEmitter"\n'
+        f"    config:\n{emit_block}",
+        encoding="utf-8",
+    )
+
+
+def test_scaffold_module_writes_gradeable_study(tmp_path):
+    _write_min_workspace(
+        tmp_path,
+        emit_block='      emit:\n        biomass: "float"\n        glucose: "float"\n',
+    )
+    res = scaffold.scaffold_module(tmp_path, "m.demo", slug="demo")
+    assert res["gradeable"] is True
+    assert res["observables"] == ["biomass", "glucose"]
+
+    import yaml  # noqa: PLC0415
+
+    spec = yaml.safe_load((tmp_path / "studies" / "demo" / "study.yaml").read_text())
+    bts = spec["behavior_tests"]
+    assert [t["measure"]["field"] for t in bts] == ["biomass", "glucose"]
+    assert all(t["pass_if"] == {"op": "min_gt", "value": 0} for t in bts)
+    assert all(t["measure"]["field"] != "TBD" for t in bts)  # gradeable, not placeholder
