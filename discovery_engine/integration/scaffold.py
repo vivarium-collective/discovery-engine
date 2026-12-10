@@ -1067,8 +1067,86 @@ def _study_slug_for_generator(generator: str, used: set[str]) -> str:
     return slug
 
 
+def observables_from_spec(spec: dict) -> list[str]:
+    """The observable names a composite emits, read from its emitter(s).
+
+    An emitter node (RAMEmitter / xarray / parquet) carries a ``config.emit``
+    mapping (``{observable: type}``) or list; this walks the composite's
+    ``state`` and collects those keys in declaration order, de-duplicated.
+    Returns ``[]`` when none are declared (then the scaffold falls back to the
+    un-gradeable placeholder a human must fill). Pure — no build/run.
+    """
+    obs: list[str] = []
+
+    def _emit_keys(emit: object) -> list[str]:
+        if isinstance(emit, dict):
+            return [str(k) for k in emit]
+        if isinstance(emit, list):
+            return [str(x) for x in emit]
+        return []
+
+    state = (spec or {}).get("state")
+    if isinstance(state, dict):
+        for node in state.values():
+            if not isinstance(node, dict):
+                continue
+            cfg = node.get("config")
+            if isinstance(cfg, dict) and "emit" in cfg:
+                for k in _emit_keys(cfg["emit"]):
+                    if k and k not in obs:
+                        obs.append(k)
+    return obs
+
+
+def gradeable_behavior_tests(
+    observables: list[str], *, baseline: str = "baseline", limit: int = 3,
+) -> list[dict]:
+    """Minimal GRADEABLE behavior tests for a scaffolded study.
+
+    One test per observable (capped at ``limit``): the observable stays above
+    zero over the run — ``measure: {kind: derived_scalar, field: <obs>}`` +
+    ``pass_if: {op: min_gt, value: 0}`` — the SAME shape the gradeable
+    lotka-volterra starter uses, so the study grades to PASS/FAIL (never the
+    un-gradeable ``field: TBD / value: None`` placeholder, which names no
+    observable and has no numeric threshold). ``min_gt 0`` is a sensible default
+    for non-negative observables (concentrations, counts, biomass, fluxes); the
+    author adjusts the op/threshold for their own observable.
+
+    Returns ``[]`` for no observables, so the caller can fall back to the
+    placeholder stub (and flag that a human must fill it).
+    """
+    tests: list[dict] = []
+    for obs in list(observables)[: max(0, limit)]:
+        tests.append({
+            "name": f"{obs}-stays-positive",
+            "classification": "primary",
+            "description": (
+                f"`{obs}` stays above zero over the run "
+                "(adjust the op/threshold for your observable)."
+            ),
+            "measure": {"kind": "derived_scalar", "field": obs},
+            "pass_if": {"op": "min_gt", "value": 0},
+            "requires_simulation": baseline,
+        })
+    return tests
+
+
+def _placeholder_behavior_test(behavior_name: str) -> dict:
+    """The un-gradeable fallback when no observables could be resolved — a human
+    must fill ``field`` with a real observable and ``value`` with a number."""
+    return {
+        "name": behavior_name,
+        "classification": "primary",
+        "description": "TBD — plain-language statement of the expected behavior.",
+        "measure": {"kind": "derived_scalar", "field": "TBD"},
+        "pass_if": {"op": "<", "value": None},
+        "requires_simulation": "baseline",
+    }
+
+
 def _investigation_from_wrapper_study_stub(
     slug: str, generator: str, prev_slug: str | None,
+    observables: list[str] | None = None,
 ) -> dict:
     """A skeleton study.yaml dict (schema_version 4) for one generator.
 
@@ -1090,6 +1168,11 @@ def _investigation_from_wrapper_study_stub(
         [{"study": prev_slug, "condition": "tests-passed", "relation": "builds-on"}]
         if prev_slug else []
     )
+    # GRADEABLE tests when we could resolve the composite's emitted observables;
+    # otherwise the un-gradeable placeholder a human fills (field: TBD / value: None).
+    behavior_tests = gradeable_behavior_tests(observables or []) or [
+        _placeholder_behavior_test(behavior_name)
+    ]
     return {
         "schema_version": 4,
         "name": slug,
@@ -1112,14 +1195,7 @@ def _investigation_from_wrapper_study_stub(
             "params": {},
         }],
         "variants": [],
-        "behavior_tests": [{
-            "name": behavior_name,
-            "classification": "primary",
-            "description": "TBD — plain-language statement of the expected behavior.",
-            "measure": {"kind": "derived_scalar", "field": "TBD"},
-            "pass_if": {"op": "<", "value": None},
-            "requires_simulation": "baseline",
-        }],
+        "behavior_tests": behavior_tests,
         "pipeline_gate": {
             "prerequisites": prerequisites,
             "enables": [],
