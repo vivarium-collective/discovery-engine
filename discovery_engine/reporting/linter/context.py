@@ -374,7 +374,7 @@ def unresolved_composite_refs(spec: dict, known_composite_ids) -> list[str]:
 # ---------------------------------------------------------------------------
 
 
-def scan_strict_yaml(ws_root: Path) -> "list[LintFinding]":
+def scan_strict_yaml(ws_root: Path, *, investigation: str | None = None) -> "list[LintFinding]":
     """Emit a blocking finding for every ``study.yaml`` / ``investigation.yaml``
     that a strict ``yaml.safe_load`` cannot parse (TRACE-010).
 
@@ -384,13 +384,32 @@ def scan_strict_yaml(ws_root: Path) -> "list[LintFinding]":
     "lint-clean", false confidence that breaks every strict downstream consumer
     (trackers, exporters, the report renderer). This makes the linter's green mean
     strict-valid: a spec that does not ``safe_load`` is an error, named with the
-    parser's own message, instead of a silent skip."""
+    parser's own message, instead of a silent skip.
+
+    When ``investigation`` is given the scan is scoped to that one investigation:
+    its member studies (nested + flat back-ref, via
+    :func:`_investigation_member_study_dirs`) and its own
+    ``investigation.yaml`` / ``spec.yaml``. A FLAT member whose ``study.yaml``
+    does not parse cannot be classified by its back-ref, so it is not pulled into
+    the scoped scan; a nested member is dir-scoped and is still flagged."""
     out: "list[LintFinding]" = []
     try:
         wp = WorkspacePaths.load(ws_root)
     except Exception:  # noqa: BLE001
         return out
     targets: "list[tuple[str, Path]]" = []
+    if investigation is not None:
+        for d in _investigation_member_study_dirs(ws_root, investigation):
+            p = d / "study.yaml"
+            if p.is_file():
+                targets.append((d.name, p))
+        inv_dir = wp.investigations / investigation
+        for fn in ("investigation.yaml", "spec.yaml"):
+            p = inv_dir / fn
+            if p.is_file():
+                targets.append((investigation, p))
+                break
+        return _scan_strict_yaml_targets(targets)
     try:
         for d in wp.iter_study_dirs():
             p = d / "study.yaml"
@@ -411,6 +430,14 @@ def scan_strict_yaml(ws_root: Path) -> "list[LintFinding]":
                         break
     except Exception:  # noqa: BLE001
         pass
+    return _scan_strict_yaml_targets(targets)
+
+
+def _scan_strict_yaml_targets(targets: "list[tuple[str, Path]]") -> "list[LintFinding]":
+    """Shared TRACE-010 scan loop: an error per (slug, path) whose file does not
+    ``yaml.safe_load``. Used by both the workspace-wide and the
+    per-investigation ``scan_strict_yaml`` paths."""
+    out: "list[LintFinding]" = []
     for slug, path in targets:
         try:
             yaml.safe_load(path.read_text(encoding="utf-8"))
@@ -429,6 +456,55 @@ def scan_strict_yaml(ws_root: Path) -> "list[LintFinding]":
         except Exception:  # noqa: BLE001 — a non-YAML read error is not this check's concern
             pass
     return out
+
+
+def _investigation_member_study_dirs(ws_root: Path, investigation: str) -> "list[Path]":
+    """Member study DIRECTORIES of one investigation: every study under its
+    nested ``investigations/<investigation>/studies/`` dir (dir-scoped), plus any
+    FLAT ``studies/<slug>/`` whose ``study.yaml`` back-refs
+    ``investigation: <investigation>``. Deliberately NEVER the whole flat studies
+    dir — an undeclared membership must not pull a sibling investigation's
+    studies into a scoped lint. Mirrors
+    ``discovery_engine.discover.cycle._member_slugs_on_disk``."""
+    wp = WorkspacePaths.load(ws_root)
+    nested_studies = (wp.investigations / investigation / "studies").resolve()
+    out: "list[Path]" = []
+    seen: set = set()
+    for child in wp.iter_study_dirs():
+        if not (child / "study.yaml").is_file():
+            continue
+        rc = child.resolve()
+        if rc in seen:
+            continue
+        if rc.parent == nested_studies:
+            out.append(child)
+            seen.add(rc)
+            continue
+        try:
+            data = yaml.safe_load((child / "study.yaml").read_text(encoding="utf-8")) or {}
+        except yaml.YAMLError:
+            continue
+        back = " ".join(str((data or {}).get("investigation") or "").split())
+        if back == investigation:
+            out.append(child)
+            seen.add(rc)
+    return out
+
+
+def _iter_investigation_member_study_specs(
+        ws_root: Path, investigation: str) -> Iterator[tuple[str, dict]]:
+    """Yield (slug, parsed-yaml) for the member studies of one investigation —
+    the scoped counterpart of :func:`_iter_study_specs`. Membership is resolved
+    by :func:`_investigation_member_study_dirs`; unparseable specs are silently
+    skipped, exactly as the workspace-wide iterator does (``scan_strict_yaml``
+    reports those separately)."""
+    for child in _investigation_member_study_dirs(ws_root, investigation):
+        spec_path = child / "study.yaml"
+        try:
+            data = yaml.safe_load(spec_path.read_text(encoding="utf-8")) or {}
+        except yaml.YAMLError:
+            continue
+        yield (data.get("name") or child.name), data
 
 
 def _iter_study_specs(ws_root: Path) -> Iterator[tuple[str, dict]]:
@@ -594,6 +670,8 @@ __all__ = [
     'unresolved_composite_refs',
     '_iter_study_specs',
     '_iter_investigation_specs',
+    '_iter_investigation_member_study_specs',
+    '_investigation_member_study_dirs',
     '_is_nonempty',
     '_walk_strings',
     '_cached',
