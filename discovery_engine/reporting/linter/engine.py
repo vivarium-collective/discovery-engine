@@ -386,7 +386,7 @@ register_ruleset(
 
 
 def lint_workspace_report(
-    ws_root: Path, *, strict: bool = False, rulesets=None
+    ws_root: Path, *, strict: bool = False, rulesets=None, investigation: str | None = None
 ) -> list[LintFinding]:
     """Run every Pass B check against every study in the workspace.
 
@@ -400,6 +400,14 @@ def lint_workspace_report(
 
     ``strict`` promotes opt-in warning-level checks (e.g.
     ``viz_stale_vs_latest_run``) to error level.
+
+    ``investigation`` scopes the run to one investigation: only its member
+    studies (nested ``investigations/<inv>/studies/*`` plus flat studies whose
+    ``investigation:`` back-reference names it) are linted, and the
+    investigation-level checks run on that one ``investigation.yaml``. ``None``
+    (the default) lints the whole workspace, unchanged. This makes linting a
+    single investigation in a large workspace fast and free of other studies'
+    findings (#282).
 
     Workspace-global scans (bib keys, expert-doc names, viz classes) depend
     only on ``ws_root`` — not on the individual study — so a single
@@ -421,7 +429,7 @@ def lint_workspace_report(
     # skipped by the spec iterators, so it would be reported lint-clean. Emit a
     # blocking finding for each such file FIRST, so the linter's green means
     # strict-valid, not "we couldn't read it."
-    out.extend(scan_strict_yaml(ws_root))
+    out.extend(scan_strict_yaml(ws_root, investigation=investigation))
     ws_cache: dict = {}
     if rulesets is None:
         rulesets = list(dict.fromkeys([*_DEFAULT_RULESETS, *_workspace_rulesets(ws_root)]))
@@ -432,8 +440,21 @@ def lint_workspace_report(
             raise KeyError(f"unknown lint ruleset {name!r}; available: {available_rulesets()}")
         study_checks += _RULESETS[name][0]
         inv_checks += _RULESETS[name][1]
+    # Scope (#282): with ``investigation`` set, lint only that investigation's
+    # member studies (nested investigations/<inv>/studies/* + flat studies that
+    # back-ref it) and run the investigation-level checks on that one
+    # investigation.yaml — not the whole workspace.
+    if investigation is None:
+        study_specs = _iter_study_specs(ws_root)
+        inv_specs = _iter_investigation_specs(ws_root)
+    else:
+        study_specs = _iter_investigation_member_study_specs(ws_root, investigation)
+        inv_specs = [
+            (slug, spec) for slug, spec in _iter_investigation_specs(ws_root)
+            if slug == investigation
+        ]
     from discovery_engine.reporting.rigor.common import is_register_only_study
-    for slug, spec in _iter_study_specs(ws_root):
+    for slug, spec in study_specs:
         ctx = _LintContext(ws_root=ws_root, slug=slug, spec=spec, strict=strict, ws_cache=ws_cache)
         # A register-only study (study_type: literature_evidence) runs no simulation,
         # so the simulation-scaffolding checks do not apply to it (incident #1, surface 3).
@@ -456,7 +477,7 @@ def lint_workspace_report(
 
     # Investigation-level checks (the modern v2 investigation.yaml narrative
     # spine) — run on investigation specs, not studies.
-    for slug, spec in _iter_investigation_specs(ws_root):
+    for slug, spec in inv_specs:
         ctx = _LintContext(ws_root=ws_root, slug=slug, spec=spec, strict=strict, ws_cache=ws_cache)
         for fn in inv_checks:
             try:
@@ -586,6 +607,14 @@ def main(argv: list[str] | None = None) -> int:
         default=None,
         help="Enable an opt-in ruleset (repeatable), e.g. --ruleset campaign.",
     )
+    p.add_argument(
+        "--investigation",
+        dest="investigation",
+        default=None,
+        help="Lint only this investigation's member studies (nested + flat "
+             "back-ref) and its own investigation.yaml, instead of the whole "
+             "workspace.",
+    )
     args = p.parse_args(argv)
 
     ws_root = Path(args.ws).resolve()
@@ -593,7 +622,9 @@ def main(argv: list[str] | None = None) -> int:
         print(f"ERROR: no workspace.yaml under {ws_root}", file=sys.stderr)
         return 2
 
-    findings = lint_workspace_report(ws_root, strict=args.strict, rulesets=args.ruleset)
+    findings = lint_workspace_report(
+        ws_root, strict=args.strict, rulesets=args.ruleset,
+        investigation=args.investigation)
     overrides = load_overrides(ws_root)
     visible = apply_overrides(findings, overrides)
 
