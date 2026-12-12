@@ -830,8 +830,12 @@ def write_child_study(
 
     Returns ``{new_slug, child_path, parent_stamped, family}``.
     """
-    studies_root = WorkspacePaths.load(ws_root).studies
-    parent_yaml = studies_root / parent_slug / "study.yaml"
+    # Resolve the parent across BOTH layouts (nested investigations/<inv>/studies/
+    # <slug> and legacy flat studies/<slug>) — the flat-only lookup missed a
+    # nested parent entirely (#284; the same gap fixed for the CLI in #259 and the
+    # linter in #209).
+    parent_dir = WorkspacePaths.load(ws_root).study_dir(parent_slug, must_exist=True)
+    parent_yaml = parent_dir / "study.yaml"
     if not parent_yaml.is_file():
         raise FileNotFoundError(parent_yaml)
     parent_study = study_io.load_yaml(parent_yaml)
@@ -844,7 +848,11 @@ def write_child_study(
         or _slug_fragment(proposal.get("title") or "")
         or "followup"
     )
-    new_dir = studies_root / new_slug
+    # Co-locate the child WITH the parent: a sibling under the parent's own
+    # directory, so a nested parent's child lands in the same investigation
+    # (investigations/<inv>/studies/<new_slug>) rather than the flat root, and a
+    # flat parent's child stays flat (parent_dir.parent == studies/) as before.
+    new_dir = parent_dir.parent / new_slug
     if new_dir.exists():
         raise FileExistsError(f"study {new_slug!r} already exists at {new_dir}")
 

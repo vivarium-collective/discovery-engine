@@ -632,6 +632,41 @@ def test_write_child_study_default_slug_from_proposal(tmp_path):
     assert (tmp_path / "studies" / res["new_slug"] / "study.yaml").is_file()
 
 
+def test_write_child_study_nested_layout_colocates_child_with_parent(tmp_path):
+    """#284: a parent under investigations/<inv>/studies/<slug> is resolved
+    across BOTH layouts (not just the flat root), and the seeded child lands in
+    the SAME investigation beside the parent, not the flat studies/ root (the
+    same nested-layout gap fixed for the CLI in #259 and the linter in #209)."""
+    inv_studies = tmp_path / "investigations" / "dnaa" / "studies"
+    sd = inv_studies / "dnaa-01"
+    sd.mkdir(parents=True)
+    (sd / "study.yaml").write_text(yaml.safe_dump({
+        "name": "dnaa-01",
+        "baseline": [{"name": "b1", "composite": "pkg.composites.x"}],
+        "followup_proposals": [
+            {"id": "calibrate-dars", "status": "proposed",
+             "title": "Calibrate DARS reactivation",
+             "proposed_experiment": "Vary the DARS rate to match the ATP fraction."},
+        ],
+    }, sort_keys=False))
+
+    parent = yaml.safe_load((sd / "study.yaml").read_text())
+    src = sff.resolve_seed_source(parent, proposal_id="calibrate-dars")
+    res = sff.write_child_study(tmp_path, "dnaa-01", src, new_slug="dnaa-02")
+
+    # Child co-located with the parent, inside the same investigation — NOT flat.
+    assert (inv_studies / "dnaa-02" / "study.yaml").is_file()
+    assert not (tmp_path / "studies" / "dnaa-02").exists()
+    assert res["new_slug"] == "dnaa-02"
+
+    # Parent proposal stamped — proves the nested parent was actually found.
+    parent_after = yaml.safe_load((sd / "study.yaml").read_text())
+    prop = next(p for p in parent_after["followup_proposals"]
+                if p["id"] == "calibrate-dars")
+    assert prop["status"] == "seeded"
+    assert prop["seeded_study"] == "dnaa-02"
+
+
 def test_write_child_study_idempotent_parent_stamp(tmp_path):
     """Re-stamping a parent finding that already has seeded_study leaves the
     existing value (fill-absent), and a second write to a fresh slug still
