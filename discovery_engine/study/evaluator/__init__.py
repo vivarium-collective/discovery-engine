@@ -49,12 +49,17 @@ from .common import (
     _agent,
     _as_float,
     _code_outcome,
+    _conv_tail_frac,
+    _conv_threshold,
+    _convergence_applies,
     _equals_ok,
+    _is_transient,
     _needs_rerun,
     _op_supported,
     _pass_if_numeric_error,
     _sig6,
     _SUPPORTED_OPS,
+    _unsettled,
 )
 from .config import (
     _config_lookup,
@@ -113,6 +118,7 @@ from .measures import (
     _grade_bare_string,
     _import_composite_module,
     _run_delta,
+    _series_convergence,
     _series_time_value,
     _study_composite_id,
 )
@@ -294,6 +300,21 @@ def evaluate_test(test: dict, reader: "RunReader", ws_root=None, config=None,
             return _agent(f"derived-scalar computer {path!r} error: {exc2}")
     except Exception as exc:  # noqa: BLE001
         return _agent(f"series resolution error: {exc}")
+
+    # 7b. E0.5 convergence gate — a graded scalar still drifting at the end of the run
+    #     is not yet final. Measure the change over the last k% of steps relative to the
+    #     full-series range; above the threshold the outcome is UNSETTLED: it carries no
+    #     verdict (so it is never counted as evidence) and advance reruns it at 2× length.
+    #     A measure may declare itself intentionally transient to opt out. Computed on the
+    #     full resolved series (all steps), before any window narrows it.
+    if _convergence_applies(measure, op) and not _is_transient(measure, test):
+        conv = _series_convergence(series, _conv_tail_frac(measure))
+        if conv is not None and conv["ratio"] > _conv_threshold(measure):
+            return _unsettled(
+                f"not converged: the last {conv['tail_n']} of {conv['n']} steps moved "
+                f"{conv['ratio']:.2f} of the series range (threshold "
+                f"{_conv_threshold(measure):.2f}); grade deferred to a longer run",
+                convergence=conv)
 
     # 8. Apply window
     try:

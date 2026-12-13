@@ -31,6 +31,33 @@ def _series_time_value(df: "pl.DataFrame"):
     return t[mask], v[mask]
 
 
+def _series_convergence(df: "pl.DataFrame", tail_frac: float) -> dict | None:
+    """E0.5: has a graded scalar's trajectory settled by the end of the run?
+
+    Computes the change over the final ``tail_frac`` of the (time-ordered) steps
+    relative to the full-series range, and returns
+    ``{tail_change, value_range, ratio, n, tail_n}`` — ``ratio`` is the drift as a
+    fraction of the range (0 = flat/converged). Returns ``None`` when the series is
+    too short (< 3 points, e.g. a single reduced scalar) to judge, so the gate skips
+    rather than guessing. A flat series (zero range) converges with ``ratio = 0``.
+    """
+    import numpy as np
+    try:
+        _t, v = _series_time_value(df)
+    except Exception:  # noqa: BLE001 — an unexpected series shape never breaks grading
+        return None
+    n = int(len(v))
+    if n < 3:
+        return None
+    rng = float(np.nanmax(v) - np.nanmin(v))
+    tail_n = max(1, int(round(float(tail_frac) * n)))
+    start = n - tail_n if n - tail_n >= 0 else 0
+    tail_change = abs(float(v[-1]) - float(v[start]))
+    ratio = 0.0 if rng == 0 else tail_change / rng
+    return {"tail_change": tail_change, "value_range": rng, "ratio": ratio,
+            "n": n, "tail_n": tail_n}
+
+
 def _run_delta(primary_df, compare_df, align: str, metric: str) -> float | None:
     """Scalar distance between the same readout on two runs.
 
