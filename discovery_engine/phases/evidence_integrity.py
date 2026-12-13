@@ -133,6 +133,24 @@ def _tolerance(test: dict | None) -> float:
     return tol if tol is not None and tol >= 0 else _SCALAR_REL_TOL
 
 
+def _reproduces_code_graded_run(observed, from_test, run_ids, registered_run_ids,
+                                run_rows, test) -> bool:
+    """True iff ``observed`` matches the finding's canonical run's CODE-GRADED computed
+    value (run complete, outcome present, graded by code, value within tolerance) — i.e.
+    the number is verified by reproduction. E0.6: such a value that fails its ``pass_if``
+    is *verified evidence whose claim fails*, not an evidence contradiction. Pure."""
+    if not (from_test and run_ids and all(r in registered_run_ids for r in run_ids)):
+        return False
+    row = run_rows.get(run_ids[0]) if isinstance(run_rows.get(run_ids[0]), dict) else {}
+    if str(row.get("status") or "").strip().lower() not in _DONE_STATUSES:
+        return False
+    out = (row.get("computed_outcomes") or {}).get(from_test)
+    out = out if isinstance(out, dict) else {}
+    if out.get("measured_value") is None or out.get("evaluated_by") != "code":
+        return False
+    return _value_matches(observed, out.get("measured_value"), _tolerance(test))
+
+
 # The 3-part "registered run" contract a numeric finding must satisfy to be run-backed evidence,
 # documented in ONE place (trial finding G3: the checks existed but were scattered inside
 # classify_finding_evidence with no single validator/doc). ALL THREE must hold — study.yaml
@@ -307,7 +325,13 @@ def classify_finding_evidence(finding: dict, study_spec: dict,
     conditioned = isinstance(ev.get("conditions"), dict) and bool(ev.get("conditions"))
     test = _behavior_test(study_spec, from_test) if (from_test and not conditioned) else None
     band = _pass_if_band(test) if test else None
-    if band is not None and not _evaluate(val, band):
+    # E0.6: a value that violates its pass_if is CONTRADICTED only when it is not vindicated
+    # by a stored grade. If the finding reproduces its run's code-graded computed value, the
+    # band failure is "verified, claim fails" (handled in the reconciliation block below) — the
+    # evidence is sound and the behavior test legitimately does not pass.
+    if band is not None and not _evaluate(val, band) and not (
+            source_type == SIMULATION and _reproduces_code_graded_run(
+                observed, from_test, run_ids, registered_run_ids, run_rows, test)):
         return {**base, "status": CONTRADICTED,
                 "reason": f"observed {observed} violates the pass_if of '{from_test}'"}
 
@@ -345,6 +369,14 @@ def classify_finding_evidence(finding: dict, study_spec: dict,
             return prov(f"test '{from_test}' graded by {graded or 'unknown'}, not code (run {run})")
         if not _value_matches(observed, measured, _tolerance(_behavior_test(study_spec, from_test))):
             return prov(f"observed {observed} \u2260 computed {measured} for '{from_test}' in run {run}")
+        # E0.6: the number reproduces the code-graded run \u2192 VERIFIED. If that reproduced value
+        # fails its pass_if, the claim fails but the evidence is sound ("verified, claim fails") \u2014
+        # it is NOT an evidence contradiction.
+        if band is not None and not _evaluate(val, band):
+            return {**base, "status": VERIFIED, "claim_fails": True,
+                    "reason": f"observed {observed} matches computed {measured} for "
+                              f"'{from_test}' in run {run} (graded by code) but fails its pass_if "
+                              f"\u2014 verified evidence, the claim fails"}
         return {**base, "status": VERIFIED,
                 "reason": f"observed {observed} matches computed {measured} for "
                           f"'{from_test}' in run {run} (graded by code)"}

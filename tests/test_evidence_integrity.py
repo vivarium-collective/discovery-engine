@@ -294,6 +294,40 @@ def test_pass_if_tolerance_override():
     assert _cls(24.0, _row(22.0, "T"), tests=tests)["status"] == E.VERIFIED
 
 
+# --- E0.6: a verified value whose claim fails is NOT an evidence contradiction ---
+# A finding that reproduces its run's CODE-GRADED computed value is verified evidence,
+# even when that value fails the pass_if it cites — the claim fails, the evidence is sound.
+# "contradicted" is reserved for a value that is NOT vindicated by a stored grade.
+
+def test_reproduced_value_failing_its_band_is_verified_claim_fails():
+    tests = [{"name": "gate", "pass_if": {"op": ">", "value": 0.5}}]
+    r = _cls(0.2, _row(0.2, "gate"), tests=tests, test="gate")   # observed==computed, but 0.2 !> 0.5
+    assert r["status"] == E.VERIFIED
+    assert r.get("claim_fails") is True
+    assert "claim fails" in r["reason"]
+
+
+def test_reproduced_value_passing_its_band_is_plain_verified():
+    tests = [{"name": "gate", "pass_if": {"op": ">", "value": 0.5}}]
+    r = _cls(0.9, _row(0.9, "gate"), tests=tests, test="gate")   # observed==computed and passes
+    assert r["status"] == E.VERIFIED and not r.get("claim_fails")
+
+
+def test_band_violation_without_a_reproducing_run_stays_contradicted():
+    # no computed outcome on the run → nothing to reproduce against → band violation stands
+    tests = [{"name": "gate", "pass_if": {"op": ">", "value": 0.5}}]
+    f = _finding("f", observed=0.2, from_test="gate", run_ids=["r1"])
+    r = E.classify_finding_evidence(f, _study("s", [f], tests), {"r1"}, {"r1": {}})
+    assert r["status"] == E.CONTRADICTED
+
+
+def test_value_disagreeing_with_the_run_and_failing_its_band_is_not_verified():
+    # observed 0.2 does not reproduce computed 0.9 → the claimed number is not verified evidence
+    tests = [{"name": "gate", "pass_if": {"op": ">", "value": 0.5}}]
+    r = _cls(0.2, _row(0.9, "gate"), tests=tests, test="gate")
+    assert r["status"] != E.VERIFIED
+
+
 # --- consistent_with_zero op (floppy / null-centred findings) ------------------
 # Regression: _evaluate had no branch for op:consistent_with_zero, so once such a
 # finding had a numeric observed it fell through to False and was FALSE-CONTRADICTED.
@@ -309,11 +343,14 @@ def test_consistent_with_zero_within_tolerance_is_verified():
     assert r["status"] == E.VERIFIED, r
 
 
-def test_consistent_with_zero_outside_tolerance_is_contradicted():
+def test_consistent_with_zero_outside_tolerance_fails_the_claim():
+    # E0.6: observed 5.0 reproduces the run's code-graded computed 5.0 (verified number) but
+    # is not consistent with zero — the NULL claim fails while the evidence is sound. This is
+    # "verified, claim fails", not an evidence contradiction.
     f = _finding("fz", observed=5.0, from_test="floppy", run_ids=["r1"])
     study = _study("s", [f], tests=[_zero_test(tolerance=0.13)])
     r = E.classify_finding_evidence(f, study, {"r1"}, {"r1": _row(5.0, test="floppy")})
-    assert r["status"] == E.CONTRADICTED, r
+    assert r["status"] == E.VERIFIED and r.get("claim_fails") is True, r
 
 
 def test_consistent_with_zero_without_tolerance_is_not_false_contradicted():
