@@ -32,6 +32,11 @@ def closure_states(closure_result, *, provisional_claims=None, inadequate_claims
     unaddressed = cr.get("unaddressed_criteria") or []
     gaps = cr.get("open_gaps", 0) or 0
     challenges = cr.get("open_challenges", 0) or 0
+    # E0.2: content preconditions carried on the closure dict. An investigation with
+    # no graded run (or only unresolved/contested members) is not resolved, however
+    # empty its frontier — "nothing to do" is not "resolved".
+    missing_content = cr.get("missing_content") or []
+    unresolved_members = cr.get("unresolved_members") or []
     provisional = list(provisional_claims or [])
     inadequate = list(inadequate_claims or [])
     active = list(active_discoveries or [])
@@ -43,8 +48,10 @@ def closure_states(closure_result, *, provisional_claims=None, inadequate_claims
         # Evidence sufficiency is a PRECONDITION for resolution: a claim resting on provisional-only
         # (unverified) evidence is not scientifically resolved, even with no open challenge or
         # inadequate claim. Without this coupling the five states contradict (resolved yet evidence
-        # insufficient), which let the autonomous controller close over a live frontier.
-        "scientifically_resolved": not challenges and not inadequate and not provisional,
+        # insufficient), which let the autonomous controller close over a live frontier. E0.2 adds
+        # the content coupling: no graded run / no settled claim / an unresolved member → not resolved.
+        "scientifically_resolved": (not challenges and not inadequate and not provisional
+                                    and not missing_content and not unresolved_members),
         "discovery_active": bool(active),
     }
     reasons = {
@@ -60,7 +67,10 @@ def closure_states(closure_result, *, provisional_claims=None, inadequate_claims
                                         f"{challenges} open challenge(s)" if challenges else "",
                                         f"{len(inadequate)} inadequate claim(s)" if inadequate else "",
                                         f"{len(provisional)} claim(s) on provisional-only evidence"
-                                        if provisional else ""])) or "unresolved"),
+                                        if provisional else "",
+                                        "; ".join(missing_content) if missing_content else "",
+                                        f"unresolved member(s): {', '.join(unresolved_members)}"
+                                        if unresolved_members else ""])) or "unresolved"),
         "discovery_active": (f"{len(active)} discovery/ies in progress" if active
                              else "no discovery in progress"),
     }

@@ -24,7 +24,9 @@ def _fixture(tmp_path, monkeypatch, *, builds=None):
         {"name": "inv", "slug": "inv", "studies": ["s1"], "required_mechanisms": [MECH]}))
     sd = studies_dir(ws) / "s1"
     sd.mkdir(parents=True)
-    spec = {"name": "s1", "topic": "growth", "baseline": {"composite": BASE}}
+    # E0.2: a graded, supported member so the investigation is closeable (the capability
+    # gap being tested is advisory/non-blocking, not a closure blocker).
+    spec = {"name": "s1", "topic": "growth", "baseline": {"composite": BASE}, "verdict": "supported"}
     if builds:
         spec["builds"] = [builds]
     (sd / "study.yaml").write_text(yaml.safe_dump(spec))

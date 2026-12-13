@@ -468,11 +468,49 @@ def next_action(cycle_result: dict, inv_spec: dict, *,
             "op": top["action_type"], "rationale": top["question"]}
 
 
+def _content_gaps(cycle_result: dict, inv_spec: dict) -> "tuple[list[str], list[str]]":
+    """Closure's CONTENT preconditions (E0.2): ``(missing_content, unresolved_members)``.
+
+    An empty frontier means "nothing to do" — but for a bare question that is
+    "nothing done", not "resolved". Require ≥1 member study, ≥1 graded run (a study
+    carrying a verdict), and ≥1 evaluated claim that is not ``unresolved``; and
+    report members whose verdict is ``unresolved``/``contested`` so resolution can
+    never be ticked while one is open. Without this an investigation with only a
+    question — or one whose single claim is unresolved — reported CLOSED and
+    "scientifically resolved".
+    """
+    verdicts = (cycle_result.get("knowledge") or {}).get("verdicts") or {}
+    # Members: the investigation's declared studies, else the studies that have been
+    # evaluated (same fallback the knowledge/argument projections use).
+    members = ((inv_spec or {}).get("studies") or (inv_spec or {}).get("members")
+               or list(verdicts.keys()))
+
+    # A "graded run" is a study carrying a REAL verdict; the ``unassessed`` /
+    # ``calibrated`` placeholders mean "not yet run / not yet graded".
+    _NON_GRADED = {"unassessed", "calibrated", "", None}
+    _RESOLVED = {"supported", "qualified", "refuted"}   # a settled outcome (refuted is still settled)
+    _UNSETTLED = {"unresolved", "contested"}
+    graded = {s: v.get("verdict") for s, v in verdicts.items()
+              if isinstance(v, dict) and v.get("verdict") not in _NON_GRADED}
+    resolved_claims = [s for s, verd in graded.items() if verd in _RESOLVED]
+    unresolved_members = sorted(s for s, verd in graded.items() if verd in _UNSETTLED)
+
+    missing: list[str] = []
+    if not members:
+        missing.append("no member studies")
+    if not graded:
+        missing.append("no graded runs")
+    if not resolved_claims:
+        missing.append("no evaluated claim (every claim is unresolved/contested)")
+    return missing, unresolved_members
+
+
 def closure(cycle_result: dict, inv_spec: dict, *,
             _frontier: list[dict] | None = None) -> dict:
     """Is the investigation settled? Closed iff no acceptance criterion is unmet, no
-    narrative gap is open, and no challenge is unadjudicated — the machine-checkable
-    form of the RFC-0005 closure condition.
+    narrative gap is open, no challenge is unadjudicated, AND the investigation has
+    content (E0.2: ≥1 member study, ≥1 graded run, ≥1 evaluated non-``unresolved``
+    claim) — the machine-checkable form of the RFC-0005 closure condition.
 
     ``_frontier`` is an internal fast-path (the already-computed :func:`frontier` for this
     ``(cycle_result, inv_spec)``); it must equal ``frontier(cycle_result, inv_spec)``."""
@@ -480,12 +518,16 @@ def closure(cycle_result: dict, inv_spec: dict, *,
     unaddressed = [i["target"] for i in f if i["kind"] == "unaddressed_criterion"]
     gaps = [i for i in f if i["kind"] == "narrative_gap"]
     challenges = [i for i in f if i["kind"] == "open_challenge"]
+    missing_content, unresolved_members = _content_gaps(cycle_result, inv_spec)
+    frontier_clear = not unaddressed and not gaps and not challenges
     return {
-        "closed": not unaddressed and not gaps and not challenges,
+        "closed": frontier_clear and not missing_content,
         "unaddressed_criteria": unaddressed,
         "open_gaps": len(gaps),
         "open_challenges": len(challenges),
         "open_items": len(f),
+        "missing_content": missing_content,
+        "unresolved_members": unresolved_members,
     }
 
 
@@ -537,11 +579,17 @@ def crank(cycle_result: dict, inv_spec: dict) -> dict:
 
 def summarize(report: dict) -> str:
     c = report["closure"]
+    _missing = c.get("missing_content") or []
+    _unresolved = c.get("unresolved_members") or []
+    _content = ""
+    if _missing or _unresolved:
+        _parts = list(_missing) + ([f"unresolved: {', '.join(_unresolved)}"] if _unresolved else [])
+        _content = "  — " + "; ".join(_parts)
     lines = [
         f"closure: {'CLOSED' if c['closed'] else 'OPEN'}  "
         f"(unaddressed criteria {len(c['unaddressed_criteria'])}, "
         f"open gaps {c['open_gaps']}, open challenges {c['open_challenges']}, "
-        f"frontier {c['open_items']})",
+        f"frontier {c['open_items']}){_content}",
     ]
     cs = report.get("closure_states")
     if cs:
