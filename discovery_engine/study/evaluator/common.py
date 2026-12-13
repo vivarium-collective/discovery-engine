@@ -52,6 +52,85 @@ def _needs_rerun(reason: str) -> dict:
     return {"evaluated_by": "needs_rerun", "reason": reason}
 
 
+# ---------------------------------------------------------------------------
+# E0.5: convergence gate
+# ---------------------------------------------------------------------------
+
+# A graded scalar whose trajectory is still drifting at the end of the run is not
+# yet final. Defaults: look at the change over the last 20% of steps relative to the
+# full-series range; a change above 15% of the range means "not converged". Both are
+# overridable per measure (``measure.convergence.{tail_frac,threshold}``) or globally.
+_CONVERGENCE_TAIL_FRAC: float = 0.20
+_CONVERGENCE_THRESHOLD: float = 0.15
+
+# The gate only makes sense for a scalar graded on its settled LEVEL (a mean, a
+# snapshot, a ratio, a banded value) — so it fires only for level/band comparison
+# ops, and never for inherently-dynamic measures (per-generation doubling, periodic
+# counts, rates, cumulative counts) whose trajectory is EXPECTED to keep changing.
+_CONVERGENCE_GATE_OPS: frozenset[str] = frozenset({
+    "<=", ">=", "<", ">", "==", "!=", "eq", "equals", "range",
+})
+_CONVERGENCE_EXEMPT_KINDS: frozenset[str] = frozenset({
+    "periodicity_check", "periodicity", "per_generation_mass_ratio",
+    "oric_initiations_per_generation", "rate_match", "count_over_lineage",
+    "per_gen", "range_check_per_generation",
+})
+
+
+def _convergence_applies(measure: dict, op: str) -> bool:
+    """Does the convergence gate apply to this measure? Only when it grades a settled
+    level (a level/band comparison op) AND the kind is not inherently dynamic."""
+    kind = measure.get("kind", "") if isinstance(measure, dict) else ""
+    return op in _CONVERGENCE_GATE_OPS and kind not in _CONVERGENCE_EXEMPT_KINDS
+
+
+def set_convergence_defaults(tail_frac: float | None = None,
+                             threshold: float | None = None) -> None:
+    """Tune the global convergence-gate defaults (tail window fraction / drift
+    threshold). ``None`` leaves a value unchanged."""
+    global _CONVERGENCE_TAIL_FRAC, _CONVERGENCE_THRESHOLD
+    if isinstance(tail_frac, (int, float)) and not isinstance(tail_frac, bool) and 0 < tail_frac <= 1:
+        _CONVERGENCE_TAIL_FRAC = float(tail_frac)
+    if isinstance(threshold, (int, float)) and not isinstance(threshold, bool) and threshold >= 0:
+        _CONVERGENCE_THRESHOLD = float(threshold)
+
+
+def _conv_tail_frac(measure: dict) -> float:
+    c = measure.get("convergence") if isinstance(measure, dict) else None
+    v = c.get("tail_frac") if isinstance(c, dict) else None
+    return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) and 0 < v <= 1 \
+        else _CONVERGENCE_TAIL_FRAC
+
+
+def _conv_threshold(measure: dict) -> float:
+    c = measure.get("convergence") if isinstance(measure, dict) else None
+    v = c.get("threshold") if isinstance(c, dict) else None
+    return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) and v >= 0 \
+        else _CONVERGENCE_THRESHOLD
+
+
+def _is_transient(measure: dict, test: dict) -> bool:
+    """A measure (or its test) may declare the scalar intentionally transient — it is
+    never expected to settle, so the convergence gate must not mark it unsettled."""
+    for src in (measure, test):
+        if isinstance(src, dict) and src.get("transient") is True:
+            return True
+        c = src.get("convergence") if isinstance(src, dict) else None
+        if isinstance(c, dict) and c.get("transient") is True:
+            return True
+    return False
+
+
+def _unsettled(reason: str, convergence: dict | None = None) -> dict:
+    """Outcome bucket: a graded scalar whose trajectory had not converged by the end
+    of the run (E0.5). Carries NO verdict (``result`` is None → never counted as
+    evidence) and a convergence readout; advance emits a longer deterministic rerun."""
+    out: dict = {"evaluated_by": "unsettled", "result": None, "reason": reason}
+    if convergence is not None:
+        out["convergence"] = convergence
+    return out
+
+
 def _sig6(x: Any, n: int = 6) -> Any:
     """Round a measured scalar to ``n`` SIGNIFICANT figures (not decimal places).
 
