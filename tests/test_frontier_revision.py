@@ -54,8 +54,12 @@ def test_new_kinds_do_not_block_closure():
            "signals": {"anomalies": [{"study": "a", "observable": "o", "observed": 1.0, "proposed_question": "?"}],
                        "model_disagreements": [{"study": "b", "observable": "p", "disagreement": True,
                                                 "arms": {"x": 1, "y": 2}, "spread": 1}]}}
-    assert de.closure({}, {})["closed"] is True
-    clo = de.closure(cyc, {})
+    # E0.2: closure requires content, so the baseline carries a graded, supported
+    # member — the point here is that the advisory kinds add no CLOSURE-blocking item.
+    _content = {"knowledge": {"verdicts": {"s": {"verdict": "supported"}}}}
+    _inv = {"studies": ["s"]}
+    assert de.closure(_content, _inv)["closed"] is True
+    clo = de.closure({**cyc, **_content}, _inv)
     assert clo["closed"] is True and clo["open_items"] == 3
 
 

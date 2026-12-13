@@ -22,7 +22,7 @@ def _fixture(tmp_path, monkeypatch):
     (inv / "investigation.yaml").write_text(yaml.safe_dump(INV))
     sd = studies_dir(ws) / "s5"
     (sd / "viz").mkdir(parents=True)
-    spec = {"name": "s5", "runs": [{"name": "r2"}],
+    spec = {"name": "s5", "runs": [{"name": "r2"}], "verdict": "supported",  # E0.2: graded member
             "behavior_tests": [{"name": "t-a", "measure": {"kind": "final", "path": OBS},
                                 "pass_if": {"low": 1, "high": 2}}],
             "findings": [{"id": "f-a", "evidence": {"from_test": "t-a"}}],

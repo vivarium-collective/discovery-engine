@@ -87,7 +87,9 @@ def test_reproducibility_gap_is_advisory_non_blocking():
     from discovery_engine.discover.cycle import _ADVANCE_OPS
     assert "revalidate" not in _ADVANCE_OPS
     assert "reproducibility_gap" not in de._CLOSURE_BLOCKING
-    assert de.closure(_cyc(), {})["closed"] is True
+    # E0.2: closeable baseline (a graded, supported member) + the advisory gap → still closed.
+    assert de.closure({**_cyc(), "knowledge": {"verdicts": {"s": {"verdict": "supported"}}}},
+                      {"studies": ["s"]})["closed"] is True
 
 
 def test_reproducibility_gap_is_resolvable():

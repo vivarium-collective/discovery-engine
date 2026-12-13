@@ -17,9 +17,11 @@ def test_crank_includes_the_five_closure_states():
     report = de.crank(result, inv)
     assert "closure_states" in report
     assert set(report["closure_states"]) == set(CLOSURE_STATES)
-    # closure-derived axes are exact: an empty investigation is workflow-complete + resolved
+    # closure-derived axes are exact. A member study that has not run has no open
+    # operational items (workflow_complete), but is NOT scientifically resolved —
+    # "nothing to do" is not "resolved" (E0.2: closure requires content).
     assert report["closure_states"]["workflow_complete"] is True
-    assert report["closure_states"]["scientifically_resolved"] is True
+    assert report["closure_states"]["scientifically_resolved"] is False
 
 
 def test_summarize_renders_a_states_line():

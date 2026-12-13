@@ -66,8 +66,11 @@ def test_verdict_overreach_not_dispatched_by_advance():
 def test_verdict_overreach_is_non_blocking_and_resolvable():
     assert "verdict_overreach" not in de._CLOSURE_BLOCKING
     assert "verdict_overreach" in discover.RESOLUTION_KINDS
-    # a lone verdict_overreach item does not keep the investigation open
-    clo = de.closure({"signals": {"verdict_overreach": [_trigger()]}}, {})
+    # a lone verdict_overreach item does not keep the investigation open (E0.2: on a
+    # closeable baseline — a graded, supported member)
+    clo = de.closure({"signals": {"verdict_overreach": [_trigger()]},
+                      "knowledge": {"verdicts": {"s": {"verdict": "supported"}}}},
+                     {"studies": ["s"]})
     assert clo["closed"] is True
 
 

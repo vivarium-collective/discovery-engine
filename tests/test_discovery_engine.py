@@ -129,7 +129,12 @@ def test_diagnose_capability_limited_on_a_validator_error():
 
 
 def test_diagnose_task_saturated_when_closed_and_empty():
-    d = de.diagnose(_cycle(), {})  # nothing open, no validations
+    # A genuinely resolved investigation (content present, frontier clear) is
+    # task-saturated: no admissible action remains. An EMPTY investigation is NOT
+    # closed (E0.2: closure requires content), so it is not saturated — there is a
+    # study to run.
+    cyc = _cycle(verdicts={"s": {"verdict": "supported"}})
+    d = de.diagnose(cyc, {"studies": ["s"]})
     assert d["closed"] is True
     assert "task_saturated" in {f["flag"] for f in d["flags"]}
 
@@ -342,8 +347,11 @@ def test_frontier_resolution_is_specific_to_the_target():
 
 
 def test_closure_closed_when_every_item_is_resolved():
-    cyc = _cycle(edges=[{"type": "challenge", "from": "a", "to": "claim:x", "relation": "refutes"}])
-    inv = {"resolutions": [{"kind": "open_challenge", "target": "claim:x", "rationale": "adjudicated"}]}
+    # content present (a supported member) + the only challenge adjudicated → closed.
+    cyc = _cycle(verdicts={"s": {"verdict": "supported"}},
+                 edges=[{"type": "challenge", "from": "a", "to": "claim:x", "relation": "refutes"}])
+    inv = {"studies": ["s"],
+           "resolutions": [{"kind": "open_challenge", "target": "claim:x", "rationale": "adjudicated"}]}
     assert de.closure(cyc, inv)["closed"] is True
 
 

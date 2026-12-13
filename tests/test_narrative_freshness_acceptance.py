@@ -20,7 +20,8 @@ def _fixture(tmp_path, monkeypatch):
     sd = studies_dir(ws) / "s1"
     sd.mkdir(parents=True)
     spec = {"name": "s1", "claim": "pop survives", "runs": [{"name": "r1"}],
-            "claims": [{"id": "c1", "text": "v1"}], "findings": [{"id": "f1", "statement": "a"}]}
+            "claims": [{"id": "c1", "text": "v1"}], "findings": [{"id": "f1", "statement": "a"}],
+            "verdict": "supported"}  # E0.2: a graded, resolved member so the investigation is closeable
     (sd / "study.yaml").write_text(yaml.safe_dump(spec))
     monkeypatch.setattr(D, "_load_runs_by_study", lambda w, i, s: {k: list(RUNS) for k in s})
     return ws, sd, spec
