@@ -27,6 +27,7 @@ _OP_TO_KIND = {
     "build_viz": "visualize",
     "refine_viz": "visualize",
     "relocate_viz": "visualize",
+    "hypothesize": "hypothesize",    # E1.1: question_only / hypotheses_without_predictions
 }
 
 # The contract each kind's filled artifact must satisfy (written back into the

@@ -67,6 +67,10 @@ _PRIORITY = {
     # Proactive coverage gap (#2, exploratory / NON-blocking): a configured scientific
     # dimension no study probes yet — a question the investigation has not asked.
     "coverage_gap": 34,
+    # E1.1 missing-structure (NON-blocking, P1 notice-gaps): an ABSENCE the frontier would
+    # otherwise never raise. Ranked below the correctness repairs (never closure-blocking).
+    "question_only": 36,                 # a stated question but no hypotheses to test it
+    "hypotheses_without_predictions": 35,  # a hypothesis with no forward prediction to grade
 }
 # Recommended operation per item kind (the RFC-0005 op that resolves it).
 _OP = {
@@ -92,6 +96,10 @@ _OP = {
     "capability_gap": "build_process", "model_acquisition": "accept_model_acquisition",
     "pending_feedback": "reopen",        # apply the staged feedback and re-enter the loop
     "coverage_gap": "branch",            # propose a study to probe the uncovered dimension
+    # E1.1 missing-structure: both hypothesis-structure absences are filled by the
+    # hypothesize skill across the seam (never engine-executed; a Session·review act).
+    "question_only": "hypothesize",
+    "hypotheses_without_predictions": "hypothesize",
 }
 # open_calls kinds map straight onto frontier kinds.
 _CALL_KIND = {"narrative_gap": "narrative_gap", "decision": "open_decision",
@@ -442,6 +450,14 @@ def frontier(cycle_result: dict, inv_spec: dict) -> list[dict]:
     from discovery_engine.projection.coverage import coverage_gap_items
     for target, why in coverage_gap_items(cycle_result, inv_spec):
         add("coverage_gap", target, why)
+
+    # 12. E1.1 missing-structure rules: opportunities for what is ABSENT (a question with
+    #     no hypotheses, a hypothesis with no predictions). The frontier otherwise reacts
+    #     only to artifacts that exist, so absences produced no requests — the root cause of
+    #     most manual hand-offs. Non-blocking; ranked below the correctness repairs.
+    from discovery_engine.projection.missing_structure import missing_structure_items
+    for kind, target, why in missing_structure_items(cycle_result, inv_spec):
+        add(kind, target, why)
 
     items.sort(key=lambda x: (-x["priority"], str(x["kind"]), str(x["target"])))
     return items
@@ -942,6 +958,12 @@ def _executor_for(op: str, target: str, kind: str | None = None) -> dict:
                 "consequence": "review", "auto_safe": False}
     if op == "steer":
         return {"executor": "expert", "command": None, "consequence": "human-only", "auto_safe": False}
+    if op == "hypothesize":
+        # E1.1: a missing hypothesis / prediction is authored by the hypothesize skill across
+        # the seam — a Session·review act, never dispatched by advance (non-blocking).
+        return {"executor": "discover hypothesize",
+                "command": f"viva-hypothesize <inv> {target} --from <proposal.yaml>",
+                "consequence": "review", "auto_safe": False}
     if op == "synthesize":
         return {"executor": "author finding + resolve",
                 "command": f"viva-study findings {study} …; discover resolve <inv> open_challenge {target} --rationale …",
