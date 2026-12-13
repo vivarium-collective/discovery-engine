@@ -33,6 +33,19 @@ def _as_list(v: Any) -> list:
     return v if isinstance(v, list) else ([] if v is None else [v])
 
 
+def _ev(f: dict) -> dict:
+    """A finding's ``evidence`` as a mapping, for the structured reads below.
+
+    ``evidence`` may be authored as a prose STRING (a plain description) or a
+    LIST of source entries — both are supported conventions the investigation
+    report renderer already tolerates. The structured reads here only make sense
+    for the mapping form (``{measure, from_test, ...}``), so any non-mapping is
+    treated as empty rather than crashing on ``str``/``list`` having no ``.get``.
+    """
+    ev = f.get("evidence")
+    return ev if isinstance(ev, dict) else {}
+
+
 def _hash8(payload: dict) -> str:
     return hashlib.sha256(json.dumps(payload, sort_keys=True, default=str).encode()).hexdigest()[:8]
 
@@ -82,7 +95,7 @@ def _build(kind, study, spec, observable, source, source_ref, viz_catalog, now) 
     port = next(iter(ent["inputs"]), None) if ent else None
     finding = next((f.get("id") or f.get("name") for f in _as_list(spec.get("findings"))
                     if isinstance(f, dict) and source.get("behavior_test")
-                    and (f.get("evidence") or {}).get("from_test") == source["behavior_test"]), None)
+                    and _ev(f).get("from_test") == source["behavior_test"]), None)
     return {
         "id": f"vp:{study}:{_hash8({'kind': kind, 'study': study, 'observable': observable, 'ref': source_ref})}",
         "status": "proposed",
@@ -165,7 +178,7 @@ def propose_visualizations(inv_spec: dict, studies: dict, cycle_result: dict | N
         for f in _as_list(spec.get("findings")):
             if not isinstance(f, dict):
                 continue
-            measure = (f.get("evidence") or {}).get("measure")
+            measure = _ev(f).get("measure")
             if not measure:
                 continue
             # a finding's evidence.measure is a measure spec (dict) OR a bare observable path (str)
