@@ -117,9 +117,10 @@ def resolve_run_store(
     # so the run's real data is present but unresolvable, and the gate it computes never
     # gets recorded. If this entry's run_id is in that runs.db, resolve to it (RunReader
     # opens the shared DB directly). Scoped to a present run_id so stale entries pointing
-    # at a gone per-run store don't all collapse onto the shared DB. (A multi-run DB with
-    # several present ids still resolves them to the same path; selecting by run_id inside
-    # RunReader is a follow-up.)
+    # at a gone per-run store don't all collapse onto the shared DB. A multi-run DB with
+    # several present ids resolves them all to the same path; the per-run simulation_id
+    # scoping then happens at read time (``_run_simulation_id`` + the RunRef-scoped open in
+    # ``compute_outcomes`` / ``_build_run_opener``), so each run grades on its own rows.
     shared = study_dir / "runs.db"
     if shared.exists() and run.get("name"):
         try:
@@ -130,6 +131,36 @@ def resolve_run_store(
             pass
 
     return None
+
+
+def _run_simulation_id(run: dict, store_path: str) -> "str | None":
+    """The ``simulation_id`` partition to scope a run's grading to, or ``None``.
+
+    Only SQLite stores partition rows by ``simulation_id``, and a study's runs can
+    share ONE ``runs.db``: vivarium-workbench writes each run under
+    ``simulation_id == run_id == run["name"]`` (``lib/study_run_post``). Returns
+    this run's simulation_id when the store holds more than one simulation and this
+    run is among them; otherwise ``None`` — a single-simulation store (per-run
+    parquet/xarray/sqlite) reads correctly unscoped, and an unidentifiable run
+    falls back to the prior behavior rather than reading an empty slice.
+
+    Without this, every run of a study grades on the *pooled* rows of all runs in
+    the shared store (E0.1: five colony runs recorded one set of numbers).
+    """
+    name = run.get("name")
+    if not name:
+        return None
+    try:
+        from viva_emitters import list_simulations  # noqa: PLC0415
+    except ImportError:
+        return None
+    try:
+        sims = {s.get("simulation_id") for s in (list_simulations(store_path) or [])}
+    except Exception:  # noqa: BLE001 — not a readable SQLite store → no scoping needed
+        return None
+    if len(sims) <= 1:
+        return None
+    return name if name in sims else None
 
 
 # ---------------------------------------------------------------------------
@@ -179,12 +210,21 @@ def _build_run_opener(runs: list, study_dir: Any, ws_root: Any):
         store = resolve_run_store(entry, study_dir, ws_root)
         if store is None:
             return None
-        if store not in cache:
+        # Scope by (store, simulation) so a cross-run test's compare run reads its
+        # OWN rows out of a shared multi-run db, not the pooled store (E0.1).
+        sim_id = _run_simulation_id(entry, store)
+        key = (store, sim_id)
+        if key not in cache:
             try:
-                cache[store] = RunReader.open(store)
+                if sim_id is None:
+                    cache[key] = RunReader.open(store)
+                else:
+                    from viva_emitters import RunRef  # noqa: PLC0415
+                    cache[key] = RunReader.open(
+                        RunRef(store=str(store), simulation_id=sim_id, kind="sqlite"))
             except Exception:  # noqa: BLE001
-                cache[store] = None
-        return cache[store]
+                cache[key] = None
+        return cache[key]
 
     return opener
 
@@ -271,6 +311,9 @@ def compute_outcomes(
     runs_evaluated = 0
     tests_code = 0
     tests_agent = 0
+    # Readers cached per (store, simulation): runs sharing one db must each read
+    # their OWN simulation's rows, not the pooled store (E0.1).
+    reader_cache: dict = {}
 
     for run in doc.get("runs") or []:
         store_path = resolve_run_store(run, study_dir, ws_root)
@@ -318,7 +361,19 @@ def compute_outcomes(
                         "RunReader requires the parquet reader: "
                         "pip install 'viva-emitters[parquet]'"
                     ) from _ie
-                reader = RunReader.open(store_path)
+                # Scope the reader to THIS run's simulation when runs share one db,
+                # so each grades on its own rows (E0.1); cache per (store, sim).
+                sim_id = _run_simulation_id(run, store_path)
+                cache_key = (store_path, sim_id)
+                if cache_key not in reader_cache:
+                    if sim_id is None:
+                        reader_cache[cache_key] = RunReader.open(store_path)
+                    else:
+                        from viva_emitters import RunRef  # noqa: PLC0415
+                        reader_cache[cache_key] = RunReader.open(
+                            RunRef(store=str(store_path), simulation_id=sim_id,
+                                   kind="sqlite"))
+                reader = reader_cache[cache_key]
                 outcomes = evaluate_study(per_run_spec, reader, ws_root=ws_root)
             except Exception as exc:  # noqa: BLE001
                 run["computed_outcomes"] = ruamel.yaml.CommentedMap(
