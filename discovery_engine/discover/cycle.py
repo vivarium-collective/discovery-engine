@@ -953,6 +953,89 @@ def _resolve_run_steps(study_spec: dict | None) -> int | None:
     return _DEFAULT_RUN_STEPS
 
 
+# E0.5 (part 2): the convergence gate (part 1) marks a still-drifting level-graded scalar
+# `unsettled` instead of grading it final. This caps how many `unsettled`-graded runs the
+# auto-rerun tolerates at ONE model version before the unsettled verdict stands (an honest
+# "couldn't settle within the budget"). Default 2 = the first run plus one 2x rerun.
+_MAX_UNSETTLED_RUNS_AT_MV: int = 2
+
+
+def set_max_unsettled_runs(n: int | None) -> None:
+    """Cap the number of ``unsettled``-graded runs the convergence auto-rerun tolerates at
+    one model version before accepting the unsettled verdict. ``>= 1``; any other value
+    restores the default (2 = one 2x rerun after the first run)."""
+    global _MAX_UNSETTLED_RUNS_AT_MV
+    _MAX_UNSETTLED_RUNS_AT_MV = int(n) if isinstance(n, int) and not isinstance(n, bool) and n >= 1 else 2
+
+
+def _runs_at_current_mv(slug: str, spec: dict) -> list:
+    """The study's runs whose model version equals the CURRENT mv of their arm — the same
+    binding :func:`_has_run_at_current_mv` uses. A study whose arms can't be bound (no
+    composite) keeps the legacy rule: every recorded run counts as current."""
+    runs = [r for r in spec.get("runs") or [] if isinstance(r, dict)]
+    if not runs:
+        return []
+    arms = _arm_mvs(slug, spec)
+    if not arms:
+        return runs
+    out = []
+    for r in runs:
+        arm = arms.get(r.get("variant")) if r.get("variant") else next(iter(arms.values()))
+        if arm and _run_mv_id(r, arms) == arm["id"]:
+            out.append(r)
+    return out
+
+
+def _run_graded_unsettled(run: dict) -> bool:
+    """True iff some behavior test in this run's ``computed_outcomes`` graded ``unsettled``
+    (E0.5 convergence gate: a level-graded scalar still drifting at the run's length)."""
+    for ent in (run.get("computed_outcomes") or {}).values():
+        if isinstance(ent, dict) and ent.get("evaluated_by") == "unsettled":
+            return True
+    return False
+
+
+def _unsettled_rerun_due(slug: str, spec: dict) -> bool:
+    """True iff the study ran at its current model version, its LATEST grade for some gated
+    test is still ``unsettled`` (no later, longer run has settled it), and it has not yet
+    spent its auto-rerun budget (:data:`_MAX_UNSETTLED_RUNS_AT_MV`). This is the override
+    that keeps an unsettled study DISPATCHABLE though it already ran at this model version,
+    so advance re-runs it longer instead of accepting a verdict the gate withheld."""
+    mv_runs = _runs_at_current_mv(slug, spec)
+    if not mv_runs:
+        return False
+    latest: dict = {}
+    n_unsettled = 0
+    for r in mv_runs:
+        if _run_graded_unsettled(r):
+            n_unsettled += 1
+        for tn, ent in (r.get("computed_outcomes") or {}).items():
+            if isinstance(ent, dict) and ent.get("evaluated_by"):
+                latest[tn] = ent          # chronological: a later run supersedes an earlier grade
+    if not any(isinstance(e, dict) and e.get("evaluated_by") == "unsettled"
+               for e in latest.values()):
+        return False                      # a later run settled every test → accept
+    return n_unsettled < _MAX_UNSETTLED_RUNS_AT_MV
+
+
+def _unsettled_next_steps(slug: str, spec: dict) -> int | None:
+    """The run length for the next convergence rerun: DOUBLE the most recent recorded run
+    length at the current model version (``run_steps``, stamped by :func:`_post_run_sync`),
+    else double the study's declared base length. ``None`` when no base length is known —
+    then the rerun uses the normally-resolved length, no escalation."""
+    last_steps = None
+    for r in _runs_at_current_mv(slug, spec):
+        s = r.get("run_steps")
+        if isinstance(s, int) and not isinstance(s, bool) and s > 0:
+            last_steps = s               # last-wins: the most recent recorded length
+    if last_steps is None:
+        base = _resolve_run_steps(spec)
+        last_steps = base if isinstance(base, int) and not isinstance(base, bool) and base > 0 else None
+    if last_steps is None:
+        return None
+    return last_steps * 2
+
+
 def execute_action(ws_root: Path | str, inv_slug: str, *, autonomous: bool = False,
                    runner=None, decider=None, target: str | None = None,
                    action: str | None = None, render_hook=None, build_hook=None,
@@ -1032,6 +1115,14 @@ def execute_action(ws_root: Path | str, inv_slug: str, *, autonomous: bool = Fal
                 # Other simulation ops (`branch` = seed-then-run) keep their one command.
                 if top["action_type"] == "test":
                     steps = _resolve_run_steps(study_spec)
+                    # E0.5 (part 2): a study already run at this model version but left
+                    # `unsettled` by the convergence gate re-runs at a LONGER length
+                    # (double the last run) so the drifting scalar can settle — within the
+                    # same run budget. A settled or never-run study keeps its declared length.
+                    if _unsettled_rerun_due(slug, study_spec):
+                        _esc = _unsettled_next_steps(slug, study_spec)
+                        if _esc is not None:
+                            steps = _esc
                     arms = _study_run_arms(study_spec)
                     if run_budget is not None and run_budget >= 1:
                         arms = arms[:int(run_budget)]
@@ -1774,7 +1865,12 @@ def _dispatch_classify(p: dict, studies: dict, ws_root, inv_slug: str,
     if not isinstance(spec, dict):
         return ("skip", None, [])              # unapplied / review-tier proposal resolves to nothing
     if _has_run_at_current_mv(slug, spec):
-        return ("skip", slug, [])              # already ran this exact model version
+        # E0.5 (part 2): an already-run study the convergence gate left `unsettled` (and
+        # still under its rerun budget) stays dispatchable — advance re-runs it longer.
+        if _unsettled_rerun_due(slug, spec):
+            rr = run_readiness(spec, ws_root)
+            return ("run", slug, []) if rr["ready"] else ("needs_build", slug, rr["gaps"])
+        return ("skip", slug, [])              # already ran this exact model version (settled)
     rr = run_readiness(spec, ws_root)
     if rr["ready"]:
         return ("run", slug, [])
@@ -1792,10 +1888,12 @@ def dispatchable_actions(ws_root, inv_slug: str, cycle_result: dict, inv_spec: d
     return [p for p in plan
             if _dispatch_classify(p, studies, ws_root, inv_slug)[0] == "run"]
 
-def _post_run_sync(sdir, before_runs: set) -> None:
+def _post_run_sync(sdir, before_runs: set, steps: int | None = None) -> None:
     """Best-effort: sync the study's runs.db into study.yaml (idempotent; fills
     computed_outcomes) when the runner left it unsynced, then stamp each new run with the
-    model version it ran so a later in-place composite change is detected as stale."""
+    model version it ran so a later in-place composite change is detected as stale, and
+    (E0.5 part 2) with the ``run_steps`` length it was dispatched at so the convergence
+    auto-rerun can double the last length."""
     if sdir is None:
         return
     try:
@@ -1810,11 +1908,17 @@ def _post_run_sync(sdir, before_runs: set) -> None:
         doc = y.load((sdir / "study.yaml").read_text(encoding="utf-8"))
         changed = False
         for r in doc.get("runs") or []:
-            if isinstance(r, dict) and r.get("name") not in before_runs and "model_version" not in r:
+            if not (isinstance(r, dict) and r.get("name") not in before_runs):
+                continue
+            if "model_version" not in r:
                 arm = arms.get(r.get("variant")) if r.get("variant") else next(iter(arms.values()), None)
                 if arm:
                     r["model_version"] = arm["id"]
                     changed = True
+            if (isinstance(steps, int) and not isinstance(steps, bool) and steps > 0
+                    and "run_steps" not in r):
+                r["run_steps"] = int(steps)
+                changed = True
         if changed:
             buf = StringIO()
             y.dump(doc, buf)
@@ -1987,7 +2091,9 @@ def advance_cycle(ws_root: Path | str, inv_slug: str, *, autonomous: bool = Fals
         else:
             seen.add(target)
         if rec["status"] == "executed":
-            _post_run_sync(sdir, before_runs)
+            _steps = next((a.get("steps") for a in (rec.get("arm_runs") or [])
+                           if isinstance(a.get("steps"), int) and not isinstance(a.get("steps"), bool)), None)
+            _post_run_sync(sdir, before_runs, steps=_steps)
         # E2.3: one `ran` entry per arm (baseline + each variant) — the per-arm
         # summary lines — counting each against the budget. A single-arm study keeps
         # exactly one entry (today's shape). A non-test op (no arm_runs) keeps its
