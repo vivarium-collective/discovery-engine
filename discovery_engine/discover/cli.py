@@ -111,7 +111,17 @@ def summarize_advance(result: dict) -> str:
         tail = (f" — {d['child']}" if d.get("child") else (f" — {d['detail']}" if d.get("detail") else ""))
         L.append(f"  [design:{d['status']}] {d['study']}{tail}")
     for r in result["runs"]:
-        L.append(f"  [{r['status']}] {r['target']}" + (f" — {r['outcome']}" if r.get("outcome") else ""))
+        # E2.3: one line per run — id, arm, steps, status, outcome — when the advance
+        # ran arms (baseline + variants). Falls back to the target for non-run entries.
+        if r.get("arm") is not None:
+            head = f"  [{r['status']}] {r['target']} · {r['arm']}"
+            if r.get("steps") is not None:
+                head += f" · {r['steps']} steps"
+            if r.get("run_id"):
+                head += f" · {r['run_id']}"
+        else:
+            head = f"  [{r['status']}] {r['target']}"
+        L.append(head + (f" — {r['outcome']}" if r.get("outcome") else ""))
     for b in result["needs_build"]:
         L.append(f"  [needs build] {b['study']}: {'; '.join(b['gaps'][:2])}")
     if not result["runs"] and not result["needs_build"] and not (result.get("designed")):

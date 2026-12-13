@@ -460,6 +460,41 @@ def test_execute_action_gates_a_consequential_action_until_autonomous(tmp_path):
     assert log[0]["action"] == "test" and log[0]["status"] == "executed"
 
 
+def test_advance_runs_every_arm_at_the_declared_length(tmp_path):
+    """E2.3: advance runs the baseline AND each declared variant at the study's
+    declared run length — one run per arm, not the baseline alone at the runner's
+    default. Each arm run counts against the budget."""
+    (tmp_path / "workspace.yaml").write_text("name: t\n", encoding="utf-8")
+    inv = tmp_path / "investigations" / "og"
+    inv.mkdir(parents=True)
+    save_yaml_atomic(inv / "investigation.yaml", {"studies": ["a"]})
+    sdir = tmp_path / "studies" / "a"
+    sdir.mkdir(parents=True)
+    save_yaml_atomic(sdir / "study.yaml",
+                     {"name": "a", "claim": "a holds",
+                      "emitter": {"kind": "sqlite"},
+                      "runtime": {"default_n_steps": 60},
+                      "variants": [{"name": "arm-1"}, {"name": "arm-2"}]})
+
+    calls = []
+
+    def fake_runner(cmd, ws, **_kw):
+        calls.append(cmd)
+        return {"ok": True, "returncode": 0, "run_id": f"run-{len(calls)}", "tail": "sim complete"}
+
+    res = discover.advance_cycle(tmp_path, "og", autonomous=True, runner=fake_runner)
+
+    # baseline + the two variants = three runs, each at the study's declared length
+    assert len(calls) == 3
+    assert all("--steps 60" in c for c in calls)
+    assert "--variant" not in calls[0]                 # baseline carries no --variant
+    assert "--variant arm-1" in calls[1]
+    assert "--variant arm-2" in calls[2]
+    # one run record per arm (baseline first), all executed
+    assert [r.get("arm") for r in res["runs"]] == ["baseline", "arm-1", "arm-2"]
+    assert all(r["status"] == "executed" for r in res["runs"])
+
+
 def _decisions_only_ws(tmp_path):
     (tmp_path / "workspace.yaml").write_text("name: t\n", encoding="utf-8")
     inv = tmp_path / "investigations" / "og"

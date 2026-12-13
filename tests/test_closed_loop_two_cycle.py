@@ -115,12 +115,16 @@ def _through_advance(tmp_path):
     with patch("viva_emitters.RunReader") as cls:
         cls.open.return_value = _reader()
         res = discover.advance_cycle(tmp_path, "og", autonomous=True, runner=runner)
-    assert runner.calls == [child_slug]
+    # E2.3: advance runs EVERY arm of the discriminating child — the baseline and
+    # both competing-hypothesis variants — so the 2D/3D gap is tested on real data
+    # from each arm, not the baseline alone.
+    assert runner.calls == [child_slug] * 3
     assert any(r["status"] == "executed" for r in res["runs"])
     child = load_yaml(child_path)
-    (run,) = child["runs"]
-    assert run["computed_outcomes"] and run["model_version"] == new_mv
+    assert len(child["runs"]) == 3
     stub = child["findings"][0]
+    (run,) = [r for r in child["runs"] if r["name"] == stub["provenance"]["run_ids"][0]]
+    assert run["computed_outcomes"] and run["model_version"] == new_mv
     assert stub["statement"] is None                                  # prose stays human-authored
     assert stub["evidence"].get("observed") is not None               # quantitative slot filled
     assert stub["provenance"]["run_ids"] and stub["provenance"]["model_version"] == new_mv
