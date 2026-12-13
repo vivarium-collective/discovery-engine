@@ -897,10 +897,67 @@ def _latest_run_id_for_command(command: str, ws_root: Path | str) -> str | None:
                 return None
     return None
 
+# E2.3: the configured fallback run length when neither the study nor (via the
+# runner) its composite declares one. None = don't pass --steps, so the runner
+# resolves the composite's own default_n_steps (the study > composite > configured
+# ordering). set_default_run_steps() opts a deployment into a non-None floor.
+_DEFAULT_RUN_STEPS: int | None = None
+
+
+def set_default_run_steps(n: int | None) -> None:
+    """Set the configured fallback run length an advance uses when a study declares
+    none (and the runner finds no composite default). ``None`` restores the default
+    (let the runner resolve the composite default)."""
+    global _DEFAULT_RUN_STEPS
+    _DEFAULT_RUN_STEPS = int(n) if isinstance(n, int) and not isinstance(n, bool) and n > 0 else None
+
+
+def _study_run_arms(study_spec: dict | None) -> list:
+    """The arms an advance runs for one study: the baseline (``None``) then each
+    declared variant name. Reads v3 ``variants[]`` and v4 ``conditions.variants[]``.
+    A study with no variants yields ``[None]`` — the baseline alone (today's
+    behavior). Order-preserving, de-duplicated."""
+    spec = study_spec or {}
+    vs = spec.get("variants")
+    if not isinstance(vs, list):
+        conds = spec.get("conditions")
+        vs = conds.get("variants") if isinstance(conds, dict) else None
+    arms: list = [None]
+    seen: set = set()
+    for v in (vs or []):
+        if isinstance(v, dict):
+            n = v.get("name")
+            if isinstance(n, str) and n.strip() and n.strip() not in seen:
+                seen.add(n.strip())
+                arms.append(n.strip())
+    return arms
+
+
+def _resolve_run_steps(study_spec: dict | None) -> int | None:
+    """The run length an advance passes to the runner: the study's declared step
+    count, else the configured fallback (:data:`_DEFAULT_RUN_STEPS`, default ``None``
+    — the runner then resolves the composite's ``default_n_steps``). The engine stays
+    LLM/composite-free, so it never imports a composite to read that default; it only
+    reads a step count declared in the spec."""
+    spec = study_spec or {}
+    rt = spec.get("runtime") if isinstance(spec.get("runtime"), dict) else {}
+    sources = [(rt, "default_n_steps"), (rt, "n_steps"), (rt, "steps"),
+               (spec, "default_n_steps"), (spec, "n_steps"), (spec, "steps")]
+    bl = spec.get("baseline")
+    if isinstance(bl, list) and bl and isinstance(bl[0], dict):
+        sources += [(bl[0], "default_n_steps"), (bl[0], "n_steps"), (bl[0], "steps")]
+    for src, key in sources:
+        v = src.get(key)
+        if isinstance(v, int) and not isinstance(v, bool) and v > 0:
+            return v
+    return _DEFAULT_RUN_STEPS
+
+
 def execute_action(ws_root: Path | str, inv_slug: str, *, autonomous: bool = False,
                    runner=None, decider=None, target: str | None = None,
                    action: str | None = None, render_hook=None, build_hook=None,
-                   worktree: Path | str | None = None, policy=None) -> dict:
+                   worktree: Path | str | None = None, policy=None,
+                   run_budget: int | None = None) -> dict:
     """The bridge's execution step: take the top value-ranked action and carry it out,
     gated by consequence.
 
@@ -968,17 +1025,48 @@ def execute_action(ws_root: Path | str, inv_slug: str, *, autonomous: bool = Fal
                 rec["outcome"] = {"ok": None, "detail": f"run not ready — {'; '.join(ready['gaps'])}",
                                   "readiness": ready}
             else:
-                # Fill the <ws> placeholder with the real workspace root, then refuse to
-                # shell out a still-templated command (e.g. a branch op's
-                # <parent>/<proposal>) rather than running a broken literal placeholder.
-                command = (top["command"] or "").replace("<ws>", str(ws_root))
-                rec["command"] = command
-                if re.search(r"<[^>]+>", command):
-                    rec["status"] = "gated"
-                    rec["outcome"] = {"ok": None, "detail": f"command needs manual values, run it yourself: {command}"}
+                # E2.3: a `test` run advances EVERY arm (baseline + each declared
+                # variant) at the study's declared run length, each run counting
+                # against the budget — not the baseline alone at the runner's default.
+                # A single-arm study (no variants) runs exactly once, today's behavior.
+                # Other simulation ops (`branch` = seed-then-run) keep their one command.
+                if top["action_type"] == "test":
+                    steps = _resolve_run_steps(study_spec)
+                    arms = _study_run_arms(study_spec)
+                    if run_budget is not None and run_budget >= 1:
+                        arms = arms[:int(run_budget)]
+                    arm_runs: list = []
+                    for arm in arms:
+                        cmd = run_command(slug, str(ws_root), variant=arm, steps=steps)
+                        if re.search(r"<[^>]+>", cmd):
+                            arm_runs.append({"arm": arm or "baseline", "steps": steps,
+                                             "command": cmd, "status": "gated",
+                                             "outcome": {"ok": None,
+                                                         "detail": f"command needs manual values: {cmd}"}})
+                            continue
+                        out = (runner or _default_runner)(cmd, ws_root, worktree=worktree)
+                        arm_runs.append({"arm": arm or "baseline", "steps": steps,
+                                         "command": cmd, "run_id": out.get("run_id"),
+                                         "status": "executed" if out.get("ok") else "failed",
+                                         "outcome": out})
+                    rec["arm_runs"] = arm_runs
+                    # Back-compat scalar fields reflect the baseline (first) arm, so a
+                    # single-arm study is byte-identical to the prior behavior.
+                    rec["command"] = arm_runs[0]["command"]
+                    rec["outcome"] = arm_runs[0]["outcome"]
+                    rec["status"] = arm_runs[0]["status"]
                 else:
-                    rec["outcome"] = (runner or _default_runner)(command, ws_root, worktree=worktree)
-                    rec["status"] = "executed" if rec["outcome"].get("ok") else "failed"
+                    # Fill the <ws> placeholder with the real workspace root, then refuse to
+                    # shell out a still-templated command (e.g. a branch op's
+                    # <parent>/<proposal>) rather than running a broken literal placeholder.
+                    command = (top["command"] or "").replace("<ws>", str(ws_root))
+                    rec["command"] = command
+                    if re.search(r"<[^>]+>", command):
+                        rec["status"] = "gated"
+                        rec["outcome"] = {"ok": None, "detail": f"command needs manual values, run it yourself: {command}"}
+                    else:
+                        rec["outcome"] = (runner or _default_runner)(command, ws_root, worktree=worktree)
+                        rec["status"] = "executed" if rec["outcome"].get("ok") else "failed"
     elif top["consequence"] == "render":
         # A figure (re)render. Autonomous-only; refused unless the declared entry is
         # RESOLVABLE (the readiness analog: never a broken_stub / static figure with no
@@ -1796,6 +1884,7 @@ def advance_cycle(ws_root: Path | str, inv_slug: str, *, autonomous: bool = Fals
     if pol.budget is not None:
         max_runs = min(max_runs, pol.budget)
     ran: list[dict] = []
+    runs_used = 0                         # E2.3: arms run so far, counted against the budget
     needs_build: list[dict] = []
     seen: set = set(skip_targets or ())   # targets the caller already tried this run (e.g. a
     seen_slugs: set = set()               # persistently-failing run the campaign won't re-attempt)
@@ -1824,6 +1913,8 @@ def advance_cycle(ws_root: Path | str, inv_slug: str, *, autonomous: bool = Fals
         except ValueError as _e:   # no discriminable fork after all — never crash an advance
             designed.append({"study": _dslug, "status": "skipped", "detail": str(_e)})
     for _ in range(max_runs):
+        if runs_used >= max_runs:
+            break                                   # E2.3: run budget exhausted (arms counted)
         _, inv, studies = load_cycle_inputs(ws_root, inv_slug)
         plan = de.execute_plan(_cycle_with_evidence(ws_root, inv_slug, inv, studies), inv)
         target = None
@@ -1860,7 +1951,7 @@ def advance_cycle(ws_root: Path | str, inv_slug: str, *, autonomous: bool = Fals
         before_runs = _run_names(sdir) if sdir else []
         rec = execute_action(ws_root, inv_slug, policy=pol, runner=runner, target=target,
                              action=target_op, render_hook=render_hook, worktree=worktree,
-                             build_hook=build_hook)
+                             build_hook=build_hook, run_budget=max_runs - runs_used)
         if target_op in ("build_viz", "refine_viz"):
             # a render claims neither the study nor stops the loop; a failed/gated render
             # is not retried this advance (gated_ops), a done one is not re-dispatched.
@@ -1897,9 +1988,22 @@ def advance_cycle(ws_root: Path | str, inv_slug: str, *, autonomous: bool = Fals
             seen.add(target)
         if rec["status"] == "executed":
             _post_run_sync(sdir, before_runs)
-        ran.append({"target": target, "status": rec["status"],
-                    "outcome": ((rec.get("outcome") or {}).get("detail")
-                                or (rec.get("outcome") or {}).get("tail"))})
+        # E2.3: one `ran` entry per arm (baseline + each variant) — the per-arm
+        # summary lines — counting each against the budget. A single-arm study keeps
+        # exactly one entry (today's shape). A non-test op (no arm_runs) keeps its
+        # single entry too.
+        _arm_runs = rec.get("arm_runs")
+        if _arm_runs:
+            for a in _arm_runs:
+                ran.append({"target": target, "arm": a["arm"], "steps": a.get("steps"),
+                            "run_id": a.get("run_id"), "status": a["status"],
+                            "outcome": ((a.get("outcome") or {}).get("detail")
+                                        or (a.get("outcome") or {}).get("tail"))})
+            runs_used += len(_arm_runs)
+        else:
+            ran.append({"target": target, "status": rec["status"],
+                        "outcome": ((rec.get("outcome") or {}).get("detail")
+                                    or (rec.get("outcome") or {}).get("tail"))})
         if rec["status"] == "gated":
             continue            # a gated op neither stops the loop nor claims its study
         seen_slugs.add(target_slug)   # only a dispatched target claims its study

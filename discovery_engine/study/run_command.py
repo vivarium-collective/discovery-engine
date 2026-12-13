@@ -45,10 +45,21 @@ def reset_run_command() -> None:
 
 
 def run_command(slug: str, ws: str = "<ws>", *, template: str | None = None,
-                runner: str | None = None) -> str:
-    """Render the run command for ``slug`` (per-call args override the module config)."""
-    return (template or _template).format(
-        runner=runner or _runner, slug=slug, ws=ws)
+                runner: str | None = None, variant: str | None = None,
+                steps: int | None = None) -> str:
+    """Render the run command for ``slug`` (per-call args override the module config).
+
+    ``variant`` appends ``--variant <name>`` (run that arm instead of the
+    baseline); ``steps`` appends ``--steps <n>`` (run length). Both default to
+    ``None`` — the historical baseline command is emitted unchanged — so the
+    executor tables / CLI hints keep their shape, and only the per-arm run caller
+    (``advance``, E2.3) opts into the extra flags."""
+    cmd = (template or _template).format(runner=runner or _runner, slug=slug, ws=ws)
+    if variant:
+        cmd += f" --variant {variant}"
+    if steps is not None:
+        cmd += f" --steps {int(steps)}"
+    return cmd
 
 
 def render_command(slug: str, name: str, ws: str = "<ws>", *, template: str | None = None,

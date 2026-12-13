@@ -114,12 +114,14 @@ def test_campaign_drives_revision_to_graded_child_in_one_call(tmp_path):
     child_slug = prop["history"][-1]["child_study"]
 
     # ...and auto-advanced: the child RAN (real runs_meta row) and was GRADED by
-    # compute_outcomes — no manual advance_cycle call.
-    assert runner.calls == [child_slug]
+    # compute_outcomes — no manual advance_cycle call. E2.3: advance runs EVERY arm
+    # (baseline + both discriminating variants), so the child carries one graded run
+    # per arm, all at the revision's model version.
+    assert runner.calls == [child_slug] * 3
     child = load_yaml(tmp_path / "studies" / child_slug / "study.yaml")
-    (run,) = child["runs"]
-    assert run["computed_outcomes"]
-    assert run["model_version"] == prop["history"][-1]["model_version"]
+    assert len(child["runs"]) == 3
+    assert all(r["model_version"] == prop["history"][-1]["model_version"] for r in child["runs"])
+    assert any(r.get("computed_outcomes") for r in child["runs"])
 
     # a durable ActionRecord trail: every consequential action carries a typed execution
     # status, and the run was never marked measured before runs.db confirmed it.
