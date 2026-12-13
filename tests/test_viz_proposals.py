@@ -343,3 +343,29 @@ def test_finding_does_not_double_propose_a_gated_observable():
             "findings": [{"id": "f1", "evidence": {"measure": "obs/ppGpp", "from_test": "t-a"}}]}
     kinds = [p["source"]["kind"] for p in _prop(spec) if p["source"]["observable"] == "obs/ppGpp"]
     assert kinds == ["gate_uncovered"]
+
+
+def test_non_dict_evidence_does_not_crash_and_is_skipped():
+    """A finding's ``evidence`` may be a prose STRING or a LIST of sources — both
+    are authoring conventions the investigation report renderer already tolerates
+    (vivarium_workbench ... investigation_report: "evidence may be a plain string").
+    The structured proposal reads only apply to the mapping form, so a non-mapping
+    evidence must be SKIPPED, never crash with ``'str'/'list' object has no
+    attribute 'get'`` (observed on cd2-pnnl-01-bundle-scenarios and mbp-06).
+    """
+    for ev in ("Exit status and traceback of each scenario, with matched controls.",
+               [{"source_kind": "behavior_test_result", "source_ref": "mbp-07:wcm-growth"}]):
+        spec = {"name": "s5", "behavior_tests": [], "runs": RUNS, "visualizations": [],
+                "findings": [{"id": "f1", "statement": "x", "evidence": ev}]}
+        assert _prop(spec) == []          # skipped, and — crucially — no exception
+
+
+def test_non_dict_evidence_does_not_break_the_from_test_finding_link():
+    """The other structured read (the _build finding<-behavior_test link) must also
+    tolerate non-dict evidence: a gate proposal still forms, it just carries no
+    sharpened finding from the prose-evidence finding."""
+    spec = {"name": "s5", "runs": RUNS, "visualizations": [],
+            "behavior_tests": [_test("t-a", "obs/ppGpp")],
+            "findings": [{"id": "f1", "statement": "prose-only", "evidence": "a bare description"}]}
+    ps = _prop(spec)
+    assert [p["source"]["kind"] for p in ps] == ["gate_uncovered"]   # no crash
