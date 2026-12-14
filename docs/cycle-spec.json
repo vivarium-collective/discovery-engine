@@ -13,7 +13,6 @@
     {
       "id": "question",
       "name": "Question",
-      "philosophical": "Problematize",
       "nodes": [
         "inputs",
         "core",
@@ -25,7 +24,6 @@
     {
       "id": "hypothesize",
       "name": "Hypothesize",
-      "philosophical": "Conjecture",
       "nodes": [
         "emit",
         "fill",
@@ -37,7 +35,6 @@
     {
       "id": "model",
       "name": "Model",
-      "philosophical": "Formalize",
       "nodes": [
         "build",
         "inspect"
@@ -48,7 +45,6 @@
     {
       "id": "experiment",
       "name": "Experiment",
-      "philosophical": "Interrogate",
       "nodes": [
         "plan",
         "design",
@@ -61,7 +57,6 @@
     {
       "id": "evaluate",
       "name": "Evaluate",
-      "philosophical": "Evaluate",
       "nodes": [
         "reconcile",
         "evaluate",
@@ -73,7 +68,6 @@
     {
       "id": "synthesize",
       "name": "Synthesize",
-      "philosophical": "Integrate",
       "nodes": [
         "propose",
         "select",
@@ -91,7 +85,6 @@
   "services": [
     {
       "name": "Orchestrator",
-      "old": "Orchestration",
       "nodes": [
         "gate",
         "select",
@@ -107,7 +100,6 @@
     },
     {
       "name": "Reasoner",
-      "old": "Automation",
       "nodes": [
         "emit",
         "fill",
@@ -122,7 +114,6 @@
     },
     {
       "name": "Strategist",
-      "old": "Optimization",
       "nodes": [
         "plan",
         "design"
@@ -136,7 +127,6 @@
     },
     {
       "name": "Knowledge Base",
-      "old": "Memory",
       "nodes": [
         "inputs",
         "core",
@@ -342,7 +332,6 @@
       "id": "inputs",
       "stage": "question",
       "label": "Load",
-      "band": "core",
       "grade": "real",
       "purity": "pure",
       "prov": [
@@ -370,7 +359,6 @@
       "id": "core",
       "stage": "question",
       "label": "Project",
-      "band": "core",
       "grade": "real",
       "purity": "pure",
       "prov": [
@@ -398,7 +386,6 @@
       "id": "reconcile",
       "stage": "evaluate",
       "label": "Reconcile",
-      "band": "phase",
       "grade": "real",
       "purity": "pure",
       "prov": [
@@ -425,7 +412,6 @@
       "id": "plan",
       "stage": "experiment",
       "label": "Plan",
-      "band": "phase",
       "grade": "real",
       "purity": "pure",
       "prov": [
@@ -452,7 +438,6 @@
       "id": "design",
       "stage": "experiment",
       "label": "Design",
-      "band": "phase",
       "grade": "conditional",
       "purity": "pure",
       "prov": [
@@ -489,7 +474,6 @@
       "id": "build",
       "stage": "model",
       "label": "Build",
-      "band": "phase",
       "grade": "real",
       "purity": "pure",
       "prov": [
@@ -527,7 +511,6 @@
       "id": "inspect",
       "stage": "model",
       "label": "Inspect",
-      "band": "phase",
       "grade": "real",
       "purity": "pure",
       "prov": [
@@ -566,7 +549,6 @@
       "id": "grade",
       "stage": "experiment",
       "label": "Grading",
-      "band": "phase",
       "grade": "real",
       "purity": "mutating",
       "prov": [
@@ -595,7 +577,6 @@
       "id": "evaluate",
       "stage": "evaluate",
       "label": "Evaluate",
-      "band": "phase",
       "grade": "conditional",
       "purity": "pure",
       "prov": [
@@ -638,7 +619,6 @@
       "id": "rigor",
       "stage": "evaluate",
       "label": "Rigor, Evidence & Report Lint",
-      "band": "phase",
       "grade": "conditional",
       "purity": "pure",
       "prov": [
@@ -699,7 +679,6 @@
       "id": "gate",
       "stage": "question",
       "label": "The Gate",
-      "band": "gate",
       "grade": "real",
       "purity": "pure",
       "prov": [
@@ -756,7 +735,6 @@
       "id": "emit",
       "stage": "hypothesize",
       "label": "emit",
-      "band": "seam",
       "grade": "real",
       "purity": "pure",
       "prov": [
@@ -783,7 +761,6 @@
       "id": "fill",
       "stage": "hypothesize",
       "label": "fill",
-      "band": "seam",
       "grade": "real",
       "purity": "mutating",
       "prov": [
@@ -812,7 +789,6 @@
       "id": "apply",
       "stage": "hypothesize",
       "label": "apply",
-      "band": "seam",
       "grade": "real",
       "purity": "mutating",
       "prov": [
@@ -849,7 +825,6 @@
       "id": "propose",
       "stage": "synthesize",
       "label": "propose",
-      "band": "growth",
       "grade": "real",
       "purity": "pure",
       "prov": [
@@ -876,7 +851,6 @@
       "id": "select",
       "stage": "synthesize",
       "label": "select",
-      "band": "growth",
       "grade": "real",
       "purity": "pure",
       "prov": [
@@ -899,7 +873,6 @@
       "id": "seed",
       "stage": "synthesize",
       "label": "seed",
-      "band": "growth",
       "grade": "real",
       "purity": "pure",
       "prov": [
@@ -930,7 +903,6 @@
       "id": "refine",
       "stage": "synthesize",
       "label": "refine",
-      "band": "growth",
       "grade": "real",
       "purity": "pure",
       "prov": [
@@ -957,7 +929,6 @@
       "id": "execute",
       "stage": "experiment",
       "label": "Execute",
-      "band": "execute",
       "grade": "real",
       "purity": "mutating",
       "prov": [
@@ -994,7 +965,6 @@
       "id": "discovery",
       "stage": "synthesize",
       "label": "Discovery",
-      "band": "discovery",
       "grade": "real",
       "purity": "mutating",
       "prov": [
@@ -1037,7 +1007,6 @@
       "id": "upgrade",
       "stage": "synthesize",
       "label": "Upgrade decision",
-      "band": "discovery",
       "grade": "real",
       "purity": "mutating",
       "prov": [
@@ -1075,7 +1044,6 @@
       "id": "explain",
       "stage": "synthesize",
       "label": "Explain",
-      "band": "discovery",
       "grade": "real",
       "purity": "pure",
       "prov": [
@@ -1108,7 +1076,6 @@
       "id": "reopen",
       "stage": "synthesize",
       "label": "Reopen",
-      "band": "discovery",
       "grade": "real",
       "purity": "mutating",
       "prov": [

@@ -8,8 +8,9 @@
   --bg:#F7F8FA; --surface:#FFFFFF; --ink:#1F2937; --muted:#64748B; --faint:#94A3B8;
   --line:#CBD5E1; --hair:#E2E8F0; --accent:#2563EB; --accent-soft:#DBEAFE;
   --good:#15803D; --warn:#B45309; --bad:#B91C1C;
-  --b-substrate:#FFFFFF; --b-core:#E0E7FF; --b-phase:#F1F5F9; --b-gate:#EEF2F7;
-  --b-seam:#F3E8FF; --b-growth:#E0E7FF; --b-execute:#FEF3C7; --b-discovery:#DCFCE7;
+  --b-substrate:#FFFFFF;
+  --b-question:#DBEAFE; --b-hypothesize:#EDE9FE; --b-model:#CFFAFE;
+  --b-experiment:#FEF3C7; --b-evaluate:#DCFCE7; --b-synthesize:#FCE7F3;
   --chip-h:#1F2937; --chip-ai:#7C3AED; --chip-d:#15803D; --chip-cfg:#64748B;
   --mono:"SFMono-Regular",ui-monospace,"JetBrains Mono",Menlo,Consolas,monospace;
   --sans:"Inter",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
@@ -20,8 +21,9 @@
   --bg:#0B1120; --surface:#131B2E; --ink:#E8EDF5; --muted:#94A3B8; --faint:#64748B;
   --line:#334155; --hair:#1E293B; --accent:#60A5FA; --accent-soft:#1E3357;
   --good:#4ADE80; --warn:#FBBF24; --bad:#F87171;
-  --b-substrate:#131B2E; --b-core:#20294A; --b-phase:#172036; --b-gate:#1A2338;
-  --b-seam:#2A2140; --b-growth:#20294A; --b-execute:#39300F; --b-discovery:#16301F;
+  --b-substrate:#131B2E;
+  --b-question:#1E3357; --b-hypothesize:#2A2140; --b-model:#164E52;
+  --b-experiment:#39300F; --b-evaluate:#16301F; --b-synthesize:#3B1B2E;
   --chip-h:#CBD5E1; --chip-ai:#C4B5FD; --chip-d:#4ADE80; --chip-cfg:#94A3B8;
   --shadow:0 1px 2px rgba(0,0,0,.4),0 2px 10px rgba(0,0,0,.35); color-scheme:dark;
 }}
@@ -29,8 +31,9 @@
   --bg:#0B1120; --surface:#131B2E; --ink:#E8EDF5; --muted:#94A3B8; --faint:#64748B;
   --line:#334155; --hair:#1E293B; --accent:#60A5FA; --accent-soft:#1E3357;
   --good:#4ADE80; --warn:#FBBF24; --bad:#F87171;
-  --b-substrate:#131B2E; --b-core:#20294A; --b-phase:#172036; --b-gate:#1A2338;
-  --b-seam:#2A2140; --b-growth:#20294A; --b-execute:#39300F; --b-discovery:#16301F;
+  --b-substrate:#131B2E;
+  --b-question:#1E3357; --b-hypothesize:#2A2140; --b-model:#164E52;
+  --b-experiment:#39300F; --b-evaluate:#16301F; --b-synthesize:#3B1B2E;
   --chip-h:#CBD5E1; --chip-ai:#C4B5FD; --chip-d:#4ADE80; --chip-cfg:#94A3B8;
   --shadow:0 1px 2px rgba(0,0,0,.4),0 2px 10px rgba(0,0,0,.35); color-scheme:dark;
 }
@@ -131,13 +134,12 @@ header.top{padding-block:10px 6px;position:relative}
 .dot.real{background:var(--good)} .dot.conditional{background:var(--warn)} .dot.thin{background:var(--bad)}
 .gly{font-size:.62rem;color:var(--faint);font-weight:700}
 .skillcount{font-size:.6rem;color:var(--chip-ai);font-weight:700;letter-spacing:.03em}
-.node[data-band="core"]{background:var(--b-core)}
-.node[data-band="phase"]{background:var(--b-phase)}
-.node[data-band="gate"]{background:var(--b-gate)}
-.node[data-band="seam"]{background:var(--b-seam)}
-.node[data-band="growth"]{background:var(--b-growth)}
-.node[data-band="execute"]{background:var(--b-execute)}
-.node[data-band="discovery"]{background:var(--b-discovery)}
+.node[data-band="question"]{background:var(--b-question)}
+.node[data-band="hypothesize"]{background:var(--b-hypothesize)}
+.node[data-band="model"]{background:var(--b-model)}
+.node[data-band="experiment"]{background:var(--b-experiment)}
+.node[data-band="evaluate"]{background:var(--b-evaluate)}
+.node[data-band="synthesize"]{background:var(--b-synthesize)}
 .node.dim{opacity:.2;filter:saturate(.5)}
 .node.sel{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent),var(--shadow)}
 .node.hl{border-color:var(--warn);box-shadow:0 0 0 2px var(--warn)}
@@ -301,13 +303,13 @@ footer{color:var(--faint);font-size:.72rem;text-align:center;padding:4px 0 26px;
     <span class="lk"><span class="dot real"></span> real</span>
     <span class="lk"><span class="dot conditional"></span> conditional</span>
     <span class="lk">● pure · ◆ mutating</span>
-    <span class="lk"><b>Zones:</b></span>
-    <span class="lk"><span class="sw" style="background:var(--b-core)"></span> core</span>
-    <span class="lk"><span class="sw" style="background:var(--b-phase)"></span> phase</span>
-    <span class="lk"><span class="sw" style="background:var(--b-seam)"></span> seam</span>
-    <span class="lk"><span class="sw" style="background:var(--b-growth)"></span> growth</span>
-    <span class="lk"><span class="sw" style="background:var(--b-execute)"></span> execute</span>
-    <span class="lk"><span class="sw" style="background:var(--b-discovery)"></span> discovery</span>
+    <span class="lk"><b>Stages:</b></span>
+    <span class="lk"><span class="sw" style="background:var(--b-question)"></span> Question</span>
+    <span class="lk"><span class="sw" style="background:var(--b-hypothesize)"></span> Hypothesize</span>
+    <span class="lk"><span class="sw" style="background:var(--b-model)"></span> Model</span>
+    <span class="lk"><span class="sw" style="background:var(--b-experiment)"></span> Experiment</span>
+    <span class="lk"><span class="sw" style="background:var(--b-evaluate)"></span> Evaluate</span>
+    <span class="lk"><span class="sw" style="background:var(--b-synthesize)"></span> Synthesize</span>
   </div>
 
   <footer>discovery-engine 0.11.0 · derive-first · one measured input · one LLM seam · the loop closes</footer>
@@ -341,7 +343,6 @@ footer{color:var(--faint);font-size:.72rem;text-align:center;padding:4px 0 26px;
     {
       "id": "question",
       "name": "Question",
-      "philosophical": "Problematize",
       "nodes": [
         "inputs",
         "core",
@@ -353,7 +354,6 @@ footer{color:var(--faint);font-size:.72rem;text-align:center;padding:4px 0 26px;
     {
       "id": "hypothesize",
       "name": "Hypothesize",
-      "philosophical": "Conjecture",
       "nodes": [
         "emit",
         "fill",
@@ -365,7 +365,6 @@ footer{color:var(--faint);font-size:.72rem;text-align:center;padding:4px 0 26px;
     {
       "id": "model",
       "name": "Model",
-      "philosophical": "Formalize",
       "nodes": [
         "build",
         "inspect"
@@ -376,7 +375,6 @@ footer{color:var(--faint);font-size:.72rem;text-align:center;padding:4px 0 26px;
     {
       "id": "experiment",
       "name": "Experiment",
-      "philosophical": "Interrogate",
       "nodes": [
         "plan",
         "design",
@@ -389,7 +387,6 @@ footer{color:var(--faint);font-size:.72rem;text-align:center;padding:4px 0 26px;
     {
       "id": "evaluate",
       "name": "Evaluate",
-      "philosophical": "Evaluate",
       "nodes": [
         "reconcile",
         "evaluate",
@@ -401,7 +398,6 @@ footer{color:var(--faint);font-size:.72rem;text-align:center;padding:4px 0 26px;
     {
       "id": "synthesize",
       "name": "Synthesize",
-      "philosophical": "Integrate",
       "nodes": [
         "propose",
         "select",
@@ -419,7 +415,6 @@ footer{color:var(--faint);font-size:.72rem;text-align:center;padding:4px 0 26px;
   "services": [
     {
       "name": "Orchestrator",
-      "old": "Orchestration",
       "nodes": [
         "gate",
         "select",
@@ -435,7 +430,6 @@ footer{color:var(--faint);font-size:.72rem;text-align:center;padding:4px 0 26px;
     },
     {
       "name": "Reasoner",
-      "old": "Automation",
       "nodes": [
         "emit",
         "fill",
@@ -450,7 +444,6 @@ footer{color:var(--faint);font-size:.72rem;text-align:center;padding:4px 0 26px;
     },
     {
       "name": "Strategist",
-      "old": "Optimization",
       "nodes": [
         "plan",
         "design"
@@ -464,7 +457,6 @@ footer{color:var(--faint);font-size:.72rem;text-align:center;padding:4px 0 26px;
     },
     {
       "name": "Knowledge Base",
-      "old": "Memory",
       "nodes": [
         "inputs",
         "core",
@@ -670,7 +662,6 @@ footer{color:var(--faint);font-size:.72rem;text-align:center;padding:4px 0 26px;
       "id": "inputs",
       "stage": "question",
       "label": "Load",
-      "band": "core",
       "grade": "real",
       "purity": "pure",
       "prov": [
@@ -698,7 +689,6 @@ footer{color:var(--faint);font-size:.72rem;text-align:center;padding:4px 0 26px;
       "id": "core",
       "stage": "question",
       "label": "Project",
-      "band": "core",
       "grade": "real",
       "purity": "pure",
       "prov": [
@@ -726,7 +716,6 @@ footer{color:var(--faint);font-size:.72rem;text-align:center;padding:4px 0 26px;
       "id": "reconcile",
       "stage": "evaluate",
       "label": "Reconcile",
-      "band": "phase",
       "grade": "real",
       "purity": "pure",
       "prov": [
@@ -753,7 +742,6 @@ footer{color:var(--faint);font-size:.72rem;text-align:center;padding:4px 0 26px;
       "id": "plan",
       "stage": "experiment",
       "label": "Plan",
-      "band": "phase",
       "grade": "real",
       "purity": "pure",
       "prov": [
@@ -780,7 +768,6 @@ footer{color:var(--faint);font-size:.72rem;text-align:center;padding:4px 0 26px;
       "id": "design",
       "stage": "experiment",
       "label": "Design",
-      "band": "phase",
       "grade": "conditional",
       "purity": "pure",
       "prov": [
@@ -817,7 +804,6 @@ footer{color:var(--faint);font-size:.72rem;text-align:center;padding:4px 0 26px;
       "id": "build",
       "stage": "model",
       "label": "Build",
-      "band": "phase",
       "grade": "real",
       "purity": "pure",
       "prov": [
@@ -855,7 +841,6 @@ footer{color:var(--faint);font-size:.72rem;text-align:center;padding:4px 0 26px;
       "id": "inspect",
       "stage": "model",
       "label": "Inspect",
-      "band": "phase",
       "grade": "real",
       "purity": "pure",
       "prov": [
@@ -894,7 +879,6 @@ footer{color:var(--faint);font-size:.72rem;text-align:center;padding:4px 0 26px;
       "id": "grade",
       "stage": "experiment",
       "label": "Grading",
-      "band": "phase",
       "grade": "real",
       "purity": "mutating",
       "prov": [
@@ -923,7 +907,6 @@ footer{color:var(--faint);font-size:.72rem;text-align:center;padding:4px 0 26px;
       "id": "evaluate",
       "stage": "evaluate",
       "label": "Evaluate",
-      "band": "phase",
       "grade": "conditional",
       "purity": "pure",
       "prov": [
@@ -966,7 +949,6 @@ footer{color:var(--faint);font-size:.72rem;text-align:center;padding:4px 0 26px;
       "id": "rigor",
       "stage": "evaluate",
       "label": "Rigor, Evidence & Report Lint",
-      "band": "phase",
       "grade": "conditional",
       "purity": "pure",
       "prov": [
@@ -1027,7 +1009,6 @@ footer{color:var(--faint);font-size:.72rem;text-align:center;padding:4px 0 26px;
       "id": "gate",
       "stage": "question",
       "label": "The Gate",
-      "band": "gate",
       "grade": "real",
       "purity": "pure",
       "prov": [
@@ -1084,7 +1065,6 @@ footer{color:var(--faint);font-size:.72rem;text-align:center;padding:4px 0 26px;
       "id": "emit",
       "stage": "hypothesize",
       "label": "emit",
-      "band": "seam",
       "grade": "real",
       "purity": "pure",
       "prov": [
@@ -1111,7 +1091,6 @@ footer{color:var(--faint);font-size:.72rem;text-align:center;padding:4px 0 26px;
       "id": "fill",
       "stage": "hypothesize",
       "label": "fill",
-      "band": "seam",
       "grade": "real",
       "purity": "mutating",
       "prov": [
@@ -1140,7 +1119,6 @@ footer{color:var(--faint);font-size:.72rem;text-align:center;padding:4px 0 26px;
       "id": "apply",
       "stage": "hypothesize",
       "label": "apply",
-      "band": "seam",
       "grade": "real",
       "purity": "mutating",
       "prov": [
@@ -1177,7 +1155,6 @@ footer{color:var(--faint);font-size:.72rem;text-align:center;padding:4px 0 26px;
       "id": "propose",
       "stage": "synthesize",
       "label": "propose",
-      "band": "growth",
       "grade": "real",
       "purity": "pure",
       "prov": [
@@ -1204,7 +1181,6 @@ footer{color:var(--faint);font-size:.72rem;text-align:center;padding:4px 0 26px;
       "id": "select",
       "stage": "synthesize",
       "label": "select",
-      "band": "growth",
       "grade": "real",
       "purity": "pure",
       "prov": [
@@ -1227,7 +1203,6 @@ footer{color:var(--faint);font-size:.72rem;text-align:center;padding:4px 0 26px;
       "id": "seed",
       "stage": "synthesize",
       "label": "seed",
-      "band": "growth",
       "grade": "real",
       "purity": "pure",
       "prov": [
@@ -1258,7 +1233,6 @@ footer{color:var(--faint);font-size:.72rem;text-align:center;padding:4px 0 26px;
       "id": "refine",
       "stage": "synthesize",
       "label": "refine",
-      "band": "growth",
       "grade": "real",
       "purity": "pure",
       "prov": [
@@ -1285,7 +1259,6 @@ footer{color:var(--faint);font-size:.72rem;text-align:center;padding:4px 0 26px;
       "id": "execute",
       "stage": "experiment",
       "label": "Execute",
-      "band": "execute",
       "grade": "real",
       "purity": "mutating",
       "prov": [
@@ -1322,7 +1295,6 @@ footer{color:var(--faint);font-size:.72rem;text-align:center;padding:4px 0 26px;
       "id": "discovery",
       "stage": "synthesize",
       "label": "Discovery",
-      "band": "discovery",
       "grade": "real",
       "purity": "mutating",
       "prov": [
@@ -1365,7 +1337,6 @@ footer{color:var(--faint);font-size:.72rem;text-align:center;padding:4px 0 26px;
       "id": "upgrade",
       "stage": "synthesize",
       "label": "Upgrade decision",
-      "band": "discovery",
       "grade": "real",
       "purity": "mutating",
       "prov": [
@@ -1403,7 +1374,6 @@ footer{color:var(--faint);font-size:.72rem;text-align:center;padding:4px 0 26px;
       "id": "explain",
       "stage": "synthesize",
       "label": "Explain",
-      "band": "discovery",
       "grade": "real",
       "purity": "pure",
       "prov": [
@@ -1436,7 +1406,6 @@ footer{color:var(--faint);font-size:.72rem;text-align:center;padding:4px 0 26px;
       "id": "reopen",
       "stage": "synthesize",
       "label": "Reopen",
-      "band": "discovery",
       "grade": "real",
       "purity": "mutating",
       "prov": [
@@ -1775,7 +1744,7 @@ Object.entries(ARTIFACTS).forEach(([id,a])=>{
 CYCLE.forEach(id=>{
   const n=byId[id];
   const el=document.createElement("div");
-  el.className="node"; el.dataset.band=n.band; el.dataset.id=n.id; el.id="n-"+n.id; el.tabIndex=0;
+  el.className="node"; el.dataset.band=n.stage; el.dataset.id=n.id; el.id="n-"+n.id; el.tabIndex=0;
   el.setAttribute("role","button");
   const gly=n.purity==="mutating"?"◆":"●";
   const sc=n.skills.length?`<span class="skillcount">${n.skills.length} skill${n.skills.length>1?"s":""}</span>`:"";
@@ -1926,7 +1895,6 @@ function drawIO(n){clearDynamic();(n.reads||[]).forEach(a=>spoke(n.id,a,"rd"));(
 
 /* ---- detail panel ---- */
 const panel=document.getElementById("panel"), scrim=document.getElementById("scrim");
-const bandNames={core:"Pure core",phase:"Projection phase",gate:"The gate system",seam:"Generation seam",growth:"Growth · generative loop",execute:"Execute · mutating",discovery:"Discovery & reopen"};
 let lastSel=null;
 function select(id,fromClick){
   const n=byId[id]; if(!n)return;
@@ -1934,7 +1902,7 @@ function select(id,fromClick){
   document.getElementById("n-"+id).classList.add("sel");
   clearArtPulse(); drawIO(n);
   const _stage=(SPEC.stages.find(s=>s.id===n.stage)||{}).name||n.stage;
-  document.getElementById("p-band").textContent=(bandNames[n.band]||n.band)+(_stage?` · ${_stage}`:"");
+  document.getElementById("p-band").textContent=_stage||"";
   document.getElementById("p-title").textContent=n.label;
   const _ci=CYCLE.indexOf(id);document.getElementById("p-pos").textContent=_ci>=0?(_ci+1)+" / "+CYCLE.length:"";
   document.getElementById("p-badges").innerHTML=
