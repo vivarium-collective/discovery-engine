@@ -253,6 +253,15 @@ def _summarize_hypotheses(inv_spec: dict, study_specs: list) -> str:
             exp = _fmt_expected(preds[0].get("expected")) if preds else "?"
             lines.append(f"  ▲{s['supports']} ▼{s['weakens']} ⊘{s['excludes']}  "
                          f"{h.get('id'):<28} {obs} {exp}   [{h.get('status', 'open')}]")
+            # E0.3: when arms exist, show each arm scored against ITS prediction, not pooled.
+            arm_rows = _hyp.per_arm_support(h, study_specs or [])
+            if any(a["arm"] for a in arm_rows):
+                lines.append("       per-arm (each arm vs its own prediction — not pooled):")
+                for a in arm_rows:
+                    label = ("baseline" if not a["arm"]
+                             else ", ".join(f"{k}={v}" for k, v in a["arm"].items()))
+                    mark = {_hyp.SUPPORTS: "▲", _hyp.WEAKENS: "▼"}.get(a["delta"], "·")
+                    lines.append(f"         {mark} [{label}] {a['observation']}")
     if anoms:
         lines.append("\nanomalies — observed outside all competing predictions (seed a new hypothesis):")
         for a in anoms:
