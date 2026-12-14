@@ -264,7 +264,8 @@ def investigate(ws_root, inv_slug, *, fill, budget=None, policy=None, gates=None
                 pol, actor=actor, consequence=f"generation:{o['kind']}",
                 target=o.get("request_id"),
                 rationale=f"{o['kind']} -> {o['outcome']}" + (f": {_reason}" if _reason else ""),
-                result=o.get("outcome")))
+                result=o.get("outcome"),
+                filler_provenance=o.get("filler_provenance")))   # I3.5: who filled + approved
             decisions += 1
             if o.get("outcome") == "applied":
                 applied_here += 1

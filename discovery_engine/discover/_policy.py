@@ -83,16 +83,23 @@ class AutonomyPolicy:
 
 
 def decision_record(policy: AutonomyPolicy, *, actor: str, consequence: str, target,
-                    rationale: str, result, input_hashes: Iterable[str] | None = None) -> dict:
+                    rationale: str, result, input_hashes: Iterable[str] | None = None,
+                    filler_provenance: dict | None = None) -> dict:
     """The per-decision provenance record the roadmap specifies:
     ``{policy_version, actor, input_hashes, target, consequence, rationale, result}``.
 
     Attached to each executed consequential action so the audit trail records *why* the
-    engine was allowed to run it, not just that it ran.
+    engine was allowed to run it, not just that it ran. I3.5: when a generated artifact was
+    applied, ``filler_provenance`` (who filled it + who approved, from
+    :func:`generation_apply.filler_provenance`) is carried too, so the content traces to its
+    filler and approver — not just ``actor``.
     """
-    return {"policy_version": policy.policy_version, "actor": actor,
-            "input_hashes": list(input_hashes or []), "target": target,
-            "consequence": consequence, "rationale": rationale, "result": result}
+    rec = {"policy_version": policy.policy_version, "actor": actor,
+           "input_hashes": list(input_hashes or []), "target": target,
+           "consequence": consequence, "rationale": rationale, "result": result}
+    if filler_provenance:
+        rec["filler_provenance"] = filler_provenance
+    return rec
 
 
 # --- bounded-run stop reasons ------------------------------------------------
