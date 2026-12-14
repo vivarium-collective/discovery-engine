@@ -209,6 +209,69 @@ def compose_and_validate_model(components: dict, wiring: list, ws_root=None) -> 
     return {"runnable": runnable, "issues": issues, "model": model}
 
 
+def validate_model_spec(spec: dict) -> dict:
+    """A well-formed ``model_spec/v1`` (the authored composite): a non-empty ``components``
+    map ``{name: dotted-path}`` and, when present, a ``wiring`` list of ``{source, target}``
+    edges. Raises ``ValueError`` otherwise. Returns the spec unchanged."""
+    if not isinstance(spec, dict):
+        raise ValueError("model_spec must be a mapping")
+    comps = spec.get("components")
+    if not isinstance(comps, dict) or not comps:
+        raise ValueError("model_spec/v1 needs a non-empty 'components' map {name: dotted-path}")
+    wiring = spec.get("wiring")
+    if wiring is not None and not isinstance(wiring, list):
+        raise ValueError("model_spec 'wiring' must be a list of {source, target} edges")
+    return spec
+
+
+def _smoke_fail_reason(smoke: dict) -> str:
+    if not smoke.get("ran"):
+        return "smoke run did not complete: " + str(smoke.get("error") or smoke.get("detail") or "no result")
+    if smoke.get("units_ok") is False:
+        return "runtime unit check failed: " + str(smoke.get("detail") or "")
+    if not smoke.get("conservation_ok"):
+        return "conservation check failed: " + str(smoke.get("detail") or "mass/quantity not conserved")
+    return "smoke run did not pass"
+
+
+def accept_model_spec(spec: dict, *, smoke_run=None, ws_root=None) -> dict:
+    """E2.1 (c): accept an authored ``model_spec/v1`` composite ONLY after it passes both the
+    static coupling gate AND a smoke run that checks units + conservation at runtime.
+
+    1. Static gate (:func:`compose_and_validate_model`): every component importable + a Process,
+       every wired port exists, wired units compatible. A failure → rejected with the issue kinds.
+    2. Runtime gate: when a ``smoke_run(spec) -> {ran, units_ok, conservation_ok, detail?}`` seam
+       is injected (the impure build-and-run, wired at the call site), the model is accepted iff
+       it ``ran`` and ``conservation_ok`` and ``units_ok`` is not False. A seam that raises is a
+       rejection, not a crash.
+
+    Without a ``smoke_run`` seam the model is NOT accepted — a static pass is necessary but not
+    sufficient (the Done-when requires a *passing run*). Returns
+    ``{accepted, static, smoke, reason}``. Pure gate over the injected seam."""
+    try:
+        validate_model_spec(spec)
+    except ValueError as e:
+        return {"accepted": False, "static": None, "smoke": None, "reason": f"invalid model_spec: {e}"}
+    static = compose_and_validate_model(spec.get("components") or {}, spec.get("wiring") or [], ws_root)
+    if not static["runnable"]:
+        kinds = ", ".join(sorted({i.get("kind", "?") for i in static["issues"]}))
+        return {"accepted": False, "static": static, "smoke": None,
+                "reason": f"static coupling gate failed: {kinds}"}
+    if smoke_run is None:
+        return {"accepted": False, "static": static, "smoke": None,
+                "reason": "static coupling OK — a smoke run is required to accept "
+                          "(units + conservation at runtime)"}
+    try:
+        smoke = smoke_run(spec) or {}
+    except Exception as e:  # noqa: BLE001 — a smoke-run fault is a rejection, never a crash
+        return {"accepted": False, "static": static,
+                "smoke": {"ran": False, "error": str(e)}, "reason": f"smoke run raised: {e}"}
+    ok = bool(smoke.get("ran") and smoke.get("units_ok", True) is not False and smoke.get("conservation_ok"))
+    return {"accepted": ok, "static": static, "smoke": smoke,
+            "reason": ("accepted: static coupling + passing smoke run (units + conservation)"
+                       if ok else _smoke_fail_reason(smoke))}
+
+
 def _contracts_of(model, ws_root):
     """Normalize register_model_version's ``model`` arg to (contracts, wiring, validation).
     Accepts a compose_and_validate_model result, or a single component (class/callable/path)."""
