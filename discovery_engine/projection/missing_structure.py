@@ -187,7 +187,9 @@ def graded_runs_without_finding(studies_by_slug: dict) -> list:
     study (the first uninterpreted test), as ``{study, test, run_id}``.
 
     A test is *interpreted* when some finding cites it (``evidence.from_test``) or cites the
-    run that computed it (``provenance.run_ids``). Only a PASS/FAIL code grade counts — an
+    run that computed it (``provenance.run_ids``) AND carries an authored ``statement`` — a
+    numbers-only finding SKELETON (E1.5, no statement) does NOT count, so the gap stays open
+    until the interpreting prose is written over it. Only a PASS/FAIL code grade counts — an
     ``unsettled`` / ``agent`` / ``needs_rerun`` outcome is not yet a verdict to interpret.
     Pure; reads declared fields only."""
     out: list = []
@@ -199,6 +201,8 @@ def graded_runs_without_finding(studies_by_slug: dict) -> list:
         for f in spec.get("findings") or []:
             if not isinstance(f, dict):
                 continue
+            if not (isinstance(f.get("statement"), str) and f["statement"].strip()):
+                continue                 # a numbers-only skeleton interprets nothing yet
             ev = f.get("evidence") if isinstance(f.get("evidence"), dict) else {}
             if ev.get("from_test"):
                 interpreted_tests.add(ev["from_test"])

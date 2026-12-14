@@ -189,6 +189,27 @@ def _gate_for(rkind: str, gates: GateConfig, *, resolved: bool) -> str:
     return gates.resolve(rkind)
 
 
+def _uninterpreted_skeleton(study_spec) -> dict | None:
+    """The first finding SKELETON (E1.5) still awaiting its statement — a finding that
+    carries the measured numbers (``evidence.from_test`` + ``observed``) but no authored
+    ``statement``. Returns ``{finding, observed, from_test}`` for the interpret_finding
+    context (so the filler writes prose onto it), or ``None`` when the study has none.
+    """
+    if not isinstance(study_spec, dict):
+        return None
+    for f in study_spec.get("findings") or []:
+        if not isinstance(f, dict):
+            continue
+        if isinstance(f.get("statement"), str) and f["statement"].strip():
+            continue                        # already interpreted
+        ev = f.get("evidence") if isinstance(f.get("evidence"), dict) else {}
+        fid = f.get("id") or f.get("name")
+        if fid and ev.get("from_test") and ev.get("observed") is not None:
+            return {"finding": str(fid), "observed": ev["observed"],
+                    "from_test": str(ev["from_test"])}
+    return None
+
+
 def generation_requests(opportunities, *, gates: GateConfig | None = None,
                         inv_spec: dict | None = None,
                         discrepancies: list | None = None,
@@ -233,6 +254,14 @@ def generation_requests(opportunities, *, gates: GateConfig | None = None,
             disc = disc_by_target.get(str(target))
             if disc is not None:
                 context["discrepancy"] = disc
+        # E1.5 (2/2): an interpret_finding request for a study carrying a numbers-only
+        # skeleton (a graded finding with no statement) names that skeleton + its measured
+        # value, so the filler authors the statement ONTO the existing finding (never a new
+        # one, never the numbers) and _apply_interpret_finding targets it by id.
+        if rkind == "interpret_finding" and studies:
+            sk = _uninterpreted_skeleton((studies or {}).get(str(target)))
+            if sk is not None:
+                context.update(sk)
         # Surface the target study's DECLARED model contract (ports/observables the model
         # actually declares) so the filler reasons from the real interface, not a guess.
         if studies:
