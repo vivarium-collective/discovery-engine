@@ -25,6 +25,11 @@ REUSE = "reuse"
 WRAP = "wrap"
 BUILD = "build"
 
+# E2.1: install tiers. A curated module installs automatically; anything else is
+# review-gated before the engine installs it.
+CURATED = "curated"
+ECOSYSTEM = "ecosystem"
+
 # Mechanism -> capability synonyms. A component *provides* a mechanism if any synonym
 # appears in its capability signature (composite name tokens + topic/concept + observables).
 # The framework ships NO domain vocabulary: a workspace supplies its own via
@@ -201,13 +206,18 @@ def ecosystem_catalog(index_path=None) -> list[dict]:
                 if not name:
                     continue
                 desc = comp.get("description") if isinstance(comp, dict) else ""
+                tags = {str(t).lower() for t in _as_list(repo.get("tags"))}
+                tier = CURATED if (repo.get("tier") == CURATED or "curated" in tags) else ECOSYSTEM
                 out.append({
                     "id": name, "composite": f"{pkg}::{name}", "source": "ecosystem",
                     "package": pkg, "kind": kind[:-1],
                     "capability": sorted(pkg_tokens | _tokens(name) | _tokens(desc)),
                     "observables": [], "fidelity": None, "fidelities": [],
                     "builds": [], "studies": [], "study": None, "resolves": False,
-                    "install_hint": pkg,
+                    # E2.1: the installable identity — dist is the distribution to install,
+                    # version pins it (None = unpinned/latest), tier gates auto-vs-review install.
+                    "install_hint": pkg, "dist": str(repo.get("dist") or pkg),
+                    "version": repo.get("version"), "tier": tier,
                 })
     return out
 
@@ -325,6 +335,61 @@ def search_components(request: dict, catalog: list[dict]) -> dict:
     return out
 
 
+def _dist_installed(dist: str) -> bool:
+    """Best-effort: is the distribution importable in this venv? Dist names hyphenate
+    (``viva-cobra``) while import names underscore (``viva_cobra``) — try both."""
+    if not dist:
+        return False
+    for name in (dist, dist.replace("-", "_")):
+        try:
+            if importlib.util.find_spec(name) is not None:
+                return True
+        except (ImportError, ValueError, ModuleNotFoundError):
+            continue
+    return False
+
+
+def acquire_descriptor(component: dict | None) -> dict | None:
+    """The installable ``{dist, component, version, tier}`` for a reusable catalog
+    component, or ``None`` for a LOCAL campaign composite (already in the workspace —
+    nothing to install). E2.1: makes a reuse/wrap route *applicable*, not just named."""
+    if not isinstance(component, dict) or component.get("source") != "ecosystem":
+        return None
+    dist = component.get("dist") or component.get("install_hint") or component.get("package")
+    if not dist:
+        return None
+    return {"dist": str(dist), "component": component.get("id"),
+            "version": component.get("version"),          # None = unpinned / latest
+            "tier": component.get("tier") or ECOSYSTEM}
+
+
+def acquisition_plan(routes: dict, *, installed=None) -> list[dict]:
+    """The DISTINCT distributions to install so the reuse/wrap ``routes`` apply.
+
+    One entry per dist: ``{dist, component, version, tier, installed, gate, mechanisms,
+    routes}``. ``gate`` is ``auto`` for a ``curated`` tier, ``review`` otherwise (the
+    engine installs a curated module itself; anything else waits for an operator OK).
+    ``installed`` flags a dist already importable (install is then a no-op). ``installed``
+    (the arg) overrides the importability probe — inject it in tests."""
+    probe = installed or _dist_installed
+    seen: dict[str, dict] = {}
+    for mech in sorted(routes):
+        acq = (routes[mech] or {}).get("acquire")
+        if not isinstance(acq, dict) or not acq.get("dist"):
+            continue
+        dist = acq["dist"]
+        entry = seen.get(dist)
+        if entry is None:
+            entry = {**acq, "installed": bool(probe(dist)),
+                     "gate": "auto" if acq.get("tier") == CURATED else "review",
+                     "mechanisms": [], "routes": []}
+            seen[dist] = entry
+        entry["mechanisms"].append(mech)
+        if routes[mech].get("route") not in entry["routes"]:
+            entry["routes"].append(routes[mech].get("route"))
+    return [seen[d] for d in sorted(seen)]
+
+
 def choose_acquisition_route(request: dict, catalog: list[dict]) -> dict:
     """Per mechanism, choose reuse / wrap / build.
 
@@ -332,6 +397,9 @@ def choose_acquisition_route(request: dict, catalog: list[dict]) -> dict:
     - **wrap**: a weak/partial match (match == 1) — an adapter around an existing
       component is needed (ports, units, step semantics).
     - **build**: no catalog component provides it — draft + implement a new module.
+
+    A reuse/wrap route whose component is an ecosystem module also carries a structured,
+    installable ``acquire`` descriptor (E2.1); a local-composite reuse has ``acquire: None``.
     """
     found = search_components(request, catalog)
     routes: dict[str, dict] = {}
@@ -340,10 +408,12 @@ def choose_acquisition_route(request: dict, catalog: list[dict]) -> dict:
         if hits and hits[0]["_match"] >= 2:
             c = hits[0]
             routes[mech] = {"route": REUSE, "component": c["composite"],
+                            "acquire": acquire_descriptor(c),
                             "rationale": f"strong catalog match ({c['id']}); pin and reuse"}
         elif hits:
             c = hits[0]
             routes[mech] = {"route": WRAP, "component": c["composite"],
+                            "acquire": acquire_descriptor(c),
                             "rationale": f"partial match ({c['id']}); wrap behind a shared "
                                          "observables/ports contract"}
         else:

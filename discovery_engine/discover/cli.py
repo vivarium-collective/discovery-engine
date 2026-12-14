@@ -358,6 +358,15 @@ def _summarize_model_build(request: dict, catalog: list, routes: dict, mv: dict)
         comp = (r["component"].split(".")[-1] if r.get("component") else "—")
         lines.append(f"    [{tag.get(r['route'], r['route'])}] {mech:<22} {comp}")
         lines.append(f"            {r['rationale']}")
+    from discovery_engine.phases.model_architect import acquisition_plan
+    plan = acquisition_plan(routes)
+    if plan:
+        lines.append("  install plan (E2.1):")
+        for e in plan:
+            ver = f"=={e['version']}" if e.get("version") else " (unpinned)"
+            state = "already installed" if e["installed"] else f"install [{e['gate']}]"
+            lines.append(f"    {e['dist']}{ver}  — {state}  · {e['tier']}"
+                         f"  · {len(e['mechanisms'])} mechanism(s)")
     issues = _mod_coupling_issues(routes, catalog)
     lines.append("  coupling validation: OK" if not issues else "  coupling checks:")
     for i in issues:
