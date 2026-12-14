@@ -1,3 +1,4 @@
+<meta charset="utf-8">
 <title>Discovery Engine Map</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <meta name="description" content="An interactive map of the discovery-engine 0.11.0 cycle: stages, functions, skills, and the flow into investigations, studies, and models.">
@@ -47,7 +48,8 @@ a{color:var(--accent)}
 h1{font-size:1.2rem;font-weight:800;letter-spacing:-.02em;margin:0;text-wrap:balance}
 .sub{color:var(--muted);font-size:.82rem;margin:.25rem 0 0;line-height:1.4}
 .stages-nav{display:flex;flex-wrap:wrap;align-items:center;gap:5px 3px;margin:.45rem 0 .1rem}
-.stagebtn{border:1px solid var(--line);background:var(--surface);color:var(--ink);font:inherit;font-size:.92rem;font-weight:800;padding:4px 12px;border-radius:8px;cursor:pointer;letter-spacing:.01em;transition:background .12s,border-color .12s,color .12s}
+.stagebtn{border:1px solid var(--line);background:var(--surface);color:var(--ink);font:inherit;font-size:.92rem;font-weight:800;padding:4px 12px;border-radius:8px;cursor:pointer;letter-spacing:.01em;transition:background .12s,border-color .12s,color .12s,box-shadow .12s}
+.stagebtn.cur{border-color:var(--accent);color:var(--accent);box-shadow:inset 0 -3px 0 var(--accent)}
 .stagebtn:hover{border-color:var(--accent);color:var(--accent)}
 .stagebtn[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:#fff}
 .stage-arrow{color:var(--faint);font-weight:800;padding:0 1px;user-select:none}
@@ -93,9 +95,16 @@ header.top{padding-block:10px 6px;position:relative}
 .iconbtn[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:#fff}
 
 /* stage / ring */
-#stagewrap{position:relative;margin:14px 0 26px;overflow:hidden}
-.stage{position:relative;transform-origin:top left;transition:transform .12s ease}
+#stagewrap{position:relative;margin:14px 0 26px;overflow:auto}
+.stage{position:relative;transform-origin:top left;transition:transform .16s ease, opacity .17s ease}
 .stage.stacked{transform:none!important}
+.lodctl{display:inline-flex;align-items:center;gap:8px;margin-right:4px}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:9px;overflow:hidden;background:var(--surface)}
+.segbtn{border:0;background:transparent;color:var(--muted);font-size:.74rem;font-weight:700;
+  padding:5px 13px;cursor:pointer;border-right:1px solid var(--line);white-space:nowrap;transition:background .12s,color .12s}
+.segbtn:last-child{border-right:0}
+.segbtn:hover{background:color-mix(in srgb,var(--accent) 9%,transparent);color:var(--ink)}
+.segbtn[aria-pressed="true"]{background:var(--accent);color:#fff}
 .zoomctl{display:inline-flex;align-items:center;gap:6px}
 .zoomctl .zlbl{font-size:.64rem;letter-spacing:.09em;text-transform:uppercase;color:var(--faint);font-weight:700}
 .zoomctl input[type=range]{width:104px;accent-color:var(--accent);cursor:pointer}
@@ -143,6 +152,35 @@ header.top{padding-block:10px 6px;position:relative}
 .node.dim{opacity:.2;filter:saturate(.5)}
 .node.sel{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent),var(--shadow)}
 .node.hl{border-color:var(--warn);box-shadow:0 0 0 2px var(--warn)}
+
+/* ---- stage-overview cards (the zoomed-out level): one big card per public stage ---- */
+.scard{position:absolute;z-index:3;transform:translate(-50%,-50%);width:216px;
+  background:var(--surface);border:2px solid var(--line);border-radius:15px;
+  padding:14px 16px 13px;cursor:pointer;box-shadow:var(--shadow);
+  transition:box-shadow .12s,opacity .18s,border-color .12s}
+.scard:hover{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent),var(--shadow)}
+.scard:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.scard .snum{font-size:.62rem;font-weight:800;color:var(--faint);letter-spacing:.12em}
+.scard .snl{font-weight:800;font-size:1.16rem;letter-spacing:-.01em;line-height:1.14;margin-top:2px}
+.scard .scount{font-size:.72rem;color:var(--muted);margin-top:5px}
+.scard .smeaning{font-size:.66rem;color:var(--faint);margin-top:4px;line-height:1.35;
+  display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.scard .sio{display:flex;gap:5px;flex-wrap:wrap;margin-top:9px}
+.scard .siochip{font-size:.57rem;font-weight:700;border-radius:4px;padding:1px 6px;border:1px solid var(--hair);white-space:nowrap}
+.scard .siochip.rd{color:var(--muted)}
+.scard .siochip.wr{color:var(--warn);border-color:color-mix(in srgb,var(--warn) 55%,var(--hair))}
+.scard[data-band="question"]{background:var(--b-question)}
+.scard[data-band="hypothesize"]{background:var(--b-hypothesize)}
+.scard[data-band="model"]{background:var(--b-model)}
+.scard[data-band="experiment"]{background:var(--b-experiment)}
+.scard[data-band="evaluate"]{background:var(--b-evaluate)}
+.scard[data-band="synthesize"]{background:var(--b-synthesize)}
+.scard.dim{opacity:.28;filter:saturate(.6)}
+.scard.sel{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent),var(--shadow)}
+/* which card set shows at which level */
+.stage.lvl-stages .node{display:none}
+.stage:not(.lvl-stages) .scard{display:none}
+.stage.stacked .scard{position:static;transform:none;width:auto;margin-bottom:9px}
 
 /* legend */
 .legend{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:.72rem;color:var(--muted);
@@ -246,6 +284,12 @@ footer{color:var(--faint);font-size:.72rem;text-align:center;padding:4px 0 26px;
       <div class="search"><span style="color:var(--faint);font-size:.8rem">⌕</span><input id="q" placeholder="Search stages, functions, skills…" aria-label="Search" autocomplete="off"></div>
       <button class="iconbtn" id="play" aria-pressed="false">▶ Play the cycle</button>
       <button class="iconbtn" id="theme" title="Toggle theme">◐ Theme</button>
+      <div class="lodctl" role="group" aria-label="Level of detail">
+        <div class="seg" id="lod">
+          <button class="segbtn" data-lvl="0" title="The 6 stages">Overview</button>
+          <button class="segbtn" data-lvl="1" title="The coherent 23-step cycle">Detail</button>
+        </div>
+      </div>
       <div class="zoomctl"><span class="zlbl">Zoom</span>
         <button class="zbtn" id="zoomout" aria-label="Zoom out">−</button>
         <input type="range" id="zoom" min="0.4" max="1.3" step="0.05" value="1" aria-label="Zoom level">
@@ -1683,6 +1727,24 @@ const FRONTIER  = SPEC.frontier_items;
 const byId = Object.fromEntries(NODES.map(n=>[n.id,n]));
 const esc = s => s.replace(/[&<>]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]));
 
+/* Two granularities over the SAME cycle. Overview = the 6 public stages (one card each);
+   Detail = the coherent 23-step execution loop (the real flow — which interleaves stages, so
+   it is shown as one ring with each step colored by its stage, NOT chopped into blocks). The
+   persistent stage strip up top is the always-visible high-level map at both levels.
+   Stage-card element ids are namespaced ("stg-…") so they never collide with a node id of the
+   same name (e.g. the "evaluate" stage vs the "evaluate" compare_hypotheses node). */
+let LEVEL = 0;                                            // 0 = Overview (6 stages) · 1 = Detail (23 steps)
+const STAGE_IDS = (SPEC.stages||[]).map(s=>s.id);
+const stageById = Object.fromEntries((SPEC.stages||[]).map(s=>[s.id,s]));
+const artShort  = {investigation:"inv", study:"study", runs:"runs.db", modelversions:"models"};
+function activeIds(){ return LEVEL===0 ? STAGE_IDS.map(s=>"stg-"+s) : CYCLE; }
+function stageIO(sid){
+  const r=new Set(), w=new Set();
+  ((stageById[sid]||{}).nodes||[]).forEach(nid=>{const n=byId[nid]; if(!n)return;
+    (n.reads||[]).forEach(a=>r.add(a)); (n.writes||[]).forEach(a=>w.add(a));});
+  return {r:[...r], w:[...w]};
+}
+
 /* exact investigation.yaml / study.yaml / runs.db fields each stage reads (r) & writes (w),
    verified against discovery-engine 0.11.0 HEAD fc06009. keys: inv=investigation.yaml, study=study.yaml, runs=runs.db */
 const IO = {
@@ -1756,28 +1818,58 @@ CYCLE.forEach(id=>{
   stage.appendChild(el);
 });
 
+/* ---- stage-overview cards: one big card per public stage (the zoomed-out level) ---- */
+(SPEC.stages||[]).forEach((s,i)=>{
+  const io=stageIO(s.id);
+  const chips=io.w.map(a=>`<span class="siochip wr">writes ${esc(artShort[a]||a)}</span>`).join("")
+            + io.r.map(a=>`<span class="siochip rd">reads ${esc(artShort[a]||a)}</span>`).join("");
+  const nStep=((s.nodes)||[]).length;
+  const el=document.createElement("div");
+  el.className="scard"; el.dataset.band=s.id; el.dataset.stage=s.id; el.id="n-stg-"+s.id; el.tabIndex=0;
+  el.setAttribute("role","button");
+  el.setAttribute("aria-label",`${s.name} stage — ${nStep} steps. Open the detailed cycle, highlighted here.`);
+  el.innerHTML=`<div class="snum">STAGE ${i+1}</div><div class="snl">${esc(s.name)}</div>
+    <div class="scount">${nStep} function step${nStep!==1?"s":""}</div>
+    ${s.meaning?`<div class="smeaning">${esc(s.meaning)}</div>`:``}
+    <div class="sio">${chips}</div>`;
+  // click a stage overview card → select it + open its side panel (STAYS in Overview). The
+  // selection persists, so switching to Detail then highlights this stage's steps.
+  el.addEventListener("click",()=>selectStage(s.id));
+  el.addEventListener("keydown",e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();selectStage(s.id);}});
+  stage.appendChild(el);
+});
+
 /* ---- racetrack layout ---- */
 let stacked=false;
 function rectOf(el){const r=el.getBoundingClientRect(),s=stage.getBoundingClientRect();
   const x=(r.left-s.left)/Z, y=(r.top-s.top)/Z, w=r.width/Z, h=r.height/Z;
   return{x,y,w,h,cx:x+w/2,cy:y+h/2};}
 function applyFit(){
-  if(stacked){stage.style.transform="";stagewrap.style.height="";Z=1;return;}
+  if(stacked){stage.style.transform="";stage.style.margin="";stagewrap.style.height="";Z=1;return;}
   const reserve=(legendEl?legendEl.offsetHeight:0)+(footerEl?footerEl.offsetHeight:0)+44;
   const top=stagewrap.getBoundingClientRect().top;
-  const availH=Math.max(300, window.innerHeight - top - reserve);
+  const availH=Math.max(320, window.innerHeight - top - reserve);
   const containerW=stagewrap.clientWidth;
-  // Fit on BOTH axes: the virtual canvas (naturalW) is widened in layout() so cards
-  // never overlap, so when it exceeds the container we must scale to fit the width too.
-  const fitH=naturalH ? availH/naturalH : 1;
-  const fitW=naturalW ? containerW/naturalW : 1;
-  const fit=Math.min(1, fitH, fitW);
+  // Fit on BOTH axes by default; when the user zooms past fit, the stage grows beyond the
+  // viewport and #stagewrap becomes a SCROLL window — the margins extend the scrollable area
+  // to the scaled size, and we scroll so the selected step stays centred (zoom toward it),
+  // instead of the old top-left-pinned transform that hid the rest of the cycle.
+  const fit=Math.min(1, naturalH?availH/naturalH:1, naturalW?containerW/naturalW:1);
   const z=(userZoom==null)?fit:userZoom;
   Z=z;
-  // origin is top-left, so centre the scaled stage within the container by hand.
-  const offsetX=Math.max(0,(containerW - (naturalW||containerW)*z)/2);
-  stage.style.transform="translateX("+offsetX+"px) scale("+z+")";
-  stagewrap.style.height=(naturalH*z)+"px";
+  const scaledW=naturalW*z, scaledH=naturalH*z;
+  stage.style.transformOrigin="0 0";
+  stage.style.transform="scale("+z+")";
+  const mL = scaledW<containerW ? (containerW-scaledW)/2 : 0;   // centre when it fits
+  const mT = scaledH<availH ? (availH-scaledH)/2 : 0;
+  stage.style.marginLeft=mL+"px"; stage.style.marginTop=mT+"px";
+  stage.style.marginRight=Math.max(0,naturalW*(z-1))+"px";      // extend scroll area to scaled size
+  stage.style.marginBottom=Math.max(0,naturalH*(z-1))+"px";
+  stagewrap.style.height=availH+"px";
+  if(userZoom!=null && lastSel && POS[lastSel]){               // zoom toward the selected step
+    stagewrap.scrollLeft = mL + POS[lastSel].x*z - containerW/2;
+    stagewrap.scrollTop  = mT + POS[lastSel].y*z - availH/2;
+  }
   const zi=document.getElementById("zoom"); if(zi) zi.value=z.toFixed(2);
   const fb=document.getElementById("fit"); if(fb) fb.setAttribute("aria-pressed",String(userZoom==null));
 }
@@ -1794,46 +1886,45 @@ function layout(){
   stacked = containerW < 760;
   stage.classList.toggle("stacked",stacked);
   if(stacked){stage.style.height="";stage.style.width="";naturalW=0;svg.removeAttribute("viewBox");drawBase();applyFit();return;}
-  const cardW=176, gutter=20, hGap=28;      // hGap: minimum clear space between adjacent horizontal cards
-  const topY=58, rowGap=132;
-  // Adaptive racetrack: the loop is laid out clockwise around the perimeter for ANY node
-  // count. Horizontal rows carry the bulk; the two vertical sides take a capped few, split
-  // evenly so the ring always closes (no hardcoded 19 — new nodes just redistribute).
-  const N=CYCLE.length;
-  const nV=Math.min(5,Math.max(1,Math.round((N-6)/4)));   // nodes per vertical side
-  const nRight=nV, nLeft=nV, rem=N-nRight-nLeft;
-  const nTop=Math.ceil(rem/2), nBottom=rem-nTop;
-  // Widen the virtual canvas so the busier horizontal row never overlaps: the step between
-  // card CENTRES must be >= cardW+hGap. When the container is narrower than that, we lay out
-  // on the wider virtual width and applyFit() scales the whole stage down to fit. (Previously
-  // the row was crammed into the container width, so 7 top-row cards overlapped at any desktop
-  // size, which also made the perimeter arrows cross and read backwards.)
-  const maxRow=Math.max(nTop,nBottom);
-  const minSpan=(cardW+hGap)*Math.max(0,maxRow-1);
-  const W=Math.max(containerW, cardW+2*gutter+minSpan);
-  naturalW=W;
-  const xL=cardW/2+gutter, xR=W-cardW/2-gutter;
-  const bottomY=topY+Math.max(5,nV+1)*rowGap;             // tall enough that cards never crowd
-  const H=bottomY+58;
-  naturalH=H;
-  stage.style.width=W+"px";
-  stage.style.height=H+"px";
-  // top row: left→right
-  const top=CYCLE.slice(0,nTop);
-  top.forEach((id,i)=>place(id, xL+(xR-xL)*(nTop>1?i/(nTop-1):0.5), topY));
-  // right column: top→bottom, aligned x=xR
-  const right=CYCLE.slice(nTop,nTop+nRight);
-  right.forEach((id,j)=>place(id, xR, topY+(bottomY-topY)*(j+1)/(nRight+1)));
-  // bottom row: right→left, y=bottomY
-  const bottom=CYCLE.slice(nTop+nRight,nTop+nRight+nBottom);
-  bottom.forEach((id,k)=>place(id, xR-(xR-xL)*(nBottom>1?k/(nBottom-1):0), bottomY));
-  // left column: bottom→top, aligned x=xL
-  const left=CYCLE.slice(nTop+nRight+nBottom);
-  left.forEach((id,m)=>place(id, xL, bottomY-(bottomY-topY)*(m+1)/(nLeft+1)));
-  // hub centered
-  const hw=Math.min(380,(xR-xL)-2*cardW-10);
-  hub.style.left=((xL+xR)/2 - hw/2)+"px"; hub.style.top=(topY+(bottomY-topY)/2-92)+"px";
-  hub.style.width=hw+"px"; hub.style.transform="none";
+  const IDS=activeIds();
+  let W,H;
+  if(LEVEL===0){
+    // Overview: the 6 public stages — 3 across the top (L→R), 3 across the bottom (R→L), the
+    // engine-core hub between. A clean two-row loop; the big cards never crowd a vertical side.
+    const cardW=216, gutter=20, hGap=30, per=3, topY=120, bottomY=540;
+    W=Math.max(containerW, cardW+2*gutter+(cardW+hGap)*(per-1)); naturalW=W;
+    H=bottomY+112; naturalH=H;
+    const xL=cardW/2+gutter, xR=W-cardW/2-gutter;
+    stage.style.width=W+"px"; stage.style.height=H+"px";
+    IDS.slice(0,per).forEach((id,i)=>place(id, xL+(xR-xL)*(i/(per-1)), topY));
+    IDS.slice(per).forEach((id,i)=>place(id, xR-(xR-xL)*(i/(per-1)), bottomY));
+    const hw=Math.min(380,Math.max(300,W-120));
+    hub.style.left=((xL+xR)/2-hw/2)+"px"; hub.style.top=((topY+bottomY)/2-92)+"px";
+    hub.style.width=hw+"px"; hub.style.transform="none";
+  } else {
+    // Detail: the coherent 23-step execution loop. Adaptive racetrack, clockwise around the
+    // perimeter for ANY node count; horizontal rows carry the bulk, the two vertical sides a
+    // capped few, split evenly so the ring always closes. Steps are colored by their stage.
+    const cardW=176, gutter=20, hGap=28, topY=58, rowGap=132;
+    const N=IDS.length;
+    const nV=Math.min(5,Math.max(1,Math.round((N-6)/4)));
+    const nRight=nV, nLeft=nV, rem=N-nRight-nLeft;
+    const nTop=Math.ceil(rem/2), nBottom=rem-nTop;
+    const maxRow=Math.max(nTop,nBottom);
+    const minSpan=(cardW+hGap)*Math.max(0,maxRow-1);
+    W=Math.max(containerW, cardW+2*gutter+minSpan); naturalW=W;
+    const xL=cardW/2+gutter, xR=W-cardW/2-gutter;
+    const bottomY=topY+Math.max(5,nV+1)*rowGap;
+    H=bottomY+58; naturalH=H;
+    stage.style.width=W+"px"; stage.style.height=H+"px";
+    IDS.slice(0,nTop).forEach((id,i)=>place(id, xL+(xR-xL)*(nTop>1?i/(nTop-1):0.5), topY));
+    IDS.slice(nTop,nTop+nRight).forEach((id,j)=>place(id, xR, topY+(bottomY-topY)*(j+1)/(nRight+1)));
+    IDS.slice(nTop+nRight,nTop+nRight+nBottom).forEach((id,k)=>place(id, xR-(xR-xL)*(nBottom>1?k/(nBottom-1):0), bottomY));
+    IDS.slice(nTop+nRight+nBottom).forEach((id,m)=>place(id, xL, bottomY-(bottomY-topY)*(m+1)/(nLeft+1)));
+    const hw=Math.min(380,(xR-xL)-2*cardW-10);
+    hub.style.left=((xL+xR)/2-hw/2)+"px"; hub.style.top=(topY+(bottomY-topY)/2-92)+"px";
+    hub.style.width=hw+"px"; hub.style.transform="none";
+  }
   svg.setAttribute("width",W); svg.setAttribute("height",H); svg.setAttribute("viewBox",`0 0 ${W} ${H}`);
   applyFit();                 // set the final zoom Z + transform BEFORE drawing SVG,
   drawBase();                 // so rectOf() recovers natural coords with the correct Z
@@ -1854,7 +1945,7 @@ function drawBase(){
   [...svg.querySelectorAll("path.base")].forEach(p=>p.remove());
   if(stacked)return;
   const frag=document.createDocumentFragment();
-  const order=CYCLE.concat([CYCLE[0]]); // close the loop
+  const ids=activeIds(); const order=ids.concat([ids[0]]); // close the loop
   const gap=6;
   for(let i=0;i<order.length-1;i++){
     const A=natRect(order[i]), B=natRect(order[i+1]);
@@ -1900,6 +1991,8 @@ function select(id,fromClick){
   const n=byId[id]; if(!n)return;
   document.querySelectorAll(".node").forEach(e=>e.classList.remove("sel"));
   document.getElementById("n-"+id).classList.add("sel");
+  // persistent stage map: mark which of the 6 stages this step belongs to ("you are here")
+  document.querySelectorAll(".stagebtn").forEach(b=>b.classList.toggle("cur", b.dataset.stage===n.stage));
   clearArtPulse(); drawIO(n);
   const _stage=(SPEC.stages.find(s=>s.id===n.stage)||{}).name||n.stage;
   document.getElementById("p-band").textContent=_stage||"";
@@ -1950,6 +2043,7 @@ function select(id,fromClick){
 }
 function closePanel(){panel.classList.remove("open");scrim.classList.remove("on");
   document.querySelectorAll(".node").forEach(e=>e.classList.remove("sel"));
+  document.querySelectorAll(".stagebtn.cur").forEach(b=>b.classList.remove("cur"));
   clearDynamic();clearArtPulse();lastSel=null;
   if(location.hash)history.replaceState(null,"",location.pathname+location.search);}
 document.getElementById("p-close").addEventListener("click",closePanel);
@@ -2020,12 +2114,38 @@ document.getElementById("clear").addEventListener("click",()=>{
 });
 
 /* ---- stage buttons: the six public stages, each highlights its own cycle nodes ---- */
+// The side panel for a whole stage (shown when you select a stage in Overview — it does NOT
+// switch to Detail; the selection just persists, so switching to Detail then highlights its steps).
+function openStagePanel(sid){
+  const s=stageById[sid]; if(!s)return;
+  const idx=STAGE_IDS.indexOf(sid);
+  document.getElementById("p-band").textContent="Stage "+(idx+1);
+  document.getElementById("p-title").textContent=s.name;
+  document.getElementById("p-pos").textContent=(idx+1)+" / "+STAGE_IDS.length;
+  document.getElementById("p-badges").innerHTML=`<span class="badge">${(s.nodes||[]).length} function steps</span>`;
+  const io=stageIO(sid);
+  let h=`<p>${esc(s.meaning||s.public||"")}</p>`;
+  h+=`<h3>Function steps</h3>`+(s.nodes||[]).map(nid=>{const n=byId[nid];
+      return n?`<div class="fn">${esc(n.label)} <span class="mod">· ${esc(n.fns[0][0])}</span></div>`:"";}).join("");
+  if(io.r.length||io.w.length){
+    h+=`<h3>Flow to the engine core</h3><div>`;
+    io.r.forEach(a=>{if(ARTIFACTS[a])h+=`<span class="artref rd">reads ${esc(ARTIFACTS[a].label)}</span>`;});
+    io.w.forEach(a=>{if(ARTIFACTS[a])h+=`<span class="artref wr">writes ${esc(ARTIFACTS[a].label)}</span>`;});
+    h+=`</div>`;
+  }
+  h+=`<p style="margin-top:14px;color:var(--faint);font-size:.8rem">Switch to <b>Detail</b> to see these steps highlighted in the cycle.</p>`;
+  document.getElementById("p-body").innerHTML=h;
+  clearDynamic(); lastSel=null;     // a stage panel, not a node
+  panel.classList.add("open"); scrim.classList.add("on");
+}
 function selectStage(id){
   const was=stageSel;
   active.prov.clear();active.grade.clear();active.purity.clear();writesArt=null;
   document.querySelectorAll(".pill").forEach(p=>p.setAttribute("aria-pressed","false"));
   stageSel=(was===id)?null:id;
-  document.querySelectorAll(".stagebtn").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.stage===stageSel)));
+  document.querySelectorAll(".stagebtn").forEach(b=>{b.setAttribute("aria-pressed",String(b.dataset.stage===stageSel));b.classList.toggle("cur",b.dataset.stage===stageSel);});
+  document.querySelectorAll(".scard").forEach(c=>c.classList.toggle("sel", c.dataset.stage===stageSel));
+  if(stageSel) openStagePanel(stageSel); else closePanel();
   // Show WHY these nodes belong to the stage: its plain-English meaning + the function
   // nodes it maps to, so clicking a high-level stage explains its connection to the cycle.
   const cap=document.getElementById("stageCap");
@@ -2094,6 +2214,25 @@ zoomEl.addEventListener("input",()=>{userZoom=parseFloat(zoomEl.value);applyFit(
 document.getElementById("fit").addEventListener("click",()=>{userZoom=null;applyFit();});
 document.getElementById("zoomin").addEventListener("click",()=>{userZoom=Math.min(1.3,(userZoom==null?Z:userZoom)+0.1);applyFit();});
 document.getElementById("zoomout").addEventListener("click",()=>{userZoom=Math.max(0.4,(userZoom==null?Z:userZoom)-0.1);applyFit();});
+/* ---- Overview ⇄ Detail (the level-of-detail), crossfading for continuity ---- */
+function syncLodUI(){ document.querySelectorAll("#lod .segbtn").forEach(b=>
+  b.setAttribute("aria-pressed", String(parseInt(b.dataset.lvl,10)===LEVEL))); }
+function setLevel(l){
+  const next=Math.max(0,Math.min(1,l|0));
+  if(next===LEVEL){ userZoom=null; applyFit(); return; }
+  LEVEL=next;
+  stage.classList.toggle("lvl-stages", LEVEL===0);
+  userZoom=null;
+  if(LEVEL===0 && typeof closePanel==="function") closePanel();
+  stage.style.opacity="0.2";
+  layout();
+  requestAnimationFrame(()=>{ stage.style.opacity="1"; });
+  syncLodUI();
+}
+document.querySelectorAll("#lod .segbtn").forEach(b=>
+  b.addEventListener("click",()=>setLevel(parseInt(b.dataset.lvl,10)||0)));
+stage.classList.toggle("lvl-stages", LEVEL===0);
+syncLodUI();
 /* small contextual popovers: click a label (Provenance / Grade / …) for a brief explainer */
 const POPS={
  intro:["The map","A clickable map of the <b>discovery-engine</b> cycle — the loop runs clockwise around the <b>engine core</b> (the four files it reads &amp; writes). <b>Click any stage</b> for its functions, skills, I/O and the exact YAML fields it touches. Use <b>Play</b>, <b>Zoom / Fit</b> and <b>Theme</b> above."],
