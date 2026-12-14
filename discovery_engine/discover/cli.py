@@ -378,6 +378,50 @@ def _mod_coupling_issues(routes, catalog):
     from discovery_engine.phases.model_architect import validate_coupling
     return validate_coupling(routes, catalog)
 
+
+def _acquire_installer(ws):
+    """The install seam for ``discover acquire`` — a SUBPROCESS to the workbench CLI
+    (``vivarium-workbench mcp call install_module``), never a Python import: the engine
+    must not import the workbench (the dependency direction is one-way). Returns
+    ``(install, curated)``; ``curated`` is ``None`` so the auto/review gate stays the
+    plan's tier here, while the workbench's installer remains the authoritative curated
+    gate (it refuses a non-curated dist). ``(None, None)`` when the CLI is not on PATH →
+    `discover acquire` degrades to plan-only. Override the command with ``$VIVA_INSTALL_CMD``
+    (receives the dist as its final argument)."""
+    import os
+    import shlex
+    import shutil
+
+    override = os.environ.get("VIVA_INSTALL_CMD")
+    if override:
+        base = shlex.split(override)
+    else:
+        exe = shutil.which("vivarium-workbench") or shutil.which("vwb")
+        if exe is None:
+            return None, None
+        base = [exe, "mcp", "call", "install_module"]
+
+    def install(dist, _version):
+        import json
+        import subprocess
+        cmd = (base + [dist]) if override else (base + [f"name={dist}", "--workspace", str(ws)])
+        try:
+            p = subprocess.run(cmd, capture_output=True, text=True, timeout=900, check=False)
+        except Exception as e:  # noqa: BLE001 — a spawn failure is an install failure
+            return {"ok": False, "error": f"install subprocess failed: {e}"}
+        if p.returncode != 0:
+            return {"ok": False, "error": (p.stderr or p.stdout or "").strip()[-400:] or "nonzero exit"}
+        for line in reversed((p.stdout or "").strip().splitlines()):   # the tool prints a JSON line
+            try:
+                out = json.loads(line)
+                if isinstance(out, dict):
+                    return out
+            except ValueError:
+                continue
+        return {"ok": True}
+
+    return install, None
+
 def _summarize_evaluation(cmp: dict, dmap: list) -> str:
     """Render a Cycle N+1 Phase F evaluation: per-study claim verdicts + disagreements."""
     lines = ["claim evaluation (support gated by evidence integrity)"]
@@ -740,6 +784,16 @@ def main(argv: list[str] | None = None) -> int:
                          help="a required mechanism (repeatable), e.g. --mechanism exchange --mechanism adhesion")
     p_build.add_argument("--observable", action="append", default=[], help="a required observable (repeatable)")
     p_build.add_argument("--question", default="Q", help="question id for the ModelBuildRequest")
+
+    p_acq = sub.add_parser("acquire",
+                           help="E2.1: apply the investigation's acquisition plan — install the "
+                                "auto-gated (curated) modules its studies' required_mechanisms reuse, "
+                                "queue the rest for review, and refresh the catalog. Installs via the "
+                                "workbench's curated installer when importable")
+    p_acq.add_argument("investigation", help="investigation slug")
+    p_acq.add_argument("--dry-run", action="store_true",
+                       help="show the plan + the auto/review gate without installing")
+    p_acq.add_argument("--json", action="store_true", help="emit the plan/report as JSON")
 
     p_eval = sub.add_parser("evaluate",
                             help="Cycle N+1 Phase F: promote or reject claims — per-study hypothesis comparison with claim verdicts gated by evidence integrity, plus the model-disagreement map")
@@ -1978,6 +2032,54 @@ def main(argv: list[str] | None = None) -> int:
         _, inv_spec, _studies = load_cycle_inputs(ws, args.investigation)
         design = _ed.design_discriminating_study(inv_spec, args.study, args.require_control or None)
         print(_summarize_design(design, args.study))
+        return 0
+
+    if args.cmd == "acquire":
+        import json as _json
+        from discovery_engine.phases import model_architect as _ma
+        _, inv_spec, studies = load_cycle_inputs(ws, args.investigation)
+        catalog = _ma.build_catalog(studies)
+        mechs = sorted({m for s in studies.values() if isinstance(s, dict)
+                        for m in (s.get("required_mechanisms") or [])})
+        if not mechs:
+            print("no required_mechanisms declared on any member study — nothing to acquire")
+            return 0
+        routes = _ma.choose_acquisition_route(
+            _ma.ModelBuildRequest(question_id=args.investigation, required_mechanisms=mechs), catalog)
+        install, curated = _acquire_installer(ws)
+        plan = _ma.acquisition_plan(routes)
+        if not plan:
+            print("acquisition plan is empty — every reuse is a local composite or a build (nothing to install)")
+            return 0
+        # re-gate the display against the authoritative curated set when available
+        for e in plan:
+            e["gate"] = _ma._install_gate(e, curated) if curated is not None else e["gate"]
+        if args.dry_run or install is None:
+            if install is None and not args.dry_run:
+                print("vivarium-workbench not importable here — showing the plan only "
+                      "(install the curated modules via the workbench):")
+            if args.json:
+                print(_json.dumps({"investigation": args.investigation, "plan": plan}, default=str))
+            else:
+                for e in plan:
+                    ver = f"=={e['version']}" if e.get("version") else ""
+                    print(f"  {e['dist']}{ver}  [{e['gate']}]  installed={e['installed']}  "
+                          f"· {e['tier']} · {len(e['mechanisms'])} mechanism(s)")
+            return 0
+        report = _ma.apply_acquisition_plan(
+            plan, install=install, refresh=_ma.refresh_ecosystem_index, curated=curated)
+        if args.json:
+            print(_json.dumps(report, default=str))
+        else:
+            for e in report["installed"]:
+                print(f"  installed {e['dist']}" + (f"=={e['version']}" if e.get("version") else ""))
+            for d in report["already"]:
+                print(f"  already installed: {d}")
+            for q in report["queued_for_review"]:
+                print(f"  review needed: {q['dist']} ({q['tier']}) — {len(q['mechanisms'])} mechanism(s)")
+            for f in report["failed"]:
+                print(f"  FAILED {f['dist']}: {f['error']}")
+            print(f"  catalog refreshed: {report['refreshed']}")
         return 0
 
     if args.cmd == "build-model":

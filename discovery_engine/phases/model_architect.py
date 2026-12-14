@@ -390,6 +390,65 @@ def acquisition_plan(routes: dict, *, installed=None) -> list[dict]:
     return [seen[d] for d in sorted(seen)]
 
 
+def _install_gate(entry: dict, curated) -> str:
+    """auto vs review for a plan entry. ``curated`` (a set/predicate of curated dists,
+    injected from the workbench's curated set) is authoritative when given — in it →
+    auto, else review; absent, the entry's own tier-derived ``gate`` is used."""
+    dist = entry.get("dist")
+    if curated is not None:
+        is_cur = (dist in curated) if not callable(curated) else bool(curated(dist))
+        return "auto" if is_cur else "review"
+    return entry.get("gate", "review")
+
+
+def apply_acquisition_plan(plan: list[dict], *, install, refresh=None, curated=None) -> dict:
+    """Apply an :func:`acquisition_plan` — install the auto-gated, not-yet-installed
+    distributions, queue the rest for review, and refresh the catalog once if anything
+    installed. E2.1 (b): the engine orchestrates; the impure work lives in injected seams,
+    exactly like the filler and the CLI-verb applier, so the engine imports no installer.
+
+    - ``install(dist, version) -> {ok: bool, ...}`` — the installer seam (the workbench's
+      ``tool_install_module`` in the real path; a stub in tests). ``ok`` false → recorded
+      as a failure with its error, never silently skipped.
+    - ``refresh() -> Any`` — refresh the local catalog from installed distributions; called
+      ONCE after ≥1 successful install (a refresh fault is caught → ``refreshed: False``).
+    - ``curated`` — optional authoritative curated set/predicate; see :func:`_install_gate`.
+
+    Returns ``{installed, queued_for_review, already, failed, refreshed}``. Pure control
+    flow over the seams; deterministic for a given plan + seam behavior."""
+    report: dict = {"installed": [], "queued_for_review": [], "already": [],
+                    "failed": [], "refreshed": False}
+    did_install = False
+    for entry in plan or []:
+        dist = entry.get("dist")
+        if not dist:
+            continue
+        if entry.get("installed"):
+            report["already"].append(dist)
+            continue
+        if _install_gate(entry, curated) != "auto":
+            report["queued_for_review"].append(
+                {"dist": dist, "tier": entry.get("tier"), "mechanisms": entry.get("mechanisms", [])})
+            continue
+        try:
+            res = install(dist, entry.get("version")) or {}
+        except Exception as e:  # noqa: BLE001 — an installer fault is a failure, not a crash
+            res = {"ok": False, "error": f"installer raised: {e}"}
+        if res.get("ok"):
+            report["installed"].append({"dist": dist, "version": entry.get("version")})
+            did_install = True
+        else:
+            report["failed"].append({"dist": dist,
+                                      "error": res.get("error") or res.get("detail") or "install failed"})
+    if did_install and refresh is not None:
+        try:
+            refresh()
+            report["refreshed"] = True
+        except Exception:  # noqa: BLE001 — a refresh fault doesn't undo the installs
+            report["refreshed"] = False
+    return report
+
+
 def choose_acquisition_route(request: dict, catalog: list[dict]) -> dict:
     """Per mechanism, choose reuse / wrap / build.
 
