@@ -40,8 +40,12 @@ import hashlib
 import re
 from io import StringIO
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from ruamel.yaml import YAML
+
+if TYPE_CHECKING:
+    from discovery_engine.store import Store
 
 from discovery_engine.projection.argument import derive_argument, merge_argument
 from discovery_engine.investigation.import_ import investigation_members, investigations_dir, studies_dir
@@ -2243,16 +2247,22 @@ def snapshot_validations(ws_root: Path | str, slug: str) -> dict:
     _save_roundtrip(path, on_disk)
     return snap
 
-def load_cycle_inputs(ws_root: Path | str, slug: str) -> tuple[Path, dict, dict[str, dict]]:
+def load_cycle_inputs(ws_root: Path | str, slug: str, *,
+                      store: "Store | None" = None) -> tuple[Path, dict, dict[str, dict]]:
     """Load ``(inv_path, inv_spec, studies_by_slug)`` for an investigation.
 
     Member studies resolve from the flat ``studies/<slug>/study.yaml`` first, then
     the nested ``<investigations>/<inv>/studies/<slug>/study.yaml`` fallback; a
     member with no spec on disk is skipped (not fatal), matching the derive layer.
+
+    Reads route through ``store`` (the filesystem :class:`~discovery_engine.store.LocalStore`
+    by default), so an alternative backend can supply the specs.
     """
+    from discovery_engine.store import default_store
+    store = store or default_store()
     ws = Path(ws_root)
     inv_path = investigations_dir(ws) / slug / "investigation.yaml"
-    inv_spec = load_yaml_mapping(inv_path)
+    inv_spec = store.read_yaml_mapping(inv_path)
 
     flat = studies_dir(ws)
     nested = investigations_dir(ws) / slug / "studies"
@@ -2272,8 +2282,8 @@ def load_cycle_inputs(ws_root: Path | str, slug: str) -> tuple[Path, dict, dict[
     for s in member_slugs:
         for base in (flat, nested):
             sp = base / s / "study.yaml"
-            if sp.exists():
-                studies_by_slug[s] = load_yaml(sp)
+            if store.exists(sp):
+                studies_by_slug[s] = store.read_yaml(sp)
                 break
     return inv_path, inv_spec, studies_by_slug
 
@@ -2287,24 +2297,28 @@ def missing_members(ws_root: Path | str, slug: str) -> list[str]:
     return [s for s in (inv_spec.get("studies") or [])
             if not any((b / s / "study.yaml").exists() for b in bases)]
 
-def _load_runs_by_study(ws: Path, inv_slug: str, studies: dict) -> dict[str, list]:
+def _load_runs_by_study(ws: Path, inv_slug: str, studies: dict, *,
+                        store: "Store | None" = None) -> dict[str, list]:
     """``{study_slug: [registered runs]}`` from each study's ``runs.db`` (flat path
-    first, then the nested investigation path). Shared by the Phase A/B/F commands."""
-    from discovery_engine.study import run_registry as _rr
+    first, then the nested investigation path). Shared by the Phase A/B/F commands.
+
+    The runs-store reads route through ``store`` (filesystem by default)."""
+    from discovery_engine.store import default_store
+    store = store or default_store()
     runs_by_study: dict[str, list] = {}
     for slug in studies:
         runs: list = []
         for base in (studies_dir(ws), investigations_dir(ws) / inv_slug / "studies"):
             db = base / slug / "runs.db"
-            if db.exists():
-                runs = _rr.list_runs(db)
+            if store.exists(db):
+                runs = store.list_runs(db)
                 break
         runs_by_study[slug] = runs
     # Merge in runs recorded only in the workbench's workspace-wide run log
     # (.pbg/runs.jsonl, vivarium-workbench #612) so a study whose runs live only
     # there is still resolvable for evidence reconciliation. The per-study runs.db
     # is authoritative and wins on a run_id conflict.
-    for slug, extra in _rr.runs_by_study_from_runlog(
+    for slug, extra in store.runs_from_runlog(
             ws / ".pbg" / "runs.jsonl", set(studies)).items():
         existing = runs_by_study.setdefault(slug, [])
         have = {r.get("run_id") for r in existing if isinstance(r, dict)}
