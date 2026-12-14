@@ -381,9 +381,9 @@ def test_handler_resolves_for_every_applicable_kind():
         assert _handler_for(kind) is _apply_registry_skill
 
     # the CLI-verb kinds author via a /viva-* flow, not through apply_result
-    # (author_design_arms authors variants[] through the /study skill — E1.1/E1.4)
+    # (author_design_arms now has a native apply handler — E1.4 — so it is NOT cli-verb)
     cli_verb = set(KINDS) - native - registry
-    assert cli_verb == {"propose_study", "visualize", "author_design_arms"}
+    assert cli_verb == {"propose_study", "visualize"}
     for kind in cli_verb | {"no_such_kind"}:
         assert _handler_for(kind) is None
 
@@ -568,3 +568,113 @@ def test_subprocess_filler_injects_request_id_when_llm_omits_it():
                             produces="behavior_tests[]", gate="auto")
     res = fill(req)
     assert res is not None and res.request_id == "gr-xyz"
+
+
+# --- E1.4: author_design_arms -------------------------------------------------
+
+def _ws_design(tmp_path):
+    """A workspace whose study has empty materialized arms (when: {} / needs_author)
+    and whose investigation hypotheses carry predictions without an intervention."""
+    (tmp_path / "investigations" / "demo").mkdir(parents=True)
+    (tmp_path / "investigations" / "demo" / "investigation.yaml").write_text(yaml.safe_dump({
+        "name": "demo", "studies": ["s1"],
+        "hypotheses": [
+            {"id": "h-wave", "study": "s1", "status": "open",
+             "predictions": [{"observable": "final_radius", "expected": {"low": 400, "high": 600}}]},
+            {"id": "h-diff", "study": "s1", "status": "open",
+             "predictions": [{"observable": "final_radius", "expected": {"low": 50, "high": 200}}]},
+        ]}))
+    (tmp_path / "studies" / "s1").mkdir(parents=True)
+    (tmp_path / "studies" / "s1" / "study.yaml").write_text(yaml.safe_dump({
+        "name": "s1",
+        "baseline": [{"composite": "pkg.Colony", "params": {"glucose_diffusion": 0.5}}],
+        "variants": [
+            {"name": "arm-1-h-wave", "base": "baseline", "hypothesis": "h-wave",
+             "when": {}, "needs_author": True},
+            {"name": "arm-2-h-diff", "base": "baseline", "hypothesis": "h-diff",
+             "when": {}, "needs_author": True},
+        ]}))
+    return tmp_path
+
+
+def _design_req_res(**artifact):
+    req = GenerationRequest(kind="author_design_arms", target="s1",
+                            produces="study.yaml/variants", provenance={"op": "author_arms"})
+    return req, GenerationResult(request_id=req.id, artifact=artifact)
+
+
+def test_author_design_arms_fills_variant_params_and_clears_needs_author(tmp_path):
+    ws = _ws_design(tmp_path)
+    req, res = _design_req_res(study="s1", arms=[
+        {"name": "arm-1-h-wave", "hypothesis": "h-wave", "params": {"glucose_diffusion": 0.9}},
+        {"name": "arm-2-h-diff", "hypothesis": "h-diff", "params": {"glucose_diffusion": 0.1}},
+    ], control={"name": "well-mixed", "params": {"glucose_diffusion": 1.0}})
+    out = apply_result(req, res, ws_root=ws, inv_slug="demo")
+    assert out["status"] == "applied"
+    s = yaml.safe_load((ws / "studies" / "s1" / "study.yaml").read_text())
+    by = {v["name"]: v for v in s["variants"]}
+    # existing arms updated in place: params + when set, needs_author cleared
+    assert by["arm-1-h-wave"]["params"] == {"glucose_diffusion": 0.9}
+    assert by["arm-1-h-wave"]["when"] == {"glucose_diffusion": 0.9}
+    assert "needs_author" not in by["arm-1-h-wave"]
+    # the control arm was appended and flagged
+    assert by["well-mixed"]["control"] is True
+    assert by["well-mixed"]["params"] == {"glucose_diffusion": 1.0}
+
+
+def test_author_design_arms_no_empty_interventions_remain(tmp_path):
+    ws = _ws_design(tmp_path)
+    req, res = _design_req_res(study="s1", arms=[
+        {"name": "arm-1-h-wave", "hypothesis": "h-wave", "params": {"glucose_diffusion": 0.9}},
+        {"name": "arm-2-h-diff", "hypothesis": "h-diff", "params": {"glucose_diffusion": 0.1}},
+    ])
+    apply_result(req, res, ws_root=ws, inv_slug="demo")
+    s = yaml.safe_load((ws / "studies" / "s1" / "study.yaml").read_text())
+    for v in s["variants"]:
+        if not v.get("control"):
+            assert v.get("when"), f"{v['name']} still has an empty intervention"
+            assert not v.get("needs_author")
+
+
+def test_author_design_arms_sets_prediction_interventions_for_e0_3(tmp_path):
+    ws = _ws_design(tmp_path)
+    req, res = _design_req_res(study="s1", arms=[
+        {"name": "arm-1-h-wave", "hypothesis": "h-wave", "params": {"glucose_diffusion": 0.9}},
+        {"name": "arm-2-h-diff", "hypothesis": "h-diff", "params": {"glucose_diffusion": 0.1}},
+    ])
+    out = apply_result(req, res, ws_root=ws, inv_slug="demo")
+    inv = yaml.safe_load((ws / "investigations" / "demo" / "investigation.yaml").read_text())
+    hyp = {h["id"]: h for h in inv["hypotheses"]}
+    assert hyp["h-wave"]["predictions"][0]["intervention"] == {"glucose_diffusion": 0.9}
+    assert hyp["h-diff"]["predictions"][0]["intervention"] == {"glucose_diffusion": 0.1}
+    assert any("intervention" in a for a in out["applied_to"])
+
+
+def test_author_design_arms_defaults_study_from_request_target(tmp_path):
+    ws = _ws_design(tmp_path)
+    # artifact omits `study`; the engine supplies it from the request target
+    req, res = _design_req_res(arms=[
+        {"name": "arm-1-h-wave", "hypothesis": "h-wave", "params": {"glucose_diffusion": 0.9}}])
+    out = apply_result(req, res, ws_root=ws, inv_slug="demo")
+    assert out["status"] == "applied"
+
+
+def test_author_design_arms_rejects_an_artifact_with_no_params(tmp_path):
+    ws = _ws_design(tmp_path)
+    req, res = _design_req_res(study="s1", arms=[{"name": "arm-1-h-wave", "hypothesis": "h-wave"}])
+    with pytest.raises(ValueError):
+        apply_result(req, res, ws_root=ws, inv_slug="demo")
+
+
+def test_author_design_arms_does_not_leak_into_measured_evidence(tmp_path):
+    # the evidence-authority guard wraps this kind: a finding's observed is untouched
+    ws = _ws_design(tmp_path)
+    s = yaml.safe_load((ws / "studies" / "s1" / "study.yaml").read_text())
+    s["findings"] = [{"id": "f1", "evidence": {"from_test": "t", "observed": 1.0}}]
+    (ws / "studies" / "s1" / "study.yaml").write_text(yaml.safe_dump(s))
+    req, res = _design_req_res(study="s1", arms=[
+        {"name": "arm-1-h-wave", "hypothesis": "h-wave", "params": {"glucose_diffusion": 0.9}}])
+    out = apply_result(req, res, ws_root=ws, inv_slug="demo")
+    assert out["status"] == "applied"
+    after = yaml.safe_load((ws / "studies" / "s1" / "study.yaml").read_text())
+    assert after["findings"][0]["evidence"]["observed"] == 1.0
