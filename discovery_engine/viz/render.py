@@ -170,7 +170,12 @@ def _point_color(result: Any) -> str:
 
 
 def _figure(form: str, observable: str, title: str, band: dict, points: list[dict]):
-    import matplotlib
+    try:
+        import matplotlib
+    except ModuleNotFoundError as e:   # optional [viz] extra — lazy, never at import time
+        raise ModuleNotFoundError(
+            "native figure rendering needs matplotlib — install viva-discovery-engine[viz] "
+            "(pip install 'viva-discovery-engine[viz]')") from e
     matplotlib.use("Agg")           # headless — never touch a display
     import matplotlib.pyplot as plt
 

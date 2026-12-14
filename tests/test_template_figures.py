@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 
+import pytest
 import yaml
 
 from discovery_engine.viz.render import (
@@ -82,6 +83,7 @@ def test_is_template_form():
 # --- render + attach ---
 
 def test_band_overlay_renders_a_png_a_spec_and_attaches(tmp_path):
+    pytest.importorskip("matplotlib")
     (tmp_path / "study.yaml").write_text(yaml.safe_dump(_study()), encoding="utf-8")
     res = render_template_figure(_study(), _prop("band_overlay"), tmp_path)
     assert res["form"] == "band_overlay" and res["points"] == 3 and res["attached"] is True
@@ -97,6 +99,7 @@ def test_band_overlay_renders_a_png_a_spec_and_attaches(tmp_path):
 
 
 def test_per_arm_comparison_renders(tmp_path):
+    pytest.importorskip("matplotlib")
     (tmp_path / "study.yaml").write_text(yaml.safe_dump(_study()), encoding="utf-8")
     res = render_template_figure(_study(), _prop("per_arm_comparison"), tmp_path)
     assert res is not None and (tmp_path / res["chart"]).exists()
@@ -123,6 +126,7 @@ def test_no_measured_runs_declines(tmp_path):
 
 
 def test_render_study_figures_splits_rendered_from_routed(tmp_path):
+    pytest.importorskip("matplotlib")
     (tmp_path / "study.yaml").write_text(yaml.safe_dump(_study()), encoding="utf-8")
     props = [_prop("band_overlay", pid="vp:1"), _prop("per_arm_comparison", pid="vp:2"),
              _prop("prediction_bands", pid="vp:3")]
@@ -132,6 +136,7 @@ def test_render_study_figures_splits_rendered_from_routed(tmp_path):
 
 
 def test_rendering_is_idempotent(tmp_path):
+    pytest.importorskip("matplotlib")
     (tmp_path / "study.yaml").write_text(yaml.safe_dump(_study()), encoding="utf-8")
     render_template_figure(_study(), _prop("band_overlay"), tmp_path)
     doc = yaml.safe_load((tmp_path / "study.yaml").read_text())

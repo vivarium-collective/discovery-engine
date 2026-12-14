@@ -42,7 +42,11 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=7", "import-linter>=2.0"]
+# E2.4: native template-figure rendering (band_overlay / per-arm comparison) in
+# discovery_engine.viz.render. Optional + lazily imported — the engine runs without it;
+# `discover render-figures` needs it (install viva-discovery-engine[viz]).
+viz = ["matplotlib>=3.5"]
+dev = ["pytest>=7", "import-linter>=2.0", "matplotlib>=3.5"]
 
 [project.scripts]
 # the investigation discovery-cycle CLI (was `viva-discover`)
