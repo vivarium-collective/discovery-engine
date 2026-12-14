@@ -122,6 +122,28 @@ _OP = {
 _CALL_KIND = {"narrative_gap": "narrative_gap", "decision": "open_decision",
               "divergence": "divergence", "open_question": "open_question"}
 
+# The RFC-0005 op -> the 6 public discovery-cycle stages (cycle-spec.json spine). Every
+# frontier item carries its `stage`, so each consumer (the workbench cycle-panel ring, the
+# cycle map) groups by the SAME 6 stages with no re-derived kind->stage map to drift from.
+# Hypothesize is the generation seam (emit/fill/apply) — it has no projection step but IS
+# where hypothesize-op items light up.
+_STAGE_BY_OP = {
+    "branch": "Experiment", "seed": "Experiment", "test": "Experiment",
+    "author_arms": "Experiment", "fix_readiness": "Experiment",
+    "revise_model": "Model", "build_process": "Model", "accept_model_acquisition": "Model",
+    "hypothesize": "Hypothesize",
+    "synthesize": "Evaluate", "reconcile": "Evaluate", "revise": "Evaluate",
+    "critique": "Evaluate", "revalidate": "Evaluate", "interpret": "Evaluate",
+    "build_viz": "Synthesize", "refine_viz": "Synthesize", "relocate_viz": "Synthesize",
+    "steer": "Synthesize", "relate": "Synthesize", "reopen": "Synthesize",
+}
+
+
+def _stage_for_op(op: str) -> str:
+    """The cycle stage a frontier item belongs to, from its op. Default Experiment (the
+    run/design stage) for any unmapped op, never empty."""
+    return _STAGE_BY_OP.get(op, "Experiment")
+
 _MET = ("supported", "qualified")
 
 
@@ -158,8 +180,9 @@ def frontier(cycle_result: dict, inv_spec: dict) -> list[dict]:
         if key in seen or key in resolved:
             return
         seen.add(key)
+        op = _OP.get(kind, "test")
         items.append({"kind": kind, "target": target, "priority": _PRIORITY.get(kind, 30),
-                      "op": _OP.get(kind, "test"), "rationale": rationale})
+                      "op": op, "stage": _stage_for_op(op), "rationale": rationale})
 
     behaviors = (cycle_result.get("knowledge") or {}).get("behaviors") or {}
     # 1. acceptance criteria. A criterion {study, behavior} is MET when its NAMED
@@ -497,8 +520,9 @@ def next_action(cycle_result: dict, inv_spec: dict, *,
     if not opps:
         return None
     top = opps[0]
+    _op = top["action_type"]
     return {"kind": top["kind"], "target": top["source"], "priority": top["priority"],
-            "op": top["action_type"], "rationale": top["question"]}
+            "op": _op, "stage": _stage_for_op(_op), "rationale": top["question"]}
 
 
 def _content_gaps(cycle_result: dict, inv_spec: dict) -> "tuple[list[str], list[str]]":
