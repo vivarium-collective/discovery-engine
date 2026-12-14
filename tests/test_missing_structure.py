@@ -255,3 +255,56 @@ def test_readiness_missing_declarations_is_a_deterministic_fix_not_a_request():
     assert len(fr) == 1 and fr[0]["op"] == "fix_readiness"
     reqs = generation_requests(opportunities(cr, inv), inv_spec=inv)
     assert [r for r in reqs if r.target == "colony"] == []   # deterministic fix, not a filler act
+
+
+# ---------------------------------------------------------------------------
+# arms_need_author
+# ---------------------------------------------------------------------------
+
+def _discriminable_inv(study="colony"):
+    return {"slug": "colony", "hypotheses": [
+        {"id": "h1", "study": study, "status": "open",
+         "predictions": [{"observable": "ratio", "expected": {"low": 0, "high": 1}}]},
+        {"id": "h2", "study": study, "status": "open",
+         "predictions": [{"observable": "ratio", "expected": {"low": 2, "high": 3}}]}]}
+
+
+def test_arms_gap_fires_for_a_discriminating_study_with_only_a_baseline():
+    from discovery_engine.discover.cycle import _arms_need_author
+    inv = _discriminable_inv()
+    assert _arms_need_author(inv, {"colony": {"name": "colony"}}) == [
+        {"study": "colony", "observable": "ratio"}]
+
+
+def test_arms_gap_is_silent_once_a_variant_arm_exists():
+    from discovery_engine.discover.cycle import _arms_need_author
+    inv = _discriminable_inv()
+    assert _arms_need_author(inv, {"colony": {"name": "colony", "variants": [{"name": "v1"}]}}) == []
+
+
+def test_arms_gap_is_silent_without_a_study_that_is_discriminable_without_study():
+    # no member study → that is discriminable_without_study (part 2), not arms_need_author
+    from discovery_engine.discover.cycle import _arms_need_author
+    assert _arms_need_author(_discriminable_inv(), {}) == []
+
+
+def test_arms_gap_is_silent_when_hypotheses_do_not_discriminate():
+    from discovery_engine.discover.cycle import _arms_need_author
+    inv = {"slug": "colony", "hypotheses": [
+        {"id": "h1", "study": "colony", "status": "open",
+         "predictions": [{"observable": "ratio", "expected": {"low": 0, "high": 2}}]},
+        {"id": "h2", "study": "colony", "status": "open",
+         "predictions": [{"observable": "ratio", "expected": {"low": 1, "high": 3}}]}]}
+    assert _arms_need_author(inv, {"colony": {"name": "colony"}}) == []
+
+
+def test_arms_need_author_flows_to_author_design_arms():
+    cr = {"signals": {"arms_need_author": [{"study": "colony", "observable": "ratio"}]}}
+    inv = {"slug": "colony"}
+    items = missing_structure_items(cr, inv)
+    assert ("arms_need_author", "colony") in [(k, t) for k, t, _w in items]
+    fr = [it for it in frontier(cr, inv) if it["kind"] == "arms_need_author"]
+    assert len(fr) == 1 and fr[0]["op"] == "author_arms"
+    reqs = generation_requests(opportunities(cr, inv), inv_spec=inv)
+    ada = [r for r in reqs if r.kind == "author_design_arms" and r.target == "colony"]
+    assert len(ada) == 1 and ada[0].gate == "review"

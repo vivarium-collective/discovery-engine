@@ -37,6 +37,7 @@ KINDS = (
     "visualize",
     "hypothesize",
     "critique",
+    "author_design_arms",
 )
 GATES = ("auto", "review")
 
@@ -58,6 +59,9 @@ _KIND_TO_SKILL = {
     "visualize": "viz",
     "hypothesize": "hypothesize",
     "critique": "critique",
+    # E1.1/E1.4: a discriminating study with only a baseline arm needs its design
+    # arms authored from the model's parameters — the /study skill writes variants[].
+    "author_design_arms": "study",
 }
 
 
@@ -90,6 +94,8 @@ _DEFAULT_BY_KIND = {
     "visualize": "auto",
     "hypothesize": "review",
     "critique": "review",
+    # authoring design arms chooses the experiment's conditions — a branch-point.
+    "author_design_arms": "review",
 }
 
 
@@ -119,6 +125,7 @@ class GateConfig:
             return cls(default="auto", by_kind={
                 "propose_study": "review", "acquire_model": "review",
                 "resolve_decision": "review", "interpret_finding": "review",
+                "author_design_arms": "review",
             })
         raise ValueError(f"unknown GateConfig preset {name!r}")
 
