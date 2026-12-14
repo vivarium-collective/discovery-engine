@@ -472,6 +472,33 @@ def discriminating_hypotheses(inv_spec: dict) -> dict:
     return out
 
 
+def investigation_discriminable(inv_spec: dict) -> "str | None":
+    """The observable on which the investigation's LIVE hypotheses are discriminable
+    (two or more predicting it with disjoint expected intervals), IGNORING study
+    linkage — the signal that a discriminating study can be proposed even before any
+    study names these hypotheses (E1.1 ``discriminable_without_study``). Returns that
+    observable, else ``None``. Pure; AI-free."""
+    inv_spec = inv_spec or {}
+    hyps = inv_spec.get("hypotheses")
+    if not isinstance(hyps, list):
+        return None
+    by_obs: dict[str, list] = {}
+    for h in hyps:
+        if not isinstance(h, dict):
+            continue
+        if str(h.get("status", "open")).strip().lower() in _RETIRED_STATUS:
+            continue
+        for p in _as_list(h.get("predictions")):
+            if isinstance(p, dict) and p.get("observable"):
+                by_obs.setdefault(p["observable"], []).append(p.get("expected"))
+    for obs in sorted(by_obs):
+        exps = by_obs[obs]
+        if len(exps) >= 2 and any(_discriminating(exps[i], exps[j])
+                                  for i in range(len(exps)) for j in range(i + 1, len(exps))):
+            return obs
+    return None
+
+
 # Fidelity ranks for simulation evidence (higher = more mechanistically adequate).
 # Evidence may carry ``fidelity: <level>``; an absent/unknown level is rank 0.
 # The framework ships only generic tiers; workspaces add domain-specific level names via

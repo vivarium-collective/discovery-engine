@@ -10,13 +10,15 @@ Pure: every rule reads only the already-derived cycle result and the investigati
 spec — no disk I/O, no LLM, no fabrication. The engine NOTICES the gap; the request
 it emits is authored across the seam by a filler / skill, never here.
 
-This module is a growing table — E1.1 lands its rules across sub-PRs. This one
-carries the two hypothesis-structure rules (both derivable from ``inv_spec`` alone):
+This module is a growing table — E1.1 lands its rules across sub-PRs:
 
-- ``question_only``                — a stated question but not one hypothesis to test it.
-- ``hypotheses_without_predictions`` — a hypothesis with no forward prediction to grade.
+- ``question_only``                 — a stated question but not one hypothesis to test it.
+- ``hypotheses_without_predictions``  — a hypothesis with no forward prediction to grade.
+- ``discriminable_without_study``     — hypotheses that discriminate on an observable, but
+                                        no study yet to run the deciding experiment.
 
-Each maps to a ``hypothesize`` request (see ``generation_emit._request_kind``).
+The first two map to a ``hypothesize`` request; the third to ``propose_study`` (via the
+``branch`` op). See ``generation_emit._request_kind``.
 """
 from __future__ import annotations
 
@@ -63,6 +65,18 @@ def _has_predictions(h) -> bool:
     return isinstance(h, dict) and bool(_as_list(h.get("predictions")))
 
 
+def _member_slugs(inv_spec: dict) -> set:
+    """The investigation's member-study slugs (from ``studies`` / ``members``, each a
+    bare slug or a ``{study: …}`` mapping)."""
+    out: set = set()
+    for m in _as_list(inv_spec.get("studies")) + _as_list(inv_spec.get("members")):
+        if isinstance(m, str) and m.strip():
+            out.add(m.strip())
+        elif isinstance(m, dict) and isinstance(m.get("study"), str):
+            out.add(m["study"].strip())
+    return out
+
+
 def missing_structure_items(cycle_result: dict, inv_spec: dict) -> list[tuple]:
     """The missing-structure opportunities for one cycle, as ``(kind, target, rationale)``
     triples the frontier raises via its ``add``. Deterministic order; pure."""
@@ -89,4 +103,32 @@ def missing_structure_items(cycle_result: dict, inv_spec: dict) -> list[tuple]:
                 "hypotheses_without_predictions", str(hid),
                 f"hypothesis '{_clip(str(hid))}' has no predictions — add an observable "
                 f"and an expected band so it can be discriminated and graded"))
+
+    # discriminable_without_study — the hypotheses already discriminate on an observable,
+    # but no study exists to run the deciding experiment. The existing test/branch
+    # opportunity only fires once a study NAMES the hypotheses; this raises the gap BEFORE
+    # that, so the engine proposes the first study instead of waiting for a hand-authored
+    # one. Two cases: a discriminable fork that names a study not yet a member (target: that
+    # slug), else — when no study exists at all — the investigation-level discrimination
+    # (target: the investigation).
+    from discovery_engine.phases.hypotheses import (
+        discriminating_hypotheses, investigation_discriminable)
+    members = _member_slugs(inv_spec)
+    disc = discriminating_hypotheses(inv_spec)
+    fired = False
+    for slug in sorted(disc):
+        info = disc[slug]
+        if info.get("discriminable") and slug not in members:
+            out.append((
+                "discriminable_without_study", str(slug),
+                f"hypotheses discriminate on '{info.get('observable')}' but study "
+                f"'{_clip(str(slug))}' does not exist yet — propose and seed it"))
+            fired = True
+    if not fired and not members:
+        obs = investigation_discriminable(inv_spec)
+        if obs:
+            out.append((
+                "discriminable_without_study", _inv_target(inv_spec),
+                f"the hypotheses discriminate on '{_clip(str(obs))}' but no study exists "
+                f"to run the experiment — propose and seed the first study"))
     return out
