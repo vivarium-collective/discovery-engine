@@ -210,6 +210,41 @@ def _conditions_match(when: Any, finding_conditions: Any) -> bool:
     return True
 
 
+def _finding_arm_params(finding: dict, study: dict) -> dict:
+    """The parameter settings of the ARM a finding was measured under — the
+    ``evidence.params`` it carries, else the params of the ``evidence.variant`` arm
+    resolved from the study's ``variants[]`` (which E1.4 fills). An empty dict means
+    the baseline arm (no intervention)."""
+    ev = finding.get("evidence") if isinstance(finding.get("evidence"), dict) else {}
+    if isinstance(ev.get("params"), dict):
+        return ev["params"]
+    variant = ev.get("variant")
+    if variant:
+        for v in (study or {}).get("variants") or []:
+            if isinstance(v, dict) and v.get("name") == variant and isinstance(v.get("params"), dict):
+                return v["params"]
+    return {}
+
+
+def _intervention_match(intervention: Any, arm_params: dict) -> bool:
+    """Does a finding measured under ``arm_params`` test a prediction made for the
+    ``intervention`` arm (E0.3)? An EMPTY intervention is the BASELINE prediction — it
+    is tested ONLY by the baseline finding (no arm params), never pooled across every
+    arm (the colony bug: a 'when baseline' prediction scored against all four regimes).
+    A non-empty intervention matches a finding whose arm sets the same value for every
+    intervention key."""
+    iv = intervention or {}
+    ap = arm_params or {}
+    if not iv:
+        return not ap                      # baseline prediction ↔ baseline finding only
+    if not isinstance(iv, dict):
+        return False
+    for k, v in iv.items():
+        if k not in ap or str(ap[k]).strip().lower() != str(v).strip().lower():
+            return False
+    return True
+
+
 def score_support(hypothesis: dict, study_specs: list[dict]) -> list[dict]:
     """Tally the quantitative support each study lends a hypothesis (#16).
 
@@ -234,7 +269,7 @@ def score_support(hypothesis: dict, study_specs: list[dict]) -> list[dict]:
         obs = p.get("observable")
         if isinstance(obs, str) and obs.strip():
             preds.append({"obs": obs.strip().lower(), "expected": p.get("expected"),
-                          "when": p.get("when")})
+                          "when": p.get("when"), "intervention": p.get("intervention")})
     if not preds:
         return []
 
@@ -261,7 +296,14 @@ def score_support(hypothesis: dict, study_specs: list[dict]) -> list[dict]:
             for pr in preds:
                 if pr["obs"] not in candidates:
                     continue
-                if not _conditions_match(pr["when"], conds):
+                # E0.3: when the prediction names an arm (``intervention``, written by E1.4),
+                # a finding tests it ONLY if its arm matches — baseline prediction ↔ baseline
+                # finding, no pooling. A legacy prediction (no intervention) keeps the ``when``↔
+                # ``conditions`` regime match, so existing tallies are unchanged.
+                if pr.get("intervention") is not None:
+                    if not _intervention_match(pr["intervention"], _finding_arm_params(finding, study)):
+                        continue
+                elif not _conditions_match(pr["when"], conds):
                     continue
                 band = _expected_band(pr["expected"])
                 if band is None:
@@ -274,6 +316,63 @@ def score_support(hypothesis: dict, study_specs: list[dict]) -> list[dict]:
                     "discriminating": True,
                 })
     return log
+
+
+def per_arm_support(hypothesis: dict, study_specs: list[dict]) -> list[dict]:
+    """The per-arm breakdown behind a hypothesis's tally (E0.3): every arm-labelled
+    finding on a predicted observable, scored against the prediction for THAT arm when
+    one exists, else reported separately.
+
+    Returns ``list[{study, arm, observation, delta}]`` where ``arm`` is the arm's
+    params (``{}`` = baseline) and ``delta`` is ``supports``/``weakens`` when a
+    prediction's ``intervention`` matches the arm, else ``None`` — "another arm,
+    reported separately, not pooled into the tally." The ``delta is not None`` rows are
+    exactly what :func:`score_support` counts; the ``None`` rows are the other arms.
+    """
+    hypothesis = hypothesis or {}
+    preds: list[dict] = []
+    for p in _as_list(hypothesis.get("predictions")):
+        if isinstance(p, dict) and isinstance(p.get("observable"), str) and p["observable"].strip():
+            preds.append({"obs": p["observable"].strip().lower(), "expected": p.get("expected"),
+                          "intervention": p.get("intervention")})
+    if not preds:
+        return []
+    out: list[dict] = []
+    for study in study_specs or []:
+        if not isinstance(study, dict):
+            continue
+        slug = _study_slug(study)
+        for finding in _findings(study):
+            measure, observed = _finding_measure_observed(finding)
+            if not measure:
+                continue
+            ov = _to_float(observed)
+            if ov is None:
+                continue
+            candidates = {measure.lower()}
+            field = _test_measure_field(study, measure)
+            if field:
+                candidates.add(field.lower())
+            # predictions made on THIS finding's observable, with a usable band
+            on_obs = [pr for pr in preds
+                      if pr["obs"] in candidates and _expected_band(pr["expected"]) is not None]
+            if not on_obs:
+                continue
+            arm = _finding_arm_params(finding, study)
+            # the prediction whose intervention matches this finding's arm = the arm's own verdict
+            own = next((pr for pr in on_obs if pr.get("intervention") is not None
+                        and _intervention_match(pr["intervention"], arm)), None)
+            if own is not None:
+                band = _expected_band(own["expected"])
+                out.append({"study": slug, "arm": dict(arm),
+                            "observation": f"{own['obs']}={observed} vs expected {own['expected']}",
+                            "delta": SUPPORTS if _evaluate(ov, band) else WEAKENS})
+            else:
+                # on a predicted observable but for an arm no prediction targets → reported,
+                # not pooled into the tally (the "other arms reported separately" rule)
+                out.append({"study": slug, "arm": dict(arm),
+                            "observation": f"{measure.lower()}={observed}", "delta": None})
+    return out
 
 
 def _test_measure_field(study: dict, test_name: str) -> str | None:
