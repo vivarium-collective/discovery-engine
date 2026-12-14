@@ -17,8 +17,12 @@ from __future__ import annotations
 
 from io import StringIO
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from discovery_engine.phases.generation import GenerationRequest, GenerationResult
+
+if TYPE_CHECKING:
+    from discovery_engine.store import Store
 
 
 def _inv_path(ws_root, inv_slug: str) -> Path:
@@ -35,14 +39,14 @@ def _study_dir(ws_root, inv_slug: str, study: str) -> Path | None:
     return nested if (nested / "study.yaml").exists() else None
 
 
-def _apply_finding_interpretation(sdir: Path, finding_id: str, art: dict) -> list[str]:
+def _apply_finding_interpretation(sdir: Path, finding_id: str, art: dict, *, store) -> list[str]:
     """Write the authored interpretation (statement / explanation / status) onto
     the named finding, comment-preserving + atomic. Only those prose slots — never
     the numeric evidence, which is ``finding_observations``' job."""
     from discovery_engine.study import io as study_io
     sp = sdir / "study.yaml"
     y = study_io._roundtrip_yaml()       # matched indent + bool-string quote guard → minimal diff
-    doc = y.load(sp.read_text(encoding="utf-8"))
+    doc = y.load(store.read_text(sp))
     target = next((f for f in (doc.get("findings") or [])
                    if isinstance(f, dict) and (f.get("id") or f.get("name")) == finding_id), None)
     if target is None:
@@ -57,11 +61,11 @@ def _apply_finding_interpretation(sdir: Path, finding_id: str, art: dict) -> lis
         raise ValueError("interpret_finding artifact set no statement/explanation/status")
     buf = StringIO()
     y.dump(doc, buf)
-    study_io.atomic_write(sp, buf.getvalue())
+    store.atomic_write(sp, buf.getvalue())
     return applied
 
 
-def _apply_author_tests(sdir: Path, art: dict) -> list[str]:
+def _apply_author_tests(sdir: Path, art: dict, *, store) -> list[str]:
     """Append the authored behavior test(s) onto the study's ``behavior_tests``
     list, comment-preserving + atomic. Fill-absent BY TEST NAME: an authored test
     whose name already exists is skipped (never duplicated, never clobbered), so a
@@ -77,7 +81,7 @@ def _apply_author_tests(sdir: Path, art: dict) -> list[str]:
         raise ValueError("author_tests artifact set no named behavior_tests")
     sp = sdir / "study.yaml"
     y = study_io._roundtrip_yaml()       # matched indent + bool-string quote guard → minimal diff
-    doc = y.load(sp.read_text(encoding="utf-8"))
+    doc = y.load(store.read_text(sp))
     if not isinstance(doc.get("behavior_tests"), list):
         doc["behavior_tests"] = []
     existing = doc["behavior_tests"]
@@ -94,11 +98,11 @@ def _apply_author_tests(sdir: Path, art: dict) -> list[str]:
         return []                        # idempotent: everything already present, no write
     buf = StringIO()
     y.dump(doc, buf)
-    study_io.atomic_write(sp, buf.getvalue())
+    store.atomic_write(sp, buf.getvalue())
     return applied
 
 
-def _apply_explanation(sdir: Path, finding_id: str, art: dict) -> list[str]:
+def _apply_explanation(sdir: Path, finding_id: str, art: dict, *, store) -> list[str]:
     """Write the authored explanation prose onto the named finding's
     ``explanation``, comment-preserving + atomic. Derive-first: an empty/missing
     explanation is filled; a non-empty existing one is NOT clobbered (returns an
@@ -109,7 +113,7 @@ def _apply_explanation(sdir: Path, finding_id: str, art: dict) -> list[str]:
         raise ValueError("explain artifact set no explanation prose")
     sp = sdir / "study.yaml"
     y = study_io._roundtrip_yaml()       # matched indent + bool-string quote guard → minimal diff
-    doc = y.load(sp.read_text(encoding="utf-8"))
+    doc = y.load(store.read_text(sp))
     target = next((f for f in (doc.get("findings") or [])
                    if isinstance(f, dict) and (f.get("id") or f.get("name")) == finding_id), None)
     if target is None:
@@ -120,7 +124,7 @@ def _apply_explanation(sdir: Path, finding_id: str, art: dict) -> list[str]:
     target["explanation"] = prose
     buf = StringIO()
     y.dump(doc, buf)
-    study_io.atomic_write(sp, buf.getvalue())
+    store.atomic_write(sp, buf.getvalue())
     return [f"findings[{finding_id}].explanation"]
 
 
@@ -143,7 +147,7 @@ def _design_arms(art: dict) -> list[dict]:
     return out
 
 
-def _apply_design_arms(sdir: Path, art: dict) -> list[str]:
+def _apply_design_arms(sdir: Path, art: dict, *, store) -> list[str]:
     """Write the authored design arms onto the study's ``variants[]``, comment-preserving
     + atomic. For each arm: set ``params`` and ``when`` to the authored parameter settings
     (the intervention condition) and CLEAR ``needs_author`` — the fix for the materialized
@@ -157,7 +161,7 @@ def _apply_design_arms(sdir: Path, art: dict) -> list[str]:
         raise ValueError("author_design_arms artifact set no arms with params")
     sp = sdir / "study.yaml"
     y = study_io._roundtrip_yaml()
-    doc = y.load(sp.read_text(encoding="utf-8"))
+    doc = y.load(store.read_text(sp))
     if not isinstance(doc.get("variants"), list):
         doc["variants"] = []
     variants = doc["variants"]
@@ -182,11 +186,11 @@ def _apply_design_arms(sdir: Path, art: dict) -> list[str]:
         applied.append(f"variants[{name}]")
     buf = StringIO()
     y.dump(doc, buf)
-    study_io.atomic_write(sp, buf.getvalue())
+    store.atomic_write(sp, buf.getvalue())
     return applied
 
 
-def _apply_arm_interventions(ws_root, inv_slug: str, art: dict) -> list[str]:
+def _apply_arm_interventions(ws_root, inv_slug: str, art: dict, *, store) -> list[str]:
     """Bridge to E0.3: set each matching prediction's ``intervention`` to the arm's
     params on the investigation's hypotheses, so a finding measured under an arm can be
     scored against the prediction for THAT condition (not pooled across arms). Keyed by
@@ -198,10 +202,10 @@ def _apply_arm_interventions(ws_root, inv_slug: str, art: dict) -> list[str]:
     if not by_hyp:
         return []
     ip = _inv_path(ws_root, inv_slug)
-    if not ip.exists():
+    if not store.exists(ip):
         return []
     y = study_io._roundtrip_yaml()
-    doc = y.load(ip.read_text(encoding="utf-8"))
+    doc = y.load(store.read_text(ip))
     applied: list[str] = []
     for h in doc.get("hypotheses") or []:
         if not isinstance(h, dict):
@@ -216,7 +220,7 @@ def _apply_arm_interventions(ws_root, inv_slug: str, art: dict) -> list[str]:
     if applied:
         buf = StringIO()
         y.dump(doc, buf)
-        study_io.atomic_write(ip, buf.getvalue())
+        store.atomic_write(ip, buf.getvalue())
     return applied
 
 
@@ -244,11 +248,13 @@ def _require_study_dir(art: dict, kind: str, *, ws_root, inv_slug: str) -> Path:
 
 # --- per-kind handlers -------------------------------------------------------
 # Every handler has the SAME signature — ``(art, *, ws_root, inv_slug, request,
-# result) -> {status, applied_to, ...}`` — and raises ``ValueError`` on a
-# malformed artifact. ``apply_result`` is a thin dispatcher over the table below;
-# wiring a new kind is one entry, not another ``if`` branch.
+# result, store) -> {status, applied_to, ...}`` — and raises ``ValueError`` on a
+# malformed artifact. ``store`` is the write seam (filesystem by default); a
+# handler whose writer is not the study_io path (resolve_decision, the registry
+# skills) accepts and ignores it. ``apply_result`` is a thin dispatcher over the
+# table below; wiring a new kind is one entry, not another ``if`` branch.
 
-def _apply_resolve_decision(art, *, ws_root, inv_slug, request, result):
+def _apply_resolve_decision(art, *, ws_root, inv_slug, request, result, store):
     from discovery_engine.discover import record_resolution
     rationale = (art.get("rationale") or result.rationale or "").strip()
     if not rationale:
@@ -258,16 +264,16 @@ def _apply_resolve_decision(art, *, ws_root, inv_slug, request, result):
     return {"status": "applied", "applied_to": [f"{inv_slug}/resolutions"], "detail": rec}
 
 
-def _apply_interpret_finding(art, *, ws_root, inv_slug, request, result):
+def _apply_interpret_finding(art, *, ws_root, inv_slug, request, result, store):
     finding_id = art.get("finding") or art.get("finding_id")
     if not finding_id:
         raise ValueError("interpret_finding artifact needs {study, finding}")
     sdir = _require_study_dir(art, "interpret_finding", ws_root=ws_root, inv_slug=inv_slug)
     return {"status": "applied",
-            "applied_to": _apply_finding_interpretation(sdir, str(finding_id), art)}
+            "applied_to": _apply_finding_interpretation(sdir, str(finding_id), art, store=store)}
 
 
-def _apply_author_tests_kind(art, *, ws_root, inv_slug, request, result):
+def _apply_author_tests_kind(art, *, ws_root, inv_slug, request, result, store):
     # The author_tests request's TARGET is the study the gate/question is on, so default the
     # artifact's `study` from it when the filler omitted it — the engine knows it authoritatively
     # (like request_id in subprocess_filler), rather than rejecting an otherwise-valid artifact for
@@ -275,30 +281,30 @@ def _apply_author_tests_kind(art, *, ws_root, inv_slug, request, result):
     if isinstance(art, dict) and not art.get("study") and getattr(request, "target", None):
         art = {**art, "study": request.target}
     sdir = _require_study_dir(art, "author_tests", ws_root=ws_root, inv_slug=inv_slug)
-    return {"status": "applied", "applied_to": _apply_author_tests(sdir, art)}
+    return {"status": "applied", "applied_to": _apply_author_tests(sdir, art, store=store)}
 
 
-def _apply_explain_kind(art, *, ws_root, inv_slug, request, result):
+def _apply_explain_kind(art, *, ws_root, inv_slug, request, result, store):
     finding_id = art.get("finding") or art.get("finding_id")
     if not finding_id:
         raise ValueError("explain artifact needs {study, finding}")
     sdir = _require_study_dir(art, "explain", ws_root=ws_root, inv_slug=inv_slug)
     return {"status": "applied",
-            "applied_to": _apply_explanation(sdir, str(finding_id), art)}
+            "applied_to": _apply_explanation(sdir, str(finding_id), art, store=store)}
 
 
-def _apply_author_design_arms(art, *, ws_root, inv_slug, request, result):
+def _apply_author_design_arms(art, *, ws_root, inv_slug, request, result, store):
     # The request's TARGET is the study; default the artifact's study from it when the
     # filler omitted it (the engine knows it authoritatively), as author_tests does.
     if isinstance(art, dict) and not art.get("study") and getattr(request, "target", None):
         art = {**art, "study": request.target}
     sdir = _require_study_dir(art, "author_design_arms", ws_root=ws_root, inv_slug=inv_slug)
-    applied = _apply_design_arms(sdir, art)            # study.yaml variants[]
-    applied += _apply_arm_interventions(ws_root, inv_slug, art)  # investigation.yaml predictions (E0.3)
+    applied = _apply_design_arms(sdir, art, store=store)            # study.yaml variants[]
+    applied += _apply_arm_interventions(ws_root, inv_slug, art, store=store)  # investigation.yaml predictions (E0.3)
     return {"status": "applied", "applied_to": applied}
 
 
-def _apply_registry_skill(art, *, ws_root, inv_slug, request, result):
+def _apply_registry_skill(art, *, ws_root, inv_slug, request, result, store):
     """Handler for the SkillRegistry-backed kinds (hypothesize / critique /
     acquire_model): coerce the artifact through the kind's honesty gate, then
     record it into its investigation.yaml proposal block."""
@@ -362,7 +368,7 @@ def _no_handler_outcome(kind: str) -> dict:
 _STUDY_WRITING_KINDS = ("interpret_finding", "explain", "author_tests", "author_design_arms")
 
 
-def _target_study(ws_root, inv_slug: str, art: dict):
+def _target_study(ws_root, inv_slug: str, art: dict, *, store):
     """The ``(sdir, study_dict)`` a study-writing kind targets, or ``None`` — used to
     snapshot the target study's measured fields before/after an apply (authority guard)."""
     study = art.get("study")
@@ -371,12 +377,11 @@ def _target_study(ws_root, inv_slug: str, art: dict):
     sdir = _study_dir(ws_root, inv_slug, str(study))
     if sdir is None:
         return None
-    from discovery_engine.study import io as study_io
-    return sdir, (study_io.load_yaml(sdir / "study.yaml") or {})
+    return sdir, (store.read_yaml(sdir / "study.yaml") or {})
 
 
 def apply_result(request: GenerationRequest, result: GenerationResult, *,
-                 ws_root, inv_slug: str) -> dict:
+                 ws_root, inv_slug: str, store: "Store | None" = None) -> dict:
     """Route ``(request, result)`` to the canonical write op for ``request.kind``.
 
     One dispatch over :data:`_NATIVE_HANDLERS` + the SkillRegistry (via
@@ -388,24 +393,29 @@ def apply_result(request: GenerationRequest, result: GenerationResult, *,
     A study-writing kind is wrapped by the evidence-authority guard: the target study's
     measured/derived fields are snapshotted before the write and re-checked after, so an
     applied artifact can never overwrite a finding's ``observed`` or a run's
-    ``computed_outcomes`` (a leak raises ``ValueError`` → recorded as an apply error)."""
+    ``computed_outcomes`` (a leak raises ``ValueError`` → recorded as an apply error).
+
+    Reads and writes route through ``store`` (the filesystem
+    :class:`~discovery_engine.store.LocalStore` by default)."""
+    from discovery_engine.store import default_store
+    store = store or default_store()
     handler = _handler_for(request.kind)
     if handler is None:
         return _no_handler_outcome(request.kind)
     art = result.artifact or {}
-    guard = _target_study(ws_root, inv_slug, art) if request.kind in _STUDY_WRITING_KINDS else None
-    out = handler(art, ws_root=ws_root, inv_slug=inv_slug, request=request, result=result)
+    guard = (_target_study(ws_root, inv_slug, art, store=store)
+             if request.kind in _STUDY_WRITING_KINDS else None)
+    out = handler(art, ws_root=ws_root, inv_slug=inv_slug, request=request, result=result, store=store)
     if guard is not None:
         from discovery_engine.phases.evidence_authority import assert_no_authority_leak
-        from discovery_engine.study import io as study_io
         sdir, before = guard
-        after = study_io.load_yaml(sdir / "study.yaml") or {}
+        after = store.read_yaml(sdir / "study.yaml") or {}
         assert_no_authority_leak(before, after)
     return out
 
 
 def run_requests(requests, *, fill, ws_root, inv_slug: str, budget=None,
-                 apply_cli_verb=None) -> list[dict]:
+                 apply_cli_verb=None, store: "Store | None" = None) -> list[dict]:
     """Dispatch typed GenerationRequests to a filler and apply the auto-gated ones.
 
     ``fill`` is the injected filler seam — ``fill(request) -> GenerationResult | None``
@@ -492,7 +502,7 @@ def run_requests(requests, *, fill, ws_root, inv_slug: str, budget=None,
                              "reason": "filler produced nothing"})
             continue
         try:
-            applied = apply_result(req, result, ws_root=ws_root, inv_slug=inv_slug)
+            applied = apply_result(req, result, ws_root=ws_root, inv_slug=inv_slug, store=store)
         except ValueError as e:
             outcomes.append({**base, "outcome": "error", "reason": str(e)})
             continue

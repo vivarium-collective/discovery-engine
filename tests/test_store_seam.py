@@ -78,3 +78,51 @@ def test_localstore_read_yaml_round_trips_a_real_file(tmp_path):
     store = LocalStore()
     assert store.exists(p) and store.read_yaml(p) == {"name": "colony", "x": 2}
     assert store.exists(tmp_path / "missing.yaml") is False
+
+
+# --- write path (apply_result routes its reads + writes through the store) ---
+
+class _RecordingStore(LocalStore):
+    """A LocalStore that records which paths it reads/writes — proves apply_result's
+    reads and writes go through the seam, not straight to the filesystem."""
+
+    def __init__(self):
+        self.writes: list[str] = []
+        self.text_reads: list[str] = []
+
+    def read_text(self, path):
+        self.text_reads.append(str(path))
+        return super().read_text(path)
+
+    def atomic_write(self, path, text):
+        self.writes.append(str(path))
+        super().atomic_write(path, text)
+
+
+def _apply_ws(tmp_path):
+    import yaml
+    (tmp_path / "investigations" / "demo").mkdir(parents=True)
+    (tmp_path / "investigations" / "demo" / "investigation.yaml").write_text(
+        yaml.safe_dump({"name": "demo", "studies": ["s1"]}))
+    (tmp_path / "studies" / "s1").mkdir(parents=True)
+    (tmp_path / "studies" / "s1" / "study.yaml").write_text(yaml.safe_dump({
+        "name": "s1", "findings": [{"id": "f1", "evidence": {"observed": 1.0, "from_test": "t"}}]}))
+    return tmp_path
+
+
+def test_apply_result_writes_through_the_injected_store(tmp_path):
+    import yaml
+    from discovery_engine.phases.generation import GenerationRequest, GenerationResult
+    from discovery_engine.phases.generation_apply import apply_result
+    ws = _apply_ws(tmp_path)
+    store = _RecordingStore()
+    req = GenerationRequest(kind="interpret_finding", target="claim:s1", produces="finding/v1",
+                            gate="auto", provenance={"op": "synthesize"})
+    res = GenerationResult(request_id=req.id, artifact={
+        "study": "s1", "finding": "f1", "statement": "an interpretation"})
+    out = apply_result(req, res, ws_root=ws, inv_slug="demo", store=store)
+    assert out["status"] == "applied"
+    sp = str(ws / "studies" / "s1" / "study.yaml")
+    assert sp in store.writes and sp in store.text_reads      # read + write went through the seam
+    s = yaml.safe_load((ws / "studies" / "s1" / "study.yaml").read_text())
+    assert s["findings"][0]["statement"] == "an interpretation"   # and it actually landed
