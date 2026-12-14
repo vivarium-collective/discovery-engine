@@ -7,7 +7,8 @@ emit an opportunity for each such absence, mapped to a `hypothesize` generation 
 from __future__ import annotations
 
 from discovery_engine.projection.engine import frontier, opportunities
-from discovery_engine.projection.missing_structure import missing_structure_items
+from discovery_engine.projection.missing_structure import (
+    missing_structure_items, graded_runs_without_finding)
 from discovery_engine.phases.generation_emit import generation_requests
 
 
@@ -158,3 +159,55 @@ def test_discriminable_without_study_becomes_a_propose_study_request():
     assert len(ps) == 1
     assert ps[0].produces == "study.yaml/v4"
     assert ps[0].gate == "review"
+
+
+# ---------------------------------------------------------------------------
+# graded_run_without_finding
+# ---------------------------------------------------------------------------
+
+def _study_with_code_graded_run(findings=None):
+    return {"colony": {
+        "name": "colony",
+        "runs": [{"name": "r1",
+                  "computed_outcomes": {"radius_band": {"evaluated_by": "code", "result": "PASS",
+                                                        "measured_value": 1.8}}}],
+        "findings": findings or []}}
+
+
+def test_graded_run_with_no_finding_is_flagged():
+    g = graded_runs_without_finding(_study_with_code_graded_run())
+    assert g == [{"study": "colony", "test": "radius_band", "run_id": "r1"}]
+
+
+def test_a_finding_citing_the_test_clears_it():
+    studies = _study_with_code_graded_run(
+        findings=[{"evidence": {"from_test": "radius_band"}}])
+    assert graded_runs_without_finding(studies) == []
+
+
+def test_a_finding_citing_the_run_clears_it():
+    studies = _study_with_code_graded_run(
+        findings=[{"provenance": {"run_ids": ["r1"]}}])
+    assert graded_runs_without_finding(studies) == []
+
+
+def test_an_unsettled_or_agent_grade_is_not_a_verdict_to_interpret():
+    for grade, result in (("unsettled", None), ("agent", None), ("needs_rerun", None)):
+        studies = {"colony": {"runs": [{"name": "r1",
+                   "computed_outcomes": {"t": {"evaluated_by": grade, "result": result}}}]}}
+        assert graded_runs_without_finding(studies) == []
+
+
+def test_graded_run_without_finding_flows_to_interpret_finding():
+    cr = {"signals": {"graded_run_without_finding":
+                      [{"study": "colony", "test": "radius_band", "run_id": "r1"}]}}
+    inv = {"slug": "colony"}
+    # the rule table reads the aggregator-computed signal
+    items = missing_structure_items(cr, inv)
+    assert ("graded_run_without_finding", "colony") in [(k, t) for k, t, _w in items]
+    # frontier -> interpret op -> interpret_finding request (review-gated)
+    fr = [it for it in frontier(cr, inv) if it["kind"] == "graded_run_without_finding"]
+    assert len(fr) == 1 and fr[0]["op"] == "interpret"
+    reqs = generation_requests(opportunities(cr, inv), inv_spec=inv)
+    itp = [r for r in reqs if r.kind == "interpret_finding" and r.target == "colony"]
+    assert len(itp) == 1 and itp[0].gate == "review"
