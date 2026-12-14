@@ -10,7 +10,8 @@ the engine stays pure; filling happens across the seam.
 """
 from __future__ import annotations
 
-from discovery_engine.phases.generation import GateConfig, GenerationRequest, skill_for
+from discovery_engine.phases.generation import (
+    GateConfig, GenerationRequest, acceptance_check_for, route_for, skill_for)
 
 # Frontier op (opportunity["action_type"]) -> request kind. Ops deliberately
 # absent are NOT generative acts: ``revalidate`` (stale validation) is a
@@ -238,6 +239,11 @@ def generation_requests(opportunities, *, gates: GateConfig | None = None,
     # back to the _KIND_TO_SKILL default per kind when absent.
     skill_overrides = ((inv_spec or {}).get("discovery") or {}).get("skill_map") \
         if isinstance(inv_spec, dict) else None
+    # I3.1: per-investigation route / acceptance overrides (inv_spec["discovery"]["routes"]
+    # / ["acceptance"]), falling back to the per-kind default tables.
+    _disc = (inv_spec or {}).get("discovery") if isinstance(inv_spec, dict) else None
+    route_overrides = _disc.get("routes") if isinstance(_disc, dict) else None
+    acceptance_overrides = _disc.get("acceptance") if isinstance(_disc, dict) else None
     disc_by_target = _discrepancies_by_target(discrepancies)
     out: list[GenerationRequest] = []
     for opp in opportunities or []:
@@ -273,6 +279,7 @@ def generation_requests(opportunities, *, gates: GateConfig | None = None,
         # real arm values instead of the empty materialized arms.
         if rkind == "author_design_arms":
             context.update(_design_arms_context(inv_spec, (studies or {}).get(str(target)), str(target)))
+        _route = route_for(rkind, route_overrides)
         out.append(GenerationRequest(
             kind=rkind,
             target=str(target),
@@ -284,6 +291,12 @@ def generation_requests(opportunities, *, gates: GateConfig | None = None,
                         "opportunity_id": opp.get("id") or ""},
             gate=_gate_for(rkind, gates, resolved=resolved),
             skill=skill_for(rkind, skill_overrides),
+            route=_route,
+            acceptance_check=acceptance_check_for(rkind, acceptance_overrides),
+            context_bundle={"schema": _PRODUCES[rkind]},
+            # I3.1 budget: a deterministic (tool) or expert (human) act spends no LLM call;
+            # a session/subagent fill is charged one, matching run_requests' accounting.
+            budget={"generation_calls": 0 if _route in ("tool", "human") else 1},
         ))
     return out
 

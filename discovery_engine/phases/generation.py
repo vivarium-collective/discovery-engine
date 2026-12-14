@@ -40,6 +40,10 @@ KINDS = (
     "author_design_arms",
 )
 GATES = ("auto", "review")
+# I3.1: WHO performs a request. ``tool`` = the engine does it deterministically (no LLM);
+# ``session`` = the running session fills it in-context; ``subagent`` = a fresh subagent
+# authors it; ``human`` = an expert decides. Distinct from ``gate`` (who APPROVES).
+ROUTES = ("tool", "session", "subagent", "human")
 
 # The skill a filler triggers to satisfy each request kind ("maximally efficient
 # skill triggering", AI-drivable-cycle spec). Strings ONLY — the engine must not
@@ -99,6 +103,64 @@ _DEFAULT_BY_KIND = {
 }
 
 
+# I3.1: default ROUTE per kind — who performs the act. The deterministic template figure
+# renders in the engine (``tool``, E2.4); short prose over an existing skeleton/claim is a
+# ``session`` fill; the heavy authoring (a new study, a model, tests, a hypothesis, a design)
+# goes to a ``subagent``; a decision is the expert's (``human``). Overridable per investigation
+# via ``inv_spec["discovery"]["routes"]``.
+_DEFAULT_ROUTE_BY_KIND = {
+    "propose_study": "subagent",
+    "acquire_model": "subagent",
+    "author_tests": "subagent",
+    "interpret_finding": "session",
+    "resolve_decision": "human",
+    "explain": "session",
+    "visualize": "tool",
+    "hypothesize": "subagent",
+    "critique": "subagent",
+    "author_design_arms": "subagent",
+}
+
+# I3.1: the ACCEPTANCE CHECK per kind — the validator id a coordinator runs to decide the
+# filled artifact actually succeeded (not just "a skill ran"). Several name checks this program
+# already built: ``smoke_run:units+conservation`` is E2.1(c) accept_model_spec;
+# ``finding_has_statement`` is E1.5; ``figure_renders`` is E2.4. Overridable per investigation
+# via ``inv_spec["discovery"]["acceptance"]``.
+_ACCEPTANCE_BY_KIND = {
+    "propose_study": "schema:study.yaml/v4",
+    "acquire_model": "smoke_run:units+conservation",
+    "author_tests": "schema:test/v1",
+    "interpret_finding": "finding_has_statement",
+    "resolve_decision": "decision_recorded",
+    "explain": "narrative_nonempty",
+    "visualize": "figure_renders",
+    "hypothesize": "schema:hypothesis/v1",
+    "critique": "schema:critique_report/v1",
+    "author_design_arms": "arms_nonempty",
+}
+
+
+def route_for(kind: str, overrides: dict | None = None) -> str:
+    """The route for a request ``kind``. ``overrides`` (``inv_spec["discovery"]["routes"]``)
+    wins over :data:`_DEFAULT_ROUTE_BY_KIND`; an unknown route in either is ignored (falls
+    back to the default / ``"subagent"``) so a bad config never emits an invalid envelope."""
+    if isinstance(overrides, dict):
+        v = overrides.get(kind)
+        if isinstance(v, str) and v in ROUTES:
+            return v
+    return _DEFAULT_ROUTE_BY_KIND.get(kind, "subagent")
+
+
+def acceptance_check_for(kind: str, overrides: dict | None = None) -> str:
+    """The acceptance-check validator id for a request ``kind``. ``overrides``
+    (``inv_spec["discovery"]["acceptance"]``) wins over :data:`_ACCEPTANCE_BY_KIND`."""
+    if isinstance(overrides, dict):
+        v = overrides.get(kind)
+        if isinstance(v, str) and v.strip():
+            return v.strip()
+    return _ACCEPTANCE_BY_KIND.get(kind, "")
+
+
 @dataclass(frozen=True)
 class GateConfig:
     """Per-investigation autonomy control (spec §3). ``by_kind`` overrides
@@ -149,6 +211,16 @@ class GenerationRequest:
     provenance: dict = field(default_factory=dict)
     gate: str = "review"
     skill: str = ""
+    # I3.1 routing envelope — who should perform the act and how success is checked.
+    # ``route`` is WHO (tool/session/subagent/human); ``gate`` stays WHO APPROVES.
+    # ``context_bundle`` is the material to hand them (schemas, files, prior artifacts);
+    # ``acceptance_check`` names the validator that decides the filled artifact is good;
+    # ``budget`` caps the effort. All default-stamped per kind at emit, overridable per
+    # investigation. Empty defaults keep every existing constructor valid.
+    route: str = ""
+    context_bundle: dict = field(default_factory=dict)
+    acceptance_check: str = ""
+    budget: dict = field(default_factory=dict)
     id: str = ""
 
     def __post_init__(self) -> None:
@@ -156,6 +228,8 @@ class GenerationRequest:
             raise ValueError(f"unknown GenerationRequest.kind {self.kind!r}; expected one of {KINDS}")
         if self.gate not in GATES:
             raise ValueError(f"unknown gate {self.gate!r}; expected one of {GATES}")
+        if self.route and self.route not in ROUTES:
+            raise ValueError(f"unknown route {self.route!r}; expected one of {ROUTES}")
         if not self.target:
             raise ValueError("GenerationRequest.target is required")
         if not self.id:
