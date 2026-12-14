@@ -64,6 +64,26 @@
     "skill": {
       "type": "string",
       "description": "The skill slug a filler triggers to satisfy this request's kind (from _KIND_TO_SKILL, overridable per workspace). Empty when the kind has no mapped skill."
+    },
+    "route": {
+      "type": "string",
+      "enum": ["", "tool", "session", "subagent", "human"],
+      "description": "I3.1: WHO performs the act — tool (engine, deterministic), session (fill in-context), subagent (fresh agent authors), human (expert decides). Distinct from gate (who approves). Default-stamped per kind, overridable via inv_spec.discovery.routes."
+    },
+    "context_bundle": {
+      "type": "object",
+      "description": "I3.1: the material handed to the performer — schemas, files, prior artifacts (distinct from `context`, which is the reasoning payload)."
+    },
+    "acceptance_check": {
+      "type": "string",
+      "description": "I3.1: the validator id that decides the filled artifact succeeded (e.g. smoke_run:units+conservation, finding_has_statement, figure_renders, schema:study.yaml/v4). Default-stamped per kind, overridable via inv_spec.discovery.acceptance."
+    },
+    "budget": {
+      "type": "object",
+      "description": "I3.1: the effort cap for the act, e.g. {generation_calls: 1}; a tool/human route spends 0 LLM calls.",
+      "properties": {
+        "generation_calls": {"type": "number"}
+      }
     }
   }
 }
