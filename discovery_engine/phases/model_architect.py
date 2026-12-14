@@ -390,6 +390,54 @@ def acquisition_plan(routes: dict, *, installed=None) -> list[dict]:
     return [seen[d] for d in sorted(seen)]
 
 
+def components_without_composite(routes: dict) -> list[dict]:
+    """E2.1 (c): the reused/wrapped components the routes pin that still need wiring into a
+    composite. Returns one descriptor per DISTINCT reused component
+    (``{dist, component, version, tier, mechanism, composite}``); EMPTY when fewer than two
+    are reused (a single component is already its own model — nothing to compose, nothing to
+    author). This is the trigger for an ``acquire_model`` request that authors the composite."""
+    comps: list[dict] = []
+    seen: set = set()
+    for mech in sorted(routes):
+        r = routes[mech] or {}
+        if r.get("route") not in (REUSE, WRAP):
+            continue
+        acq = r.get("acquire")
+        if not isinstance(acq, dict) or not acq.get("component"):
+            continue
+        key = (acq.get("dist"), acq.get("component"))
+        if key in seen:
+            continue
+        seen.add(key)
+        comps.append({**acq, "mechanism": mech, "composite": r.get("component")})
+    return comps if len(comps) >= 2 else []
+
+
+def acquire_model_components_context(components: list[dict], ws_root=None) -> dict:
+    """The context an ``acquire_model`` request carries so a subagent can author the composite:
+    each component's installable identity PLUS its port + config schemas (read read-only via
+    :func:`model_inspect.inspect_component` when the component is importable; just the names
+    when it is not yet installed). ``{components: [{id, dist, path, input_ports, output_ports,
+    config_params, importable}]}``."""
+    from discovery_engine.phases import model_inspect as _mi
+    out: list[dict] = []
+    for c in components or []:
+        path = str(c.get("composite") or "").replace("::", ".")
+        entry = {"id": c.get("component"), "dist": c.get("dist"), "path": path,
+                 "importable": False, "input_ports": None, "output_ports": None,
+                 "parameters": None}
+        if path:
+            try:
+                contract = _mi.inspect_component(path, ws_root)
+                entry.update(importable=contract.importable,
+                             input_ports=contract.input_ports, output_ports=contract.output_ports,
+                             parameters=contract.parameters)
+            except Exception:  # noqa: BLE001 — not importable yet (pre-install) → carry the names
+                pass
+        out.append(entry)
+    return {"components": out}
+
+
 def _install_gate(entry: dict, curated) -> str:
     """auto vs review for a plan entry. ``curated`` (a set/predicate of curated dists,
     injected from the workbench's curated set) is authoritative when given — in it →
