@@ -943,6 +943,14 @@ def main(argv: list[str] | None = None) -> int:
                       help="authorize promotion under an autonomous AutonomyPolicy (for --all)")
     p_rf.add_argument("--json", action="store_true", help="emit as JSON")
 
+    p_mf = sub.add_parser("materialize-findings",
+                          help="E1.5: for each graded arm with no finding, write a finding SKELETON "
+                               "(the measured numbers only — from_test, observed, params, run_ids); "
+                               "deterministic + idempotent. The interpreting statement is authored "
+                               "separately via interpret_finding (review); the filler never writes numbers")
+    p_mf.add_argument("investigation", help="investigation slug")
+    p_mf.add_argument("--json", action="store_true", help="emit as JSON")
+
     p_eco = sub.add_parser("ecosystem-refresh",
                            help="cache the viva- ecosystem-index into ~/.viva so model-sourcing "
                                 "can reuse existing ecosystem modules (provisioning for the reuse gate)")
@@ -1303,6 +1311,31 @@ def main(argv: list[str] | None = None) -> int:
                   f"derived={t['derived']!r}  ({t['note']})")
         print(f"\nauthor a critique per skills/critique/SKILL.md, then: discover --workspace "
               f"{args.workspace} critique {args.investigation} --from <critique.yaml>")
+        return 0
+
+    if args.cmd == "materialize-findings":
+        import json as _json
+        from discovery_engine.phases.finding_skeletons import materialize_finding_skeletons
+        _, _, studies = load_cycle_inputs(ws, args.investigation)
+        nested = investigations_dir(ws) / args.investigation / "studies"
+        results: dict[str, list[str]] = {}
+        for slug in studies:
+            sp = next((b / slug / "study.yaml" for b in (studies_dir(ws), nested)
+                       if (b / slug / "study.yaml").exists()), None)
+            if sp is None:
+                continue
+            written = materialize_finding_skeletons(sp)
+            if written:
+                results[slug] = written
+        total = sum(len(v) for v in results.values())
+        if args.json:
+            print(_json.dumps({"investigation": args.investigation, "materialized": results,
+                               "total": total}))
+        else:
+            print(f"materialized {total} finding skeleton(s) across {len(results)} study(ies)"
+                  + ("" if not results else ":"))
+            for slug, ids in results.items():
+                print(f"  {slug}: {len(ids)} — {', '.join(ids)}")
         return 0
 
     if args.cmd == "review-findings":
