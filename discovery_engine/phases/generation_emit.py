@@ -117,6 +117,56 @@ def _declared_model_contract(study_spec) -> "dict | None":
     return out or None
 
 
+def _declared_parameters(study_spec) -> "dict | None":
+    """The study's DECLARED baseline parameters + their defaults — the knobs a design arm
+    may override, read from the baseline arm's ``params`` (v4 ``conditions.baseline.params``
+    first). Declared fields only; resolves/imports no composite, so it never fabricates a
+    parameter the model does not already name."""
+    if not isinstance(study_spec, dict):
+        return None
+    cond = (study_spec.get("conditions") or {}).get("baseline")
+    if isinstance(cond, dict) and isinstance(cond.get("params"), dict) and cond["params"]:
+        return dict(cond["params"])
+    for arm in (study_spec.get("baseline") or study_spec.get("arms") or []):
+        if isinstance(arm, dict) and isinstance(arm.get("params"), dict) and arm["params"]:
+            return dict(arm["params"])
+    return None
+
+
+_ARMS_RETIRED = {"retired", "rejected", "refuted", "withdrawn", "superseded"}
+
+
+def _design_arms_context(inv_spec, study_spec, target: str) -> dict:
+    """Context for an ``author_design_arms`` request (E1.4): what the filler needs to
+    author real arms that discriminate — the declared composite + its parameters/defaults
+    to vary, the live hypotheses on this study (each statement + its predicted observable
+    band), and a reminder to include a control arm. Declared fields only; no fabrication —
+    the filler chooses parameter VALUES, never invents a parameter or a measured number."""
+    ctx: dict = {}
+    comp = _baseline_composite(study_spec) if isinstance(study_spec, dict) else None
+    if comp:
+        ctx["composite"] = comp
+    params = _declared_parameters(study_spec)
+    if params:
+        ctx["parameters"] = params
+    hyps: list = []
+    for h in (inv_spec or {}).get("hypotheses") or []:
+        if not isinstance(h, dict) or h.get("study") != target:
+            continue
+        if str(h.get("status", "open")).strip().lower() in _ARMS_RETIRED:
+            continue
+        preds = [{"observable": p.get("observable"), "expected": p.get("expected")}
+                 for p in (h.get("predictions") or []) if isinstance(p, dict) and p.get("observable")]
+        hyps.append({"id": h.get("id"),
+                     "statement": h.get("statement") or h.get("claim"),
+                     "predictions": preds})
+    if hyps:
+        ctx["hypotheses"] = hyps
+    ctx["control_hint"] = ("include a control arm (e.g. a well-mixed / null condition) so the "
+                           "contrast between the hypotheses' arms is interpretable")
+    return ctx
+
+
 def _gate_for(rkind: str, gates: GateConfig, *, resolved: bool) -> str:
     """The gate for ``rkind``, with the §7 resolved-investigation rule applied.
 
@@ -189,6 +239,11 @@ def generation_requests(opportunities, *, gates: GateConfig | None = None,
             mc = _declared_model_contract(studies.get(str(target)))
             if mc:
                 context["model_contract"] = mc
+        # E1.4: an author_design_arms request carries the declared parameters to vary, the
+        # live hypotheses it must discriminate, and a control reminder, so the filler authors
+        # real arm values instead of the empty materialized arms.
+        if rkind == "author_design_arms":
+            context.update(_design_arms_context(inv_spec, (studies or {}).get(str(target)), str(target)))
         out.append(GenerationRequest(
             kind=rkind,
             target=str(target),

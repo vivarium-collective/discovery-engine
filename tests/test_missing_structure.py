@@ -308,3 +308,49 @@ def test_arms_need_author_flows_to_author_design_arms():
     reqs = generation_requests(opportunities(cr, inv), inv_spec=inv)
     ada = [r for r in reqs if r.kind == "author_design_arms" and r.target == "colony"]
     assert len(ada) == 1 and ada[0].gate == "review"
+
+
+# ---------------------------------------------------------------------------
+# E1.4 (part 2): author_design_arms request context
+# ---------------------------------------------------------------------------
+
+def _arms_inv():
+    return {"slug": "colony", "hypotheses": [
+        {"id": "h-wave", "study": "colony", "status": "open", "statement": "waves set radius",
+         "predictions": [{"observable": "ratio", "expected": {"low": 2, "high": 3}}]},
+        {"id": "h-diff", "study": "colony", "status": "open", "statement": "diffusion sets radius",
+         "predictions": [{"observable": "ratio", "expected": {"low": 0, "high": 1}}]}]}
+
+
+def _arms_cr():
+    return {"signals": {"arms_need_author": [{"study": "colony", "observable": "ratio"}]}}
+
+
+def test_author_design_arms_request_carries_params_hypotheses_and_control():
+    studies = {"colony": {"name": "colony",
+                          "baseline": [{"composite": "pkg.Colony", "params": {"glucose_diffusion": 0.5}}]}}
+    reqs = generation_requests(opportunities(_arms_cr(), _arms_inv()),
+                               inv_spec=_arms_inv(), studies=studies)
+    r = next(r for r in reqs if r.kind == "author_design_arms")
+    assert r.context["composite"] == "pkg.Colony"
+    assert r.context["parameters"] == {"glucose_diffusion": 0.5}
+    assert {h["id"] for h in r.context["hypotheses"]} == {"h-wave", "h-diff"}
+    assert any(h["statement"] == "waves set radius" for h in r.context["hypotheses"])
+    assert "control" in r.context["control_hint"]
+
+
+def test_author_design_arms_context_degrades_without_study_specs():
+    # no `studies` passed → no parameters/composite, but still the hypotheses + control hint
+    reqs = generation_requests(opportunities(_arms_cr(), _arms_inv()), inv_spec=_arms_inv())
+    r = next(r for r in reqs if r.kind == "author_design_arms")
+    assert "parameters" not in r.context and "composite" not in r.context
+    assert {h["id"] for h in r.context["hypotheses"]} == {"h-wave", "h-diff"}
+    assert "control_hint" in r.context
+
+
+def test_author_design_arms_context_excludes_retired_hypotheses():
+    inv = _arms_inv()
+    inv["hypotheses"][1]["status"] = "retired"
+    reqs = generation_requests(opportunities(_arms_cr(), inv), inv_spec=inv)
+    r = next(r for r in reqs if r.kind == "author_design_arms")
+    assert {h["id"] for h in r.context["hypotheses"]} == {"h-wave"}
