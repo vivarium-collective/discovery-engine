@@ -71,6 +71,7 @@ _PRIORITY = {
     # otherwise never raise. Ranked below the correctness repairs (never closure-blocking).
     "question_only": 36,                 # a stated question but no hypotheses to test it
     "hypotheses_without_predictions": 35,  # a hypothesis with no forward prediction to grade
+    "discriminable_without_study": 38,   # discriminable hypotheses but no study to run them
 }
 # Recommended operation per item kind (the RFC-0005 op that resolves it).
 _OP = {
@@ -100,6 +101,10 @@ _OP = {
     # hypothesize skill across the seam (never engine-executed; a Session·review act).
     "question_only": "hypothesize",
     "hypotheses_without_predictions": "hypothesize",
+    # discriminable hypotheses with no study → propose one (branch → propose_study in
+    # generation_emit, the same path coverage_gap uses). A non-study target (the
+    # investigation) resolves to no advance dispatch; it surfaces only as a review request.
+    "discriminable_without_study": "branch",
 }
 # open_calls kinds map straight onto frontier kinds.
 _CALL_KIND = {"narrative_gap": "narrative_gap", "decision": "open_decision",

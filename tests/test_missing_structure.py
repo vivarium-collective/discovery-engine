@@ -97,3 +97,64 @@ def test_a_resolved_investigation_still_emits_no_structure_noise():
            "hypotheses": [{"id": "h1", "predictions": [{"observable": "r", "expected": {"op": ">=", "value": 1.5}}]}]}
     kinds = [k for k, _t, _w in missing_structure_items({}, inv)]
     assert kinds == []
+
+
+# ---------------------------------------------------------------------------
+# discriminable_without_study
+# ---------------------------------------------------------------------------
+
+def _discriminable_named_study(slug="colony-diffusion"):
+    return {"slug": "colony", "question": "Q?", "hypotheses": [
+        {"id": "h1", "study": slug,
+         "predictions": [{"observable": "ratio", "expected": {"op": ">=", "value": 1.5}}]},
+        {"id": "h2", "study": slug,
+         "predictions": [{"observable": "ratio", "expected": {"op": "<=", "value": 1.5}}]}]}
+
+
+def test_discriminable_hypotheses_naming_a_missing_study_fire():
+    items = missing_structure_items({}, _discriminable_named_study())
+    assert ("discriminable_without_study", "colony-diffusion") in [(k, t) for k, t, _w in items]
+
+
+def test_discriminable_is_silent_once_that_study_is_a_member():
+    inv = _discriminable_named_study()
+    inv["studies"] = ["colony-diffusion"]     # the study already addresses the fork
+    assert [k for k, _t, _w in missing_structure_items({}, inv)
+            if k == "discriminable_without_study"] == []
+
+
+def test_investigation_level_discrimination_without_any_study_targets_the_inv():
+    # hypotheses discriminate but name no study, and none exists -> propose the first study
+    inv = {"slug": "colony", "question": "Q?", "hypotheses": [
+        {"id": "h1", "predictions": [{"observable": "ratio", "expected": {"op": ">=", "value": 1.5}}]},
+        {"id": "h2", "predictions": [{"observable": "ratio", "expected": {"op": "<=", "value": 1.5}}]}]}
+    items = missing_structure_items({}, inv)
+    assert [(k, t) for k, t, _w in items] == [("discriminable_without_study", "colony")]
+
+
+def test_investigation_level_is_silent_once_a_study_exists():
+    inv = {"slug": "colony", "question": "Q?", "studies": ["s"], "hypotheses": [
+        {"id": "h1", "predictions": [{"observable": "ratio", "expected": {"op": ">=", "value": 1.5}}]},
+        {"id": "h2", "predictions": [{"observable": "ratio", "expected": {"op": "<=", "value": 1.5}}]}]}
+    assert [k for k, _t, _w in missing_structure_items({}, inv)
+            if k == "discriminable_without_study"] == []
+
+
+def test_overlapping_predictions_are_not_discriminable():
+    inv = {"slug": "colony", "question": "Q?", "hypotheses": [
+        {"id": "h1", "predictions": [{"observable": "ratio", "expected": {"low": 0.0, "high": 0.8}}]},
+        {"id": "h2", "predictions": [{"observable": "ratio", "expected": {"low": 0.4, "high": 1.0}}]}]}
+    assert [k for k, _t, _w in missing_structure_items({}, inv)
+            if k == "discriminable_without_study"] == []
+
+
+def test_discriminable_without_study_becomes_a_propose_study_request():
+    inv = _discriminable_named_study()
+    fr = frontier({}, inv)
+    dws = [it for it in fr if it["kind"] == "discriminable_without_study"]
+    assert len(dws) == 1 and dws[0]["op"] == "branch" and dws[0]["priority"] < 50
+    reqs = generation_requests(opportunities({}, inv), inv_spec=inv)
+    ps = [r for r in reqs if r.kind == "propose_study" and r.target == "colony-diffusion"]
+    assert len(ps) == 1
+    assert ps[0].produces == "study.yaml/v4"
+    assert ps[0].gate == "review"
