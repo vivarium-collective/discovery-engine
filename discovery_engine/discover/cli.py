@@ -958,6 +958,15 @@ def main(argv: list[str] | None = None) -> int:
     p_mf.add_argument("investigation", help="investigation slug")
     p_mf.add_argument("--json", action="store_true", help="emit as JSON")
 
+    p_rf = sub.add_parser("render-figures",
+                          help="E2.4: render the investigation's TEMPLATE viz proposals (band_overlay, "
+                               "per-arm comparison) natively from run stores — writes a PNG + a "
+                               "numbers-only spec under each study and attaches a visualizations[] "
+                               "entry; deterministic + idempotent. Non-template figures are reported "
+                               "as routed to /viva:viz")
+    p_rf.add_argument("investigation", help="investigation slug")
+    p_rf.add_argument("--json", action="store_true", help="emit as JSON")
+
     p_eco = sub.add_parser("ecosystem-refresh",
                            help="cache the viva- ecosystem-index into ~/.viva so model-sourcing "
                                 "can reuse existing ecosystem modules (provisioning for the reuse gate)")
@@ -1348,6 +1357,42 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"  {slug}: {', '.join(obs)}")
             for slug, reasons in blocked.items():
                 print(f"  {slug}: still blocked — {'; '.join(reasons)}")
+        return 0
+
+    if args.cmd == "render-figures":
+        import json as _json
+        from discovery_engine.discover.cycle_proposals import cycle_proposals_view, by_kind
+        from discovery_engine.viz.render import render_study_figures
+        _, inv_spec, studies = load_cycle_inputs(ws, args.investigation)
+        nested = investigations_dir(ws) / args.investigation / "studies"
+        props = by_kind(cycle_proposals_view(inv_spec), "viz")
+        by_study: dict[str, list[dict]] = {}
+        for p in props:
+            if isinstance(p, dict) and p.get("study"):
+                by_study.setdefault(str(p["study"]), []).append(p)
+        rendered: dict[str, list[dict]] = {}
+        routed: list[str] = []
+        for slug, spec in studies.items():
+            sdir = next((b / slug for b in (studies_dir(ws), nested)
+                         if (b / slug / "study.yaml").exists()), None)
+            if sdir is None:
+                continue
+            summ = render_study_figures(spec, sdir, by_study.get(slug, []))
+            if summ["rendered"]:
+                rendered[slug] = summ["rendered"]
+            routed.extend(r for r in summ["routed"] if r)
+        total = sum(len(v) for v in rendered.values())
+        if args.json:
+            print(_json.dumps({"investigation": args.investigation, "rendered": rendered,
+                               "routed": routed, "total": total}))
+        else:
+            print(f"rendered {total} template figure(s) across {len(rendered)} study(ies)"
+                  + ("" if not rendered else ":"))
+            for slug, figs in rendered.items():
+                for f in figs:
+                    print(f"  {slug}: {f['chart']} ({f['form']}, {f['points']} pt)")
+            if routed:
+                print(f"  {len(routed)} non-template figure(s) routed to /viva:viz: {', '.join(routed)}")
         return 0
 
     if args.cmd == "materialize-findings":
