@@ -282,6 +282,10 @@ def render_template_figure(study_spec: dict, proposal: dict, study_dir: Path | s
     entry = {"name": name, "chart": chart_rel, "spec": spec_rel, "form": form,
              "title": title, "source": {"observable": observable, "test": test_name},
              "generated_by": "engine"}
+    # origin.ref ties the materialized entry back to its viz proposal so the cycle's
+    # _close_built_viz_proposals flips that proposal to `built` once the figure is on disk.
+    if proposal.get("id"):
+        entry["origin"] = {"ref": proposal["id"], "by": "engine"}
     attached = _attach_entry(study_dir, entry, store=store)
     return {"form": form, "chart": chart_rel, "spec": spec_rel, "name": name,
             "points": len(points), "attached": attached}

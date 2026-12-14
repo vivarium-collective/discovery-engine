@@ -364,6 +364,40 @@ def _no_handler_outcome(kind: str) -> dict:
             "reason": f"no apply handler for unknown kind {kind!r}"}
 
 
+def _native_figure_apply(req: GenerationRequest, ws_root, inv_slug: str, *, store) -> dict | None:
+    """E2.4 (2/2): render a ``visualize`` request's figure natively when it names a
+    TEMPLATE form (band_overlay / per-arm comparison), so a drive lands it WITHOUT the
+    ``/viva:viz`` subagent. Returns ``{status: applied, applied_to:[chart]}`` on a native
+    render, or ``None`` — not a visualize request, no matching viz proposal, or a
+    non-template / unrenderable figure — in which case the caller falls through to the
+    ``apply_cli_verb`` (``/viva:viz``) seam, exactly as before. Pure routing + the
+    deterministic renderer; no LLM, no budget charge."""
+    if req.kind != "visualize":
+        return None
+    from discovery_engine.discover.cycle_proposals import by_kind, cycle_proposals_view
+    from discovery_engine.investigation.import_ import investigations_dir
+    from discovery_engine.viz.render import render_template_figure
+    inv_path = investigations_dir(Path(ws_root)) / inv_slug / "investigation.yaml"
+    if not store.exists(inv_path):
+        return None
+    inv_spec = store.read_yaml_mapping(inv_path)
+    proposal = next((p for p in by_kind(cycle_proposals_view(inv_spec), "viz")
+                     if isinstance(p, dict) and p.get("id") == req.target), None)
+    if proposal is None or not proposal.get("study"):
+        return None
+    sdir = _study_dir(ws_root, inv_slug, str(proposal["study"]))
+    if sdir is None:
+        return None
+    study_spec = store.read_yaml(sdir / "study.yaml") or {}
+    try:
+        res = render_template_figure(study_spec, proposal, sdir, store=store)
+    except Exception:  # noqa: BLE001 — no [viz] extra / a render fault must never crash the
+        return None    # drain; fall through to /viva:viz exactly as if native wasn't wired
+    if res is None:
+        return None            # not a template / opaque band / no run → /viva:viz
+    return {"status": "applied", "applied_to": [res["chart"]], "render": res}
+
+
 # Kinds whose apply op writes a study.yaml — guarded for evidence-authority leaks.
 _STUDY_WRITING_KINDS = ("interpret_finding", "explain", "author_tests", "author_design_arms")
 
@@ -445,6 +479,8 @@ def run_requests(requests, *, fill, ws_root, inv_slug: str, budget=None,
     typed ``stop`` (``budget_exhausted``) and halts, so a bounded run never fills past its budget.
     Returns one outcome dict per request:
     ``{request_id, kind, gate, outcome: applied|queued_for_review|error|stop, ...}``."""
+    from discovery_engine.store import default_store
+    store = store or default_store()
     outcomes: list[dict] = []
     for req in requests:
         base = {"request_id": req.id, "kind": req.kind, "gate": req.gate}
@@ -455,6 +491,14 @@ def run_requests(requests, *, fill, ws_root, inv_slug: str, budget=None,
             # A kind with no apply handler is a CLI-verb kind authored via its
             # /viva-* skill (visualize -> /viva:viz, propose_study -> /viva:study),
             # or an unknown kind.
+            # E2.4 (2/2): a visualize request for a TEMPLATE form renders natively
+            # here (deterministic, no LLM, no budget charge) — only a custom / opaque
+            # / not-yet-run figure falls through to the /viva:viz subagent below.
+            native = _native_figure_apply(req, ws_root, inv_slug, store=store)
+            if native is not None:
+                outcomes.append({**base, "outcome": native["status"],
+                                 "applied_to": native["applied_to"]})
+                continue
             if apply_cli_verb is not None:
                 # ORCHESTRATE: invoke the skill seam, which renders / seeds and
                 # reports what it applied. Charges one generation_call (the skill
