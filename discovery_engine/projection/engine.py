@@ -73,6 +73,7 @@ _PRIORITY = {
     "hypotheses_without_predictions": 35,  # a hypothesis with no forward prediction to grade
     "discriminable_without_study": 38,   # discriminable hypotheses but no study to run them
     "graded_run_without_finding": 41,    # a code-graded run no finding interprets
+    "readiness_missing_declarations": 43,  # a to-be-run study missing observable declarations
 }
 # Recommended operation per item kind (the RFC-0005 op that resolves it).
 _OP = {
@@ -109,6 +110,9 @@ _OP = {
     # a code-graded run no finding interprets → author the finding over the graded number
     # (interpret → interpret_finding in generation_emit; a Session·review act).
     "graded_run_without_finding": "interpret",
+    # a to-be-run study missing observable declarations → a DETERMINISTIC fix (E2.2), not a
+    # filler act: generation_emit maps `fix_readiness` to no request kind.
+    "readiness_missing_declarations": "fix_readiness",
 }
 # open_calls kinds map straight onto frontier kinds.
 _CALL_KIND = {"narrative_gap": "narrative_gap", "decision": "open_decision",
@@ -978,6 +982,12 @@ def _executor_for(op: str, target: str, kind: str | None = None) -> dict:
         # the seam — a Session·review act, never dispatched by advance (non-blocking).
         return {"executor": "viva-study findings",
                 "command": f"viva-study findings {study} --interpret <test>",
+                "consequence": "review", "auto_safe": False}
+    if op == "fix_readiness":
+        # E1.1: a missing observable/emitter declaration is a DETERMINISTIC pre-fill (E2.2
+        # implements the executor); for now it surfaces as a review-tier item, not a run.
+        return {"executor": "fix-readiness (E2.2)",
+                "command": f"discover fix-readiness <inv> {study}",
                 "consequence": "review", "auto_safe": False}
     if op == "synthesize":
         return {"executor": "author finding + resolve",
