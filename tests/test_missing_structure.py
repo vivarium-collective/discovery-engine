@@ -211,3 +211,47 @@ def test_graded_run_without_finding_flows_to_interpret_finding():
     reqs = generation_requests(opportunities(cr, inv), inv_spec=inv)
     itp = [r for r in reqs if r.kind == "interpret_finding" and r.target == "colony"]
     assert len(itp) == 1 and itp[0].gate == "review"
+
+
+# ---------------------------------------------------------------------------
+# readiness_missing_declarations
+# ---------------------------------------------------------------------------
+
+def _study_missing_observable(**extra):
+    s = {"name": "colony",
+         "behavior_tests": [{"name": "t", "measure": {"path": "ratio"},
+                             "pass_if": {"op": ">=", "value": 1.5}}],
+         "observables": []}
+    s.update(extra)
+    return {"colony": s}
+
+
+def test_readiness_gap_fires_when_a_tested_study_lacks_its_observable():
+    from discovery_engine.discover.cycle import _readiness_missing_declarations
+    assert _readiness_missing_declarations(_study_missing_observable()) == [
+        {"study": "colony", "gaps": ["observables: ratio"]}]
+
+
+def test_readiness_gap_is_silent_when_the_observable_is_declared():
+    from discovery_engine.discover.cycle import _readiness_missing_declarations
+    studies = _study_missing_observable()
+    studies["colony"]["observables"] = ["ratio"]     # now ready
+    assert _readiness_missing_declarations(studies) == []
+
+
+def test_readiness_gap_is_silent_for_a_parked_study():
+    from discovery_engine.discover.cycle import _readiness_missing_declarations
+    assert _readiness_missing_declarations(_study_missing_observable(parked=True)) == []
+
+
+def test_readiness_missing_declarations_is_a_deterministic_fix_not_a_request():
+    # surfaces on the frontier as a fix_readiness op, but emits NO generation request
+    cr = {"signals": {"readiness_missing_declarations":
+                      [{"study": "colony", "gaps": ["observables: ratio"]}]}}
+    inv = {"slug": "colony"}
+    items = missing_structure_items(cr, inv)
+    assert ("readiness_missing_declarations", "colony") in [(k, t) for k, t, _w in items]
+    fr = [it for it in frontier(cr, inv) if it["kind"] == "readiness_missing_declarations"]
+    assert len(fr) == 1 and fr[0]["op"] == "fix_readiness"
+    reqs = generation_requests(opportunities(cr, inv), inv_spec=inv)
+    assert [r for r in reqs if r.target == "colony"] == []   # deterministic fix, not a filler act

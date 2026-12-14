@@ -149,7 +149,7 @@ def test_contradicted_study_spawns_no_revise_items_via_ledger(monkeypatch):
     assert res["revision_proposals"] == []
     assert res["signals"] == {"model_disagreements": [], "anomalies": [], "verdict_overreach": [],
                               "reproducibility_gap": [], "progress_gap": [],
-                              "graded_run_without_finding": []}
+                              "graded_run_without_finding": [], "readiness_missing_declarations": []}
     assert not _NEW & _kinds(de.frontier(res, inv))
     # control: without the evidence state the same study does spawn one
     assert discover.run_cycle(inv, _studies())["revision_proposals"]

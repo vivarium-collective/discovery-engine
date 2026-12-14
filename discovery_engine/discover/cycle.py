@@ -215,6 +215,12 @@ def run_cycle(inv_spec: dict, studies_by_slug: dict[str, dict], *,
         "graded_run_without_finding": [
             g for g in graded_runs_without_finding(studies_by_slug)
             if g.get("study") not in bad],
+        # E1.1: a to-be-run study missing the observable DECLARATIONS its gates need — a
+        # deterministic-fix gap (E2.2 pre-fills emitter/observables). Contradicted studies
+        # go to REPAIR, not a readiness fix, so they are excluded.
+        "readiness_missing_declarations": [
+            r for r in _readiness_missing_declarations(studies_by_slug)
+            if r.get("study") not in bad],
     }
     # Typed, sourced triggers for generated hypotheses (anomalies + live model disagreements),
     # derived from the signals above so a `hypothesize` act names the surprise it must explain.
@@ -1703,6 +1709,31 @@ def run_readiness(study_spec: dict, ws_root: Path | str | None = None) -> dict:
             "has_emitter": has_emitter, "has_visualizations": has_viz,
             "visualizations_rendered": viz_rendered,
             "has_tests": has_tests, "has_contracts": has_contracts}
+
+def _readiness_missing_declarations(studies_by_slug: dict) -> list:
+    """Per study, the DECLARATION gap that keeps a to-be-run study from producing an
+    evaluable result: it declares behavior tests whose measures need observables the study
+    does not declare (``run_readiness`` ``observables.missing``), so a run would emit nothing
+    the gates can read. E1.1 surfaces it; E2.2 pre-fills the declarations deterministically.
+
+    Scoped tight — only a NOT-ready, NOT-already-run, non-parked study with a genuine missing
+    observable. A merely-incomplete study (no emitter/viz/contracts but still ``ready``) is a
+    quality gap, not this blocker, and is not raised here. Pure over declared fields
+    (``run_readiness`` with no ``ws_root`` → spec-only, no registry false-flags)."""
+    out: list = []
+    for slug, spec in (studies_by_slug or {}).items():
+        if not isinstance(spec, dict) or spec.get("parked"):
+            continue
+        try:
+            rr = run_readiness(spec)
+        except Exception:  # noqa: BLE001 — a spec run_readiness can't parse (e.g. a non-list
+            continue       # baseline) is not a declaration gap we can assert; never crash the cycle
+        if rr.get("ready") or rr.get("already_run"):
+            continue
+        missing = (rr.get("observables") or {}).get("missing") or []
+        if missing:
+            out.append({"study": slug, "gaps": ["observables: " + ", ".join(map(str, missing))]})
+    return out
 
 def _viz_entry(studies: dict, study: str, name: str) -> dict | None:
     for e in (studies.get(study) or {}).get("visualizations") or []:

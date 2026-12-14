@@ -152,6 +152,19 @@ def missing_structure_items(cycle_result: dict, inv_spec: dict) -> list[tuple]:
             f"'{_clip(str(test))}' graded by code on {g['study']} but no finding interprets "
             f"it — write the finding" if test else
             f"a code-graded run on {g['study']} has no finding — write it"))
+
+    # readiness_missing_declarations — a to-be-run study missing the observable declarations
+    # its gates need. Surfaced for a DETERMINISTIC fix (E2.2 pre-fills them); it is NOT a
+    # filler act, so it maps to no generation request (see generation_emit). Signal is
+    # aggregator-computed (needs the study specs), like graded_run_without_finding.
+    for r in (cycle_result or {}).get("signals", {}).get("readiness_missing_declarations") or []:
+        if not isinstance(r, dict) or not r.get("study"):
+            continue
+        gaps = r.get("gaps") or []
+        out.append((
+            "readiness_missing_declarations", str(r["study"]),
+            f"{r['study']} declares tests but is missing the declarations a run needs "
+            f"({'; '.join(str(g) for g in gaps)}) — pre-fill them (E2.2)"))
     return out
 
 
