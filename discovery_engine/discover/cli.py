@@ -943,6 +943,13 @@ def main(argv: list[str] | None = None) -> int:
                       help="authorize promotion under an autonomous AutonomyPolicy (for --all)")
     p_rf.add_argument("--json", action="store_true", help="emit as JSON")
 
+    p_fr = sub.add_parser("fix-readiness",
+                          help="E2.2: deterministically pre-fill the missing observable DECLARATIONS "
+                               "of any member study blocked only on them, so a run can proceed without "
+                               "a hand edit; keeps blocking on a missing composite / computer / measure path")
+    p_fr.add_argument("investigation", help="investigation slug")
+    p_fr.add_argument("--json", action="store_true", help="emit as JSON")
+
     p_mf = sub.add_parser("materialize-findings",
                           help="E1.5: for each graded arm with no finding, write a finding SKELETON "
                                "(the measured numbers only — from_test, observed, params, run_ids); "
@@ -1311,6 +1318,36 @@ def main(argv: list[str] | None = None) -> int:
                   f"derived={t['derived']!r}  ({t['note']})")
         print(f"\nauthor a critique per skills/critique/SKILL.md, then: discover --workspace "
               f"{args.workspace} critique {args.investigation} --from <critique.yaml>")
+        return 0
+
+    if args.cmd == "fix-readiness":
+        import json as _json
+        from discovery_engine.discover.cycle import apply_readiness_autofix
+        _, _, studies = load_cycle_inputs(ws, args.investigation)
+        nested = investigations_dir(ws) / args.investigation / "studies"
+        fixed: dict[str, list[str]] = {}
+        blocked: dict[str, list[str]] = {}
+        for slug in studies:
+            sp = next((b / slug / "study.yaml" for b in (studies_dir(ws), nested)
+                       if (b / slug / "study.yaml").exists()), None)
+            if sp is None:
+                continue
+            rep = apply_readiness_autofix(sp, ws)
+            if rep.get("fixed"):
+                fixed[slug] = rep["fixed"]
+            elif rep.get("blocked_on"):
+                blocked[slug] = rep["blocked_on"]
+        total = sum(len(v) for v in fixed.values())
+        if args.json:
+            print(_json.dumps({"investigation": args.investigation, "fixed": fixed,
+                               "blocked": blocked, "total": total}))
+        else:
+            print(f"pre-filled {total} observable declaration(s) across {len(fixed)} study(ies)"
+                  + ("" if not fixed else ":"))
+            for slug, obs in fixed.items():
+                print(f"  {slug}: {', '.join(obs)}")
+            for slug, reasons in blocked.items():
+                print(f"  {slug}: still blocked — {'; '.join(reasons)}")
         return 0
 
     if args.cmd == "materialize-findings":

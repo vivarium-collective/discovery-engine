@@ -1719,6 +1719,66 @@ def run_readiness(study_spec: dict, ws_root: Path | str | None = None) -> dict:
             "visualizations_rendered": viz_rendered,
             "has_tests": has_tests, "has_contracts": has_contracts}
 
+def readiness_autofix_plan(study_spec: dict, ws_root: Path | str | None = None) -> dict:
+    """E2.2: what :func:`run_readiness` can deterministically FIX on a to-be-run study —
+    the missing observable DECLARATIONS its gates need — or why it cannot.
+
+    Returns ``{observables, can_fix, blocked_on}``. Only declarations are auto-writable: a
+    missing / unbuilt baseline composite, an unregistered derived-scalar computer, or a
+    measure with no path must keep BLOCKING (that is E2.5 / E1.1 territory, not a pre-fill),
+    so ``can_fix`` is False and ``blocked_on`` names them. Pure; writes nothing."""
+    if study_spec.get("parked"):
+        return {"observables": [], "can_fix": False, "blocked_on": ["parked"]}
+    rr = run_readiness(study_spec, ws_root)
+    if rr.get("ready") or rr.get("already_run"):
+        return {"observables": [], "can_fix": False, "blocked_on": []}
+    blocked_on: list[str] = []
+    if not rr.get("composite_resolves"):
+        blocked_on.append("baseline composite not built / importable")
+    if rr.get("unresolved_measures"):
+        blocked_on.append("derived-scalar computer absent (E2.5/E1.1)")
+    if rr.get("unevaluable_tests"):
+        blocked_on.append("behavior test measure has no path")
+    if blocked_on:
+        return {"observables": [], "can_fix": False, "blocked_on": blocked_on}
+    missing = (rr.get("observables") or {}).get("missing") or []
+    return {"observables": list(missing), "can_fix": bool(missing), "blocked_on": []}
+
+
+def apply_readiness_autofix(study_path: Path | str, ws_root: Path | str | None = None,
+                            *, store=None) -> dict:
+    """E2.2 (Tool · auto): when the only thing blocking a study's run readiness is missing
+    observable DECLARATIONS, write them onto its ``study.yaml`` (comment-preserving, via the
+    Store seam) and re-check — so ``advance`` proceeds without a hand edit. Deterministic and
+    idempotent (an observable already declared is not re-written). Keeps blocking when a
+    composite / computer / measure-path gap remains. Returns ``{fixed, ready, blocked_on}``."""
+    from io import StringIO
+    from discovery_engine.store import default_store
+    from discovery_engine.study import io as study_io
+
+    store = store or default_store()
+    sp = Path(study_path)
+    if not store.exists(sp):
+        return {"fixed": [], "ready": False, "blocked_on": ["no study.yaml"]}
+    plan = readiness_autofix_plan(store.read_yaml(sp), ws_root)
+    if not plan["can_fix"]:
+        rr = run_readiness(store.read_yaml(sp), ws_root)
+        return {"fixed": [], "ready": bool(rr.get("ready")), "blocked_on": plan["blocked_on"]}
+    y = study_io._roundtrip_yaml()
+    doc = y.load(store.read_text(sp))
+    if not isinstance(doc.get("observables"), list):
+        doc["observables"] = []
+    have = {str(o) for o in doc["observables"]}
+    written = [o for o in plan["observables"] if o not in have]
+    if written:
+        doc["observables"].extend(written)
+        buf = StringIO()
+        y.dump(doc, buf)
+        store.atomic_write(sp, buf.getvalue())
+    rr = run_readiness(store.read_yaml(sp), ws_root)       # re-check against the written spec
+    return {"fixed": written, "ready": bool(rr.get("ready")), "blocked_on": []}
+
+
 def _readiness_missing_declarations(studies_by_slug: dict) -> list:
     """Per study, the DECLARATION gap that keeps a to-be-run study from producing an
     evaluable result: it declares behavior tests whose measures need observables the study
@@ -2084,6 +2144,23 @@ def advance_cycle(ws_root: Path | str, inv_slug: str, *, autonomous: bool = Fals
                              "child": _rep["child_slug"], "design_id": _rep["design_id"]})
         except ValueError as _e:   # no discriminable fork after all — never crash an advance
             designed.append({"study": _dslug, "status": "skipped", "detail": str(_e)})
+    # E2.2 (Tool · auto): deterministically pre-fill the missing observable DECLARATIONS of any
+    # member study blocked ONLY on them, so advance proceeds without a hand edit. Safe + always
+    # on (a declaration a gate already names is not a choice); keeps blocking on a missing
+    # composite / unregistered computer / pathless measure.
+    readiness_fixed: list = []
+    for _slug, _spec in (st0 or {}).items():
+        if not isinstance(_spec, dict):
+            continue
+        _sdir = _study_dir_on_disk(ws_root, inv_slug, _slug)
+        if _sdir is None:
+            continue
+        try:
+            _rep = apply_readiness_autofix(_sdir / "study.yaml", ws_root)
+        except Exception:  # noqa: BLE001 — a pre-fill must never crash the advance
+            continue
+        if _rep.get("fixed"):
+            readiness_fixed.append({"study": _slug, "observables": _rep["fixed"]})
     for _ in range(max_runs):
         if runs_used >= max_runs:
             break                                   # E2.3: run budget exhausted (arms counted)
@@ -2186,6 +2263,7 @@ def advance_cycle(ws_root: Path | str, inv_slug: str, *, autonomous: bool = Fals
     _, inv2, st2 = load_cycle_inputs(ws_root, inv_slug)
     after = de.closure(_cycle_with_evidence(ws_root, inv_slug, inv2, st2), inv2)["open_items"]
     return {"runs": ran, "needs_build": needs_build, "designed": designed,
+            "readiness_fixed": readiness_fixed,
             "frontier_before": before, "frontier_after": after}
 
 def build_completion_map(ws_root: Path | str, inv_slug: str) -> dict:
