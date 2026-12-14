@@ -234,6 +234,38 @@ def _filler_id(result: GenerationResult) -> str:
     return f.get("id") or f.get("kind") or "filler"
 
 
+def filler_provenance(request: GenerationRequest, result: GenerationResult, *,
+                      approver: str = "", at: str | None = None) -> dict:
+    """I3.5: the full trace of WHO produced an applied artifact and WHO approved it — the
+    generated-content analogue of a grade's grader-version + inputs-hash.
+
+    Reads the request's I3.1 routing envelope (``request_id``, ``kind``, ``route``, ``skill``,
+    ``acceptance_check``) and the filler's self-report (``kind``/``id``/``model``, a
+    ``session_id`` or ``subagent_id`` per the route, and a ``transcript`` reference) plus the
+    ``approver`` (``engine`` for an auto gate, the operator/decider for a review gate). Pure;
+    unknown filler fields are simply absent (never fabricated)."""
+    import datetime as _dt
+    f = result.filler or {}
+    filler = {"kind": f.get("kind"), "id": f.get("id") or f.get("kind")}
+    for k in ("model", "session_id", "subagent_id"):
+        if f.get(k):
+            filler[k] = f[k]
+    rec = {
+        "request_id": request.id,
+        "kind": request.kind,
+        "route": request.route or "",
+        "skill": request.skill or "",
+        "acceptance_check": request.acceptance_check or "",
+        "filler": filler,
+        "approver": approver or "",
+        "at": at or _dt.datetime.now(_dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+    }
+    transcript = f.get("transcript") or f.get("transcript_ref")
+    if transcript:
+        rec["transcript"] = transcript
+    return rec
+
+
 def _require_study_dir(art: dict, kind: str, *, ws_root, inv_slug: str) -> Path:
     """Resolve the artifact's ``study`` to its dir, or raise — the shared preamble
     of every study-writing handler."""
@@ -550,8 +582,14 @@ def run_requests(requests, *, fill, ws_root, inv_slug: str, budget=None,
         except ValueError as e:
             outcomes.append({**base, "outcome": "error", "reason": str(e)})
             continue
-        outcomes.append({**base, "outcome": applied.get("status", "applied"),
-                         "applied_to": applied.get("applied_to", [])})
+        status = applied.get("status", "applied")
+        outcome = {**base, "outcome": status, "applied_to": applied.get("applied_to", [])}
+        if status == "applied":
+            # I3.5: an auto gate is approved by the engine; a review gate that reached apply was
+            # approved by a human/decider upstream. Record who filled + who approved.
+            outcome["filler_provenance"] = filler_provenance(
+                req, result, approver="engine" if req.gate == "auto" else "human")
+        outcomes.append(outcome)
     return outcomes
 
 

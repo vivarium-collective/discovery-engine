@@ -101,10 +101,11 @@ code{background:var(--card);padding:1px 5px;border-radius:4px;font-size:.88em}
   <td><span class="badge {{ r.gate }}">{{ r.gate }}</span></td></tr>{% endfor %}</table>
 {% else %}<p class="empty">No open requests — the frontier is clear.</p>{% endif %}
 
-<h2>Provenance <span class="small muted">— who filled what</span></h2>
-{% if provenance %}<table><tr><th>when</th><th>by</th><th>event</th><th>subject</th></tr>
+<h2>Provenance <span class="small muted">— who filled what, and who approved</span></h2>
+{% if provenance %}<table><tr><th>when</th><th>by</th><th>event</th><th>subject</th><th>filler / approver</th></tr>
 {% for p in provenance %}<tr><td class="small">{{ p.at }}</td><td class="small">{{ p.by }}</td>
-  <td class="small">{{ p.event }}</td><td class="mono small">{{ p.subject }}</td></tr>{% endfor %}</table>
+  <td class="small">{{ p.event }}</td><td class="mono small">{{ p.subject }}</td>
+  <td class="mono small">{{ p.detail }}</td></tr>{% endfor %}</table>
 {% else %}<p class="empty">No recorded provenance (hand-authored or not yet driven).</p>{% endif %}
 
 </main>

@@ -110,17 +110,40 @@ def _per_arm_verdicts(inv_spec: dict, studies: dict) -> list[dict]:
     return out
 
 
+def _filler_detail(fp: dict) -> str:
+    """I3.5: a one-line 'who filled + who approved' from a decision's filler_provenance."""
+    f = fp.get("filler") or {}
+    who = f.get("id") or f.get("kind") or "?"
+    bits = [who]
+    if f.get("model"):
+        bits.append(f"model {f['model']}")
+    for k in ("session_id", "subagent_id"):
+        if f.get(k):
+            bits.append(f"{k.split('_')[0]} {f[k]}")
+    if fp.get("skill"):
+        bits.append(f"/{fp['skill']}")
+    if fp.get("route"):
+        bits.append(f"[{fp['route']}]")
+    if fp.get("approver"):
+        bits.append(f"✓ {fp['approver']}")
+    if fp.get("transcript"):
+        bits.append(f"transcript {fp['transcript']}")
+    return " · ".join(bits)
+
+
 def _provenance(inv_spec: dict, studies: dict) -> list[dict]:
-    """Flattened ``{at, by, event, subject}`` history across the engine-written
+    """Flattened ``{at, by, event, subject, detail}`` history across the engine-written
     surfaces (cycle proposals, hypotheses, findings, decision log) — "who filled what",
-    newest first. Empty for a purely hand-authored investigation (honest)."""
+    newest first. A decision-log entry's I3.5 ``filler_provenance`` becomes the row's
+    ``detail`` (filler id/model/session + skill/route + approver). Empty for a purely
+    hand-authored investigation (honest)."""
     rows: list[dict] = []
 
     def _harvest(history, subject):
         for e in _as_list(history):
             if isinstance(e, dict) and (e.get("by") or e.get("event")):
                 rows.append({"at": e.get("at") or "", "by": e.get("by") or "?",
-                             "event": e.get("event") or "", "subject": subject})
+                             "event": e.get("event") or "", "subject": subject, "detail": ""})
 
     for p in _as_list(inv_spec.get("cycle_proposals")):
         if isinstance(p, dict):
@@ -130,9 +153,12 @@ def _provenance(inv_spec: dict, studies: dict) -> list[dict]:
             _harvest(h.get("history"), f"hypothesis {h.get('id') or h.get('name') or ''}")
     for e in _as_list(inv_spec.get("decision_log")):
         if isinstance(e, dict):
-            rows.append({"at": e.get("at") or "", "by": e.get("by") or "?",
-                         "event": e.get("event") or e.get("kind") or "decision",
-                         "subject": e.get("target") or e.get("subject") or ""})
+            fp = e.get("filler_provenance") if isinstance(e.get("filler_provenance"), dict) else None
+            rows.append({"at": e.get("at") or "",
+                         "by": (e.get("by") or e.get("actor") or "?"),
+                         "event": e.get("event") or e.get("consequence") or e.get("kind") or "decision",
+                         "subject": e.get("target") or e.get("subject") or "",
+                         "detail": _filler_detail(fp) if fp else ""})
     for slug, study in (studies or {}).items():
         if isinstance(study, dict):
             for f in _as_list(study.get("findings")):
