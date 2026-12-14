@@ -72,6 +72,7 @@ _PRIORITY = {
     "question_only": 36,                 # a stated question but no hypotheses to test it
     "hypotheses_without_predictions": 35,  # a hypothesis with no forward prediction to grade
     "discriminable_without_study": 38,   # discriminable hypotheses but no study to run them
+    "graded_run_without_finding": 41,    # a code-graded run no finding interprets
 }
 # Recommended operation per item kind (the RFC-0005 op that resolves it).
 _OP = {
@@ -105,6 +106,9 @@ _OP = {
     # generation_emit, the same path coverage_gap uses). A non-study target (the
     # investigation) resolves to no advance dispatch; it surfaces only as a review request.
     "discriminable_without_study": "branch",
+    # a code-graded run no finding interprets → author the finding over the graded number
+    # (interpret → interpret_finding in generation_emit; a Session·review act).
+    "graded_run_without_finding": "interpret",
 }
 # open_calls kinds map straight onto frontier kinds.
 _CALL_KIND = {"narrative_gap": "narrative_gap", "decision": "open_decision",
@@ -968,6 +972,12 @@ def _executor_for(op: str, target: str, kind: str | None = None) -> dict:
         # the seam — a Session·review act, never dispatched by advance (non-blocking).
         return {"executor": "discover hypothesize",
                 "command": f"viva-hypothesize <inv> {target} --from <proposal.yaml>",
+                "consequence": "review", "auto_safe": False}
+    if op == "interpret":
+        # E1.1: a code-graded run with no finding is interpreted by the findings skill across
+        # the seam — a Session·review act, never dispatched by advance (non-blocking).
+        return {"executor": "viva-study findings",
+                "command": f"viva-study findings {study} --interpret <test>",
                 "consequence": "review", "auto_safe": False}
     if op == "synthesize":
         return {"executor": "author finding + resolve",

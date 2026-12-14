@@ -16,9 +16,16 @@ This module is a growing table — E1.1 lands its rules across sub-PRs:
 - ``hypotheses_without_predictions``  — a hypothesis with no forward prediction to grade.
 - ``discriminable_without_study``     — hypotheses that discriminate on an observable, but
                                         no study yet to run the deciding experiment.
+- ``graded_run_without_finding``      — a run graded by code that no finding interprets.
 
-The first two map to a ``hypothesize`` request; the third to ``propose_study`` (via the
-``branch`` op). See ``generation_emit._request_kind``.
+The first two map to a ``hypothesize`` request; ``discriminable_without_study`` to
+``propose_study`` (via the ``branch`` op); ``graded_run_without_finding`` to
+``interpret_finding`` (via the ``interpret`` op). See ``generation_emit._request_kind``.
+
+``missing_structure_items`` is pure over ``(cycle_result, inv_spec)`` — the rules that need
+per-study run/finding detail read it from ``cycle_result["signals"]``, which the aggregator
+(:func:`discovery_engine.discover.cycle.run_cycle`) computes with ``studies_by_slug`` in
+hand (via :func:`graded_runs_without_finding`), exactly as it does for anomalies.
 """
 from __future__ import annotations
 
@@ -131,4 +138,61 @@ def missing_structure_items(cycle_result: dict, inv_spec: dict) -> list[tuple]:
                 "discriminable_without_study", _inv_target(inv_spec),
                 f"the hypotheses discriminate on '{_clip(str(obs))}' but no study exists "
                 f"to run the experiment — propose and seed the first study"))
+
+    # graded_run_without_finding — a run the engine graded by code produced a verdict no
+    # finding interprets. The gap is detected in the aggregator (which has the study specs)
+    # and threaded through `signals`; here the frontier just raises it as an `interpret`
+    # opportunity so the graded number becomes a written finding, not a silent outcome.
+    for g in (cycle_result or {}).get("signals", {}).get("graded_run_without_finding") or []:
+        if not isinstance(g, dict) or not g.get("study"):
+            continue
+        test = g.get("test")
+        out.append((
+            "graded_run_without_finding", str(g["study"]),
+            f"'{_clip(str(test))}' graded by code on {g['study']} but no finding interprets "
+            f"it — write the finding" if test else
+            f"a code-graded run on {g['study']} has no finding — write it"))
+    return out
+
+
+def graded_runs_without_finding(studies_by_slug: dict) -> list:
+    """Per study, the code-graded behavior tests whose verdict NO finding interprets —
+    computed in the aggregator (it has the study specs the pure frontier lacks) and folded
+    into ``cycle_result['signals']`` for :func:`missing_structure_items`. One entry per
+    study (the first uninterpreted test), as ``{study, test, run_id}``.
+
+    A test is *interpreted* when some finding cites it (``evidence.from_test``) or cites the
+    run that computed it (``provenance.run_ids``). Only a PASS/FAIL code grade counts — an
+    ``unsettled`` / ``agent`` / ``needs_rerun`` outcome is not yet a verdict to interpret.
+    Pure; reads declared fields only."""
+    out: list = []
+    for slug, spec in (studies_by_slug or {}).items():
+        if not isinstance(spec, dict):
+            continue
+        interpreted_tests: set = set()
+        interpreted_runs: set = set()
+        for f in spec.get("findings") or []:
+            if not isinstance(f, dict):
+                continue
+            ev = f.get("evidence") if isinstance(f.get("evidence"), dict) else {}
+            if ev.get("from_test"):
+                interpreted_tests.add(ev["from_test"])
+            prov = f.get("provenance") if isinstance(f.get("provenance"), dict) else {}
+            for rid in _as_list(prov.get("run_ids")):
+                interpreted_runs.add(str(rid))
+        for r in spec.get("runs") or []:
+            if not isinstance(r, dict):
+                continue
+            rid = str(r.get("name") or r.get("run_id") or "")
+            hit = None
+            for tn, ent in (r.get("computed_outcomes") or {}).items():
+                if not isinstance(ent, dict):
+                    continue
+                if ent.get("evaluated_by") == "code" and ent.get("result") in ("PASS", "FAIL") \
+                        and tn not in interpreted_tests and rid not in interpreted_runs:
+                    hit = tn
+                    break
+            if hit is not None:
+                out.append({"study": slug, "test": hit, "run_id": rid or None})
+                break   # one entry per study is enough to raise the gap
     return out

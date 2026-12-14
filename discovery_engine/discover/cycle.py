@@ -182,6 +182,7 @@ def run_cycle(inv_spec: dict, studies_by_slug: dict[str, dict], *,
     mvs = project_model_versions(studies_by_slug, inv_spec.get("model_versions"))
     evaluation = _ev.compare_hypotheses(inv_spec, studies_by_slug, evidence_state)
     from discovery_engine.phases.model_revision import _contradicted_studies
+    from discovery_engine.projection.missing_structure import graded_runs_without_finding
     bad = _contradicted_studies(evidence_state, evaluation)  # evidence problem -> REPAIR, not revise
     bundle["signals"] = {
         "model_disagreements": [r for r in _ev.model_disagreement_map(inv_spec, studies_by_slug)
@@ -208,6 +209,12 @@ def run_cycle(inv_spec: dict, studies_by_slug: dict[str, dict], *,
              "derived": v.get("progress_derived")}
             for slug, v in ((knowledge or {}).get("verdicts") or {}).items()
             if v.get("progress_diverges") and slug not in bad],
+        # E1.1: a run graded by code whose verdict no finding interprets — the Progress-axis
+        # twin that drives the frontier's `graded_run_without_finding` -> interpret_finding.
+        # A contradicted (`bad`) study goes to REPAIR, not interpretation, so it is excluded.
+        "graded_run_without_finding": [
+            g for g in graded_runs_without_finding(studies_by_slug)
+            if g.get("study") not in bad],
     }
     # Typed, sourced triggers for generated hypotheses (anomalies + live model disagreements),
     # derived from the signals above so a `hypothesize` act names the surprise it must explain.
