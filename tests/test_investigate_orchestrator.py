@@ -19,8 +19,12 @@ def test_investigate_is_bounded_and_logs_every_decision(tmp_path):
     summary = investigate(sc.ws_root, sc.inv_slug, fill=oracle_filler(sc.ground_truth),
                           budget=budget, gates=GateConfig.preset("free_run"), max_iterations=5)
 
+    # Any legitimate bounded halt. `missing_approval` is one: once author_design_arms is a
+    # fillable (native) kind it needs a generation call, so the budget cap can land mid-cycle
+    # with a review-tier item (a visualize queued for /viz authoring) already pending — a human
+    # gate, which by policy outranks the raw budget cap (see discover/_policy.classify_stop).
     assert summary["stop_reason"] in {
-        "closed", "budget_exhausted", "no_informative_experiment",
+        "closed", "budget_exhausted", "missing_approval", "no_informative_experiment",
         "insufficient_evidence", "max_iterations"}
     assert summary["decisions"] >= 1
     assert summary["iterations"] <= 5

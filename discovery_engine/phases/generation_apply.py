@@ -124,6 +124,102 @@ def _apply_explanation(sdir: Path, finding_id: str, art: dict) -> list[str]:
     return [f"findings[{finding_id}].explanation"]
 
 
+def _design_arms(art: dict) -> list[dict]:
+    """The authored arms of an ``author_design_arms`` artifact, as a flat list.
+    Reads ``arms[]`` (each ``{name, hypothesis?, params, control?}``) and folds an
+    optional top-level ``control`` (a single arm) in with ``control: true``. Every
+    arm must name non-empty ``params`` — the authored parameter settings are the
+    whole point of the act; an arm with none is dropped."""
+    out: list[dict] = []
+    raw = art.get("arms")
+    if isinstance(raw, dict):
+        raw = [raw]
+    for a in raw or []:
+        if isinstance(a, dict) and isinstance(a.get("params"), dict) and a["params"]:
+            out.append(a)
+    ctrl = art.get("control")
+    if isinstance(ctrl, dict) and isinstance(ctrl.get("params"), dict) and ctrl["params"]:
+        out.append({**ctrl, "control": True})
+    return out
+
+
+def _apply_design_arms(sdir: Path, art: dict) -> list[str]:
+    """Write the authored design arms onto the study's ``variants[]``, comment-preserving
+    + atomic. For each arm: set ``params`` and ``when`` to the authored parameter settings
+    (the intervention condition) and CLEAR ``needs_author`` — the fix for the materialized
+    ``when: {}`` / ``needs_author: true`` arms that could not discriminate. An arm matching
+    an existing variant by ``name`` updates it in place (preserving ``base``/``hypothesis``/
+    ``control``); an unmatched arm is appended. Returns the variant names written; an
+    artifact naming no arms with params raises ``ValueError``."""
+    from discovery_engine.study import io as study_io
+    arms = _design_arms(art)
+    if not arms:
+        raise ValueError("author_design_arms artifact set no arms with params")
+    sp = sdir / "study.yaml"
+    y = study_io._roundtrip_yaml()
+    doc = y.load(sp.read_text(encoding="utf-8"))
+    if not isinstance(doc.get("variants"), list):
+        doc["variants"] = []
+    variants = doc["variants"]
+    by_name = {v.get("name"): v for v in variants if isinstance(v, dict)}
+    applied: list[str] = []
+    for a in arms:
+        params = dict(a["params"])
+        name = a.get("name") or (f"control" if a.get("control")
+                                 else f"arm-{a.get('hypothesis') or len(variants) + 1}")
+        v = by_name.get(name)
+        if v is None:
+            v = {"name": name, "base": "baseline"}
+            variants.append(v)
+            by_name[name] = v
+        v["params"] = params
+        v["when"] = dict(params)          # the arm's intervention condition
+        v.pop("needs_author", None)       # authored now — no longer needs a human
+        if a.get("hypothesis") and not v.get("hypothesis"):
+            v["hypothesis"] = a["hypothesis"]
+        if a.get("control"):
+            v["control"] = True
+        applied.append(f"variants[{name}]")
+    buf = StringIO()
+    y.dump(doc, buf)
+    study_io.atomic_write(sp, buf.getvalue())
+    return applied
+
+
+def _apply_arm_interventions(ws_root, inv_slug: str, art: dict) -> list[str]:
+    """Bridge to E0.3: set each matching prediction's ``intervention`` to the arm's
+    params on the investigation's hypotheses, so a finding measured under an arm can be
+    scored against the prediction for THAT condition (not pooled across arms). Keyed by
+    the arm's ``hypothesis`` id. Fill-absent (never clobbers an existing intervention);
+    comment-preserving + atomic. Returns the prediction paths written."""
+    from discovery_engine.study import io as study_io
+    by_hyp = {a["hypothesis"]: dict(a["params"]) for a in _design_arms(art)
+              if a.get("hypothesis") and not a.get("control")}
+    if not by_hyp:
+        return []
+    ip = _inv_path(ws_root, inv_slug)
+    if not ip.exists():
+        return []
+    y = study_io._roundtrip_yaml()
+    doc = y.load(ip.read_text(encoding="utf-8"))
+    applied: list[str] = []
+    for h in doc.get("hypotheses") or []:
+        if not isinstance(h, dict):
+            continue
+        params = by_hyp.get(h.get("id"))
+        if params is None:
+            continue
+        for i, p in enumerate(h.get("predictions") or []):
+            if isinstance(p, dict) and not p.get("intervention"):
+                p["intervention"] = dict(params)
+                applied.append(f"hypotheses[{h['id']}].predictions[{i}].intervention")
+    if applied:
+        buf = StringIO()
+        y.dump(doc, buf)
+        study_io.atomic_write(ip, buf.getvalue())
+    return applied
+
+
 # investigation.yaml block each registry skill's recorder writes to.
 _SKILL_BLOCKS = {"hypothesize": "hypothesis_proposals", "critique": "critique_reports",
                  "acquire_model": "model_acquisition_proposals"}
@@ -191,6 +287,17 @@ def _apply_explain_kind(art, *, ws_root, inv_slug, request, result):
             "applied_to": _apply_explanation(sdir, str(finding_id), art)}
 
 
+def _apply_author_design_arms(art, *, ws_root, inv_slug, request, result):
+    # The request's TARGET is the study; default the artifact's study from it when the
+    # filler omitted it (the engine knows it authoritatively), as author_tests does.
+    if isinstance(art, dict) and not art.get("study") and getattr(request, "target", None):
+        art = {**art, "study": request.target}
+    sdir = _require_study_dir(art, "author_design_arms", ws_root=ws_root, inv_slug=inv_slug)
+    applied = _apply_design_arms(sdir, art)            # study.yaml variants[]
+    applied += _apply_arm_interventions(ws_root, inv_slug, art)  # investigation.yaml predictions (E0.3)
+    return {"status": "applied", "applied_to": applied}
+
+
 def _apply_registry_skill(art, *, ws_root, inv_slug, request, result):
     """Handler for the SkillRegistry-backed kinds (hypothesize / critique /
     acquire_model): coerce the artifact through the kind's honesty gate, then
@@ -211,6 +318,7 @@ _NATIVE_HANDLERS = {
     "interpret_finding": _apply_interpret_finding,
     "author_tests": _apply_author_tests_kind,
     "explain": _apply_explain_kind,
+    "author_design_arms": _apply_author_design_arms,
 }
 
 
@@ -251,7 +359,7 @@ def _no_handler_outcome(kind: str) -> dict:
 
 
 # Kinds whose apply op writes a study.yaml — guarded for evidence-authority leaks.
-_STUDY_WRITING_KINDS = ("interpret_finding", "explain", "author_tests")
+_STUDY_WRITING_KINDS = ("interpret_finding", "explain", "author_tests", "author_design_arms")
 
 
 def _target_study(ws_root, inv_slug: str, art: dict):
