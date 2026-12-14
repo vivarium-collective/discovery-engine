@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ title or name }}</title>
+<style>
+:root{--fg:#1a1a1a;--bg:#fff;--muted:#667;--border:#e3e3e8;--accent:#2b5fa8;--card:#fafafbff;
+      --ok:#065f46;--okbg:#d1fae5;--bad:#991b1b;--badbg:#fee2e2;--warn:#92400e;--warnbg:#fef3c7}
+@media(prefers-color-scheme:dark){:root{--fg:#e8e8ea;--bg:#14151a;--muted:#9aa;--border:#2c2e37;
+      --accent:#7aa7e6;--card:#1b1d24;--okbg:#064e3b;--ok:#a7f3d0;--badbg:#5b1a1a;--bad:#fecaca;--warnbg:#5a4410;--warn:#fde68a}}
+*{box-sizing:border-box}
+body{font:15px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;color:var(--fg);
+     background:var(--bg);margin:0;padding:0 clamp(16px,5vw,48px) 64px}
+header{padding:28px 0 12px;border-bottom:2px solid var(--border);margin-bottom:8px}
+h1{font-size:1.6em;margin:0 0 4px}
+.sub{color:var(--muted);font-size:.9em}
+h2{font-size:1.12em;margin:28px 0 8px;padding-bottom:4px;border-bottom:1px solid var(--border)}
+.q{font-size:1.05em;background:var(--card);border-left:3px solid var(--accent);padding:10px 14px;border-radius:0 5px 5px 0}
+.card{border:1px solid var(--border);border-radius:7px;padding:10px 14px;margin:8px 0;background:var(--card)}
+.mono{font-family:ui-monospace,Menlo,monospace}
+.muted{color:var(--muted)}.small{font-size:.86em}
+.badge{display:inline-block;padding:1px 8px;border-radius:10px;font-size:.76em;border:1px solid var(--border)}
+.badge.supports,.badge.pass,.badge.closed{background:var(--okbg);color:var(--ok)}
+.badge.weakens,.badge.fail,.badge.open{background:var(--badbg);color:var(--bad)}
+.badge.mixed,.badge.review{background:var(--warnbg);color:var(--warn)}
+table{border-collapse:collapse;width:100%;font-size:.9em;margin:4px 0}
+th,td{text-align:left;padding:5px 9px;border-bottom:1px solid var(--border);vertical-align:top}
+th{color:var(--muted);font-weight:600;font-size:.85em}
+ul{margin:4px 0;padding-left:20px}li{margin:2px 0}
+figure{margin:12px 0}figure img{max-width:100%;border:1px solid var(--border);border-radius:6px}
+figcaption{color:var(--muted);font-size:.85em;margin-top:4px}
+.empty{color:var(--muted);font-style:italic;font-size:.9em}
+code{background:var(--card);padding:1px 5px;border-radius:4px;font-size:.88em}
+</style></head><body>
+<header>
+  <h1>{{ title or name }}</h1>
+  <div class="sub">Investigation report · generated {{ generated_at }}
+  {%- if closure %} · <span class="badge {{ 'closed' if closure.closed else 'open' }}">
+      {{ 'CLOSED' if closure.closed else 'OPEN' }}</span>
+      {%- if closure.open_items is defined %} <span class="small muted">{{ closure.open_items }} open frontier item(s)</span>{% endif %}
+  {%- endif %}</div>
+</header>
+<main>
+
+<h2>Question</h2>
+{% if question %}<p class="q">{{ question }}</p>{% else %}<p class="empty">No question recorded.</p>{% endif %}
+
+<h2>Hypotheses &amp; predictions</h2>
+{% if hypotheses %}{% for h in hypotheses %}
+<div class="card">
+  <div><span class="mono">{{ h.id }}</span> <span class="badge {{ h.status }}">{{ h.status }}</span></div>
+  <div>{{ h.statement }}</div>
+  {% if h.predictions %}<table><tr><th>observable</th><th>expected</th><th>intervention</th></tr>
+  {% for p in h.predictions %}<tr><td class="mono">{{ p.observable }}</td>
+    <td class="mono small">{{ p.expected }}</td>
+    <td class="mono small">{{ p.intervention if p.intervention else 'baseline' }}</td></tr>{% endfor %}
+  </table>{% else %}<div class="empty small">No predictions.</div>{% endif %}
+</div>{% endfor %}{% else %}<p class="empty">No hypotheses.</p>{% endif %}
+
+<h2>Design &amp; arms</h2>
+{% if design %}{% for d in design %}
+<div class="card"><div><strong>{{ d.study }}</strong>
+  {% if d.designs %}<span class="small muted">· designs: {{ d.designs|join(', ') }}</span>{% endif %}</div>
+  {% if d.arms %}<table><tr><th>arm</th><th>kind</th><th>params</th></tr>
+  {% for a in d.arms %}<tr><td>{{ a.name }}</td><td class="small">{{ a.kind }}</td>
+    <td class="mono small">{{ a.params }}</td></tr>{% endfor %}</table>
+  {% else %}<div class="empty small">No arms declared.</div>{% endif %}
+</div>{% endfor %}{% else %}<p class="empty">No design or arms.</p>{% endif %}
+
+<h2>Runs &amp; convergence</h2>
+{% if runs %}{% for s in runs %}
+<div class="card"><div><strong>{{ s.study }}</strong></div>
+  <table><tr><th>run</th><th>arm</th><th>result</th><th>tests</th></tr>
+  {% for r in s.runs %}<tr><td>{{ r.name }}</td><td class="small">{{ r.arm }}</td>
+    <td>{% for res in r.results %}<span class="badge {{ res|lower }}">{{ res }}</span> {% endfor %}
+        {% if not r.results %}<span class="empty small">ungraded</span>{% endif %}</td>
+    <td class="small">{{ r.n_tests }}</td></tr>{% endfor %}</table>
+</div>{% endfor %}{% else %}<p class="empty">No runs recorded.</p>{% endif %}
+
+<h2>Per-arm verdicts</h2>
+{% if per_arm_verdicts %}{% for v in per_arm_verdicts %}
+<div class="card"><div><span class="mono">{{ v.hypothesis }}</span></div>
+  <table><tr><th>study</th><th>arm</th><th>observation</th><th>verdict</th></tr>
+  {% for a in v.arms %}<tr><td>{{ a.study }}</td>
+    <td class="mono small">{{ a.arm if a.arm else 'baseline' }}</td>
+    <td class="mono small">{{ a.observation }}</td>
+    <td>{% if a.delta %}<span class="badge {{ a.delta }}">{{ a.delta }}</span>
+        {% else %}<span class="small muted">other arm — not pooled</span>{% endif %}</td></tr>{% endfor %}</table>
+</div>{% endfor %}{% else %}<p class="empty">No per-arm verdicts yet.</p>{% endif %}
+
+<h2>Figures</h2>
+{% if figures %}{% for f in figures %}
+<figure>
+  {% if f.exists %}<img src="{{ f.src }}" alt="{{ f.title }}">{% else %}
+  <div class="empty">missing: <code>{{ f.src }}</code></div>{% endif %}
+  <figcaption><strong>{{ f.study }}</strong> — {{ f.title }}{% if f.form %} <span class="muted">({{ f.form }})</span>{% endif %}</figcaption>
+</figure>{% endfor %}{% else %}<p class="empty">No figures attached.</p>{% endif %}
+
+<h2>Open requests</h2>
+{% if open_requests %}<table><tr><th>kind</th><th>target</th><th>gate</th></tr>
+{% for r in open_requests %}<tr><td>{{ r.kind }}</td><td class="mono small">{{ r.target }}</td>
+  <td><span class="badge {{ r.gate }}">{{ r.gate }}</span></td></tr>{% endfor %}</table>
+{% else %}<p class="empty">No open requests — the frontier is clear.</p>{% endif %}
+
+<h2>Provenance <span class="small muted">— who filled what</span></h2>
+{% if provenance %}<table><tr><th>when</th><th>by</th><th>event</th><th>subject</th></tr>
+{% for p in provenance %}<tr><td class="small">{{ p.at }}</td><td class="small">{{ p.by }}</td>
+  <td class="small">{{ p.event }}</td><td class="mono small">{{ p.subject }}</td></tr>{% endfor %}</table>
+{% else %}<p class="empty">No recorded provenance (hand-authored or not yet driven).</p>{% endif %}
+
+</main>
+</body></html>
