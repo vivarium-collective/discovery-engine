@@ -55,7 +55,8 @@ def validate_discrepancy(d: dict) -> dict:
 def build_discrepancy(study: str, observable: str, *, kind: str,
                       source_evidence_ref: str | None = None, observed=None,
                       live_bands: list | None = None, arms: dict | None = None,
-                      spread=None, note: str = "", proposed_question: str = "") -> dict:
+                      spread=None, note: str = "", proposed_question: str = "",
+                      run_id: str | None = None) -> dict:
     """Assemble + validate a Discrepancy. Pure. ``source_evidence_ref`` defaults to
     ``study#observable`` when not supplied; the ``id`` is content-addressed."""
     d: dict = {
@@ -76,6 +77,8 @@ def build_discrepancy(study: str, observable: str, *, kind: str,
         d["spread"] = spread
     if proposed_question:
         d["proposed_question"] = str(proposed_question)
+    if run_id:
+        d["run_id"] = str(run_id)
     return validate_discrepancy(d)
 
 
@@ -102,6 +105,7 @@ def discrepancies_from_cycle(cycle_result: dict) -> list[dict]:
             continue
         _add(build_discrepancy(
             study, obs, kind=ANOMALY, observed=a.get("observed"),
+            live_bands=a.get("bands"), run_id=a.get("run_id"),   # both bands + run id (E0.4)
             note=str(a.get("note") or ""), proposed_question=str(a.get("proposed_question") or "")))
 
     for m in signals.get("model_disagreements") or []:

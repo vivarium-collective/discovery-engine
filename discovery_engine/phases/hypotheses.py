@@ -210,6 +210,19 @@ def _conditions_match(when: Any, finding_conditions: Any) -> bool:
     return True
 
 
+def _finding_run_id(finding: dict):
+    """The id of the run that produced a finding — its ``provenance.run_ids[0]`` else
+    ``evidence.from_run`` — carried into the anomaly's request context (E0.4). ``None``
+    when the finding records no run."""
+    prov = finding.get("provenance") if isinstance(finding.get("provenance"), dict) else {}
+    rids = _as_list(prov.get("run_ids"))
+    if rids:
+        return str(rids[0])
+    ev = finding.get("evidence") if isinstance(finding.get("evidence"), dict) else {}
+    fr = ev.get("from_run")
+    return str(fr) if fr else None
+
+
 def _finding_arm_params(finding: dict, study: dict) -> dict:
     """The parameter settings of the ARM a finding was measured under — the
     ``evidence.params`` it carries, else the params of the ``evidence.variant`` arm
@@ -715,6 +728,7 @@ def anomalies(inv_spec: dict, study_specs: list[dict]) -> list[dict]:
     hyps = inv_spec.get("hypotheses")
     if not isinstance(hyps, list):
         return []
+    # bands keyed by (slug, observable-lower) → each {band, iv (intervention/condition), expected}
     bands: dict[tuple[str, str], list[dict]] = {}
     for h in hyps:
         if not isinstance(h, dict):
@@ -728,8 +742,10 @@ def anomalies(inv_spec: dict, study_specs: list[dict]) -> list[dict]:
             if not isinstance(p, dict):
                 continue
             band = _expected_band(p.get("expected"))
-            if p.get("observable") and band:
-                bands.setdefault((slug, p["observable"]), []).append(band)
+            obs = p.get("observable")
+            if obs and band:
+                bands.setdefault((slug, str(obs).strip().lower()), []).append(
+                    {"band": band, "iv": p.get("intervention"), "expected": p.get("expected")})
     out: list[dict] = []
     for study in study_specs or []:
         if not isinstance(study, dict):
@@ -740,15 +756,33 @@ def anomalies(inv_spec: dict, study_specs: list[dict]) -> list[dict]:
             val = _to_float(observed)
             if measure is None or val is None:
                 continue
-            live = bands.get((sslug, measure))
-            if not live or len(live) < 2:
+            # Resolve the observable key like score_support: a prediction may name the
+            # behavior-test OR the underlying measure field (the colony finding was keyed by
+            # the test name, so the raw-measure lookup found no bands and missed the anomaly).
+            candidates = {measure.lower()}
+            field = _test_measure_field(study, measure)
+            if field:
+                candidates.add(field.lower())
+            # E0.4 × E0.3: a finding is checked against the bands predicted FOR ITS condition.
+            # A prediction with an ``intervention`` (E1.4) applies only to the matching arm; a
+            # legacy prediction (none) applies to any arm (unchanged behavior).
+            arm = _finding_arm_params(f, study)
+            applicable: list[dict] = []
+            for key in candidates:
+                for entry in bands.get((sslug, key)) or []:
+                    iv = entry["iv"]
+                    if iv is None or _intervention_match(iv, arm):
+                        applicable.append(entry)
+            if len(applicable) < 2:                 # a genuine competing-hypotheses gap
                 continue
-            if any(_evaluate(val, b) for b in live):
+            if any(_evaluate(val, e["band"]) for e in applicable):
                 continue
             out.append({
                 "study": sslug,
                 "observable": measure,
                 "observed": val,
+                "bands": [e["expected"] for e in applicable],   # both bands it fell outside (E0.4)
+                "run_id": _finding_run_id(f),                    # the run that produced it (E0.4)
                 "note": "observed outside all competing predictions — a surprise the "
                         "current hypotheses did not anticipate",
                 "proposed_question": f"What mechanism produces {measure} = {val} in "
