@@ -44,6 +44,14 @@ class Store(Protocol):
         """``{slug: [runs]}`` for ``slugs`` from the workspace-wide run log."""
         ...
 
+    def read_text(self, path: Path | str) -> str:
+        """The raw text at ``path`` (for the comment-preserving YAML round-trip)."""
+        ...
+
+    def atomic_write(self, path: Path | str, text: str) -> None:
+        """Write ``text`` to ``path`` atomically (tmp-file + rename)."""
+        ...
+
 
 class LocalStore:
     """:class:`Store` backed by the local filesystem — the engine's default.
@@ -70,6 +78,13 @@ class LocalStore:
     def runs_from_runlog(self, runlog_path: Path | str, slugs: set[str]) -> dict:
         from discovery_engine.study import run_registry as _rr
         return _rr.runs_by_study_from_runlog(runlog_path, slugs)
+
+    def read_text(self, path: Path | str) -> str:
+        return Path(path).read_text(encoding="utf-8")
+
+    def atomic_write(self, path: Path | str, text: str) -> None:
+        from discovery_engine.study.io import atomic_write
+        atomic_write(path, text)
 
 
 _DEFAULT_STORE = LocalStore()
