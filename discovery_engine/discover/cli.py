@@ -1710,7 +1710,7 @@ def main(argv: list[str] | None = None) -> int:
         from discovery_engine.discover.investigate import investigate as _investigate
         from discovery_engine.phases.generation import GateConfig
         from discovery_engine.phases.generation_apply import (
-            subprocess_cli_applier, subprocess_filler)
+            subprocess_cli_applier, subprocess_filler, subprocess_smoke_runner)
         budget = Budget(generation_calls=args.generation_calls,
                         simulation_runs=args.simulation_runs,
                         model_builds=args.model_builds)
@@ -1732,6 +1732,7 @@ def main(argv: list[str] | None = None) -> int:
                                max_iterations=args.max_iterations,
                                goal=getattr(args, "goal", None),
                                apply_cli_verb=subprocess_cli_applier(),
+                               smoke_run=subprocess_smoke_runner(),
                                resources=load_resources(getattr(args, "resources", None)),
                                transcript=getattr(args, "transcript", None),
                                filler_available=_filler_available)
@@ -1746,7 +1747,7 @@ def main(argv: list[str] | None = None) -> int:
         from discovery_engine.discover.campaign import run_discovery_campaign
         from discovery_engine.phases.generation import GateConfig
         from discovery_engine.phases.generation_apply import (
-            subprocess_cli_applier, subprocess_filler)
+            subprocess_cli_applier, subprocess_filler, subprocess_smoke_runner)
         budget = Budget(generation_calls=args.generation_calls,
                         simulation_runs=args.simulation_runs,
                         model_builds=args.model_builds)
@@ -1759,6 +1760,7 @@ def main(argv: list[str] | None = None) -> int:
                                          max_iterations=args.max_iterations,
                                          fill=subprocess_filler(),
                                          apply_cli_verb=subprocess_cli_applier(),
+                                         smoke_run=subprocess_smoke_runner(),
                                          resources=load_resources(getattr(args, "resources", None)),
                                          transcript=getattr(args, "transcript", None))
         # Surface the five explicit closure states (R4) + their reasons from the persisted

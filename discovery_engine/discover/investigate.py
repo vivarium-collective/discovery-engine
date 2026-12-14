@@ -178,7 +178,7 @@ def _no_method_reason(o) -> bool:
 
 def investigate(ws_root, inv_slug, *, fill, budget=None, policy=None, gates=None,
                 max_iterations: int = 8, actor: str = "orchestrator",
-                goal: str | None = None, apply_cli_verb=None,
+                goal: str | None = None, apply_cli_verb=None, smoke_run=None,
                 resources=None, transcript=None, filler_available: bool = True) -> dict:
     """Run a bounded investigation loop. ``fill(request) -> GenerationResult | None`` is the
     filler seam (a ``/viva-*`` skill, ``$VIVA_FILLER_CMD``, or a test oracle); ``budget`` a
@@ -189,6 +189,11 @@ def investigate(ws_root, inv_slug, *, fill, budget=None, policy=None, gates=None
     (``visualize`` / ``propose_study``) end-to-end by invoking their ``/viva-*``
     skill — see :func:`~discovery_engine.phases.generation_apply.run_requests`.
     Omitted, those kinds are queued (today's behaviour).
+
+    ``smoke_run`` (optional, E2.1 d) gates a filled ``acquire_model`` composite on a smoke run
+    (static coupling + units/conservation) before its proposal is recorded — a composed model
+    that fails is queued with the reason, never recorded as clean. Omitted, acquire_model stays
+    record-only (reviewed by a human), as before.
 
     ``goal`` is a free-text steering prompt threaded into every request's ``context["goal"]``
     (see :func:`_steer_fill`); when omitted it falls back to the investigation's durable
@@ -251,7 +256,8 @@ def investigate(ws_root, inv_slug, *, fill, budget=None, policy=None, gates=None
         # steer (goal) -> ground (resources) -> record (request + result) -> the real filler.
         seam = _steer_fill(isolate_fill(fill, resources=resources, transcript=transcript), eff_goal)
         outs = run_requests(reqs, fill=seam, ws_root=ws_root,
-                            inv_slug=inv_slug, budget=budget, apply_cli_verb=apply_cli_verb)
+                            inv_slug=inv_slug, budget=budget, apply_cli_verb=apply_cli_verb,
+                            smoke_run=smoke_run)
         applied_here = 0
         budget_hit = False
         for o in outs:

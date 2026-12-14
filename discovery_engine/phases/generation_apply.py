@@ -430,6 +430,34 @@ def _native_figure_apply(req: GenerationRequest, ws_root, inv_slug: str, *, stor
     return {"status": "applied", "applied_to": [res["chart"]], "render": res}
 
 
+def _extract_model_spec(art: dict):
+    """E2.1 (d): the composed ``model_spec/v1`` (``{components, wiring}``) a filled
+    ``acquire_model`` proposal carries, wherever the filler placed it — top-level
+    ``model_spec``, ``change.model_spec``, or a ``change`` that is itself a spec. ``None``
+    when the proposal names no composed model (a mechanism-level proposal, nothing to
+    smoke-run → record-only, reviewed by a human)."""
+    if not isinstance(art, dict):
+        return None
+    change = art.get("change") if isinstance(art.get("change"), dict) else {}
+    for cand in (art.get("model_spec"), change.get("model_spec"), change):
+        if isinstance(cand, dict) and isinstance(cand.get("components"), dict) and cand["components"]:
+            return cand
+    return None
+
+
+def _accept_model_gate(result: GenerationResult, *, ws_root, smoke_run) -> dict | None:
+    """E2.1 (d): accept a filled ``acquire_model`` composite via the E2.1(c) gate
+    (:func:`model_inspect.accept_model_spec`) — static coupling + a passing smoke run — before
+    its proposal is recorded. Returns the ``{accepted, static, smoke, reason}`` report, or
+    ``None`` when the proposal carries no composed ``model_spec`` (nothing to run → record-only).
+    The ``smoke_run`` seam is injected (a subprocess at the call site); the engine stays pure."""
+    from discovery_engine.phases.model_inspect import accept_model_spec
+    spec = _extract_model_spec(result.artifact or {})
+    if spec is None:
+        return None
+    return accept_model_spec(spec, smoke_run=smoke_run, ws_root=ws_root)
+
+
 # Kinds whose apply op writes a study.yaml — guarded for evidence-authority leaks.
 _STUDY_WRITING_KINDS = ("interpret_finding", "explain", "author_tests", "author_design_arms")
 
@@ -481,7 +509,7 @@ def apply_result(request: GenerationRequest, result: GenerationResult, *,
 
 
 def run_requests(requests, *, fill, ws_root, inv_slug: str, budget=None,
-                 apply_cli_verb=None, store: "Store | None" = None) -> list[dict]:
+                 apply_cli_verb=None, smoke_run=None, store: "Store | None" = None) -> list[dict]:
     """Dispatch typed GenerationRequests to a filler and apply the auto-gated ones.
 
     ``fill`` is the injected filler seam — ``fill(request) -> GenerationResult | None``
@@ -577,6 +605,22 @@ def run_requests(requests, *, fill, ws_root, inv_slug: str, budget=None,
             outcomes.append({**base, "outcome": "queued_for_review",
                              "reason": "filler produced nothing"})
             continue
+        # E2.1 (d): gate a filled acquire_model composite on a smoke run BEFORE recording it.
+        # A composed model_spec that fails static coupling or the smoke run (units/conservation)
+        # is queued for review WITH the reason — never recorded as a clean proposal. No seam, or
+        # a mechanism-level proposal with no composed spec → record-only, exactly as before.
+        acceptance = None
+        if req.kind == "acquire_model" and smoke_run is not None:
+            try:
+                acceptance = _accept_model_gate(result, ws_root=ws_root, smoke_run=smoke_run)
+            except Exception as e:  # noqa: BLE001 — a gate fault must never crash the drain
+                outcomes.append({**base, "outcome": "error", "reason": f"accept gate raised: {e}"})
+                continue
+            if acceptance is not None and not acceptance["accepted"]:
+                outcomes.append({**base, "outcome": "queued_for_review",
+                                 "reason": f"model not accepted: {acceptance['reason']}",
+                                 "acceptance": acceptance})
+                continue
         try:
             applied = apply_result(req, result, ws_root=ws_root, inv_slug=inv_slug, store=store)
         except ValueError as e:
@@ -584,6 +628,8 @@ def run_requests(requests, *, fill, ws_root, inv_slug: str, budget=None,
             continue
         status = applied.get("status", "applied")
         outcome = {**base, "outcome": status, "applied_to": applied.get("applied_to", [])}
+        if acceptance is not None:
+            outcome["acceptance"] = acceptance            # stamp the passing smoke-run report
         if status == "applied":
             # I3.5: an auto gate is approved by the engine; a review gate that reached apply was
             # approved by a human/decider upstream. Record who filled + who approved.
@@ -681,6 +727,47 @@ def subprocess_filler(cmd: str | None = None, *, timeout: float = 1800):
         )
 
     return fill
+
+
+def subprocess_smoke_runner(cmd: str | None = None, *, timeout: float = 1800):
+    """E2.1 (d): a ``smoke_run`` seam that shells out to ``$VIVA_SMOKE_CMD`` to build + run a
+    composed ``model_spec`` and report whether it runs with units + conservation intact.
+
+    The command receives the ``model_spec`` as JSON on stdin, builds + smoke-runs the composite
+    (the workbench's job — the engine never imports it), and prints a verdict JSON
+    ``{"ran": bool, "units_ok": bool, "conservation_ok": bool, "detail"?: str}`` on stdout.
+    Returns a ``smoke_run(spec) -> dict`` for :func:`run_requests` / :func:`accept_model_spec`.
+    With no command configured it returns ``None`` (no seam → acquire_model stays record-only,
+    reviewed by a human). A spawn failure or non-zero exit becomes a non-``ran`` verdict (a
+    rejection, never a crash)."""
+    import json
+    import os
+    import subprocess
+
+    command = cmd or os.environ.get("VIVA_SMOKE_CMD")
+    if not command:
+        return None
+
+    def smoke_run(spec):
+        try:
+            proc = subprocess.run(command, shell=True, check=False,
+                                  input=json.dumps(spec, default=str),
+                                  capture_output=True, text=True, timeout=timeout)
+        except Exception as e:  # noqa: BLE001 — a spawn failure is a rejection, not a crash
+            return {"ran": False, "error": f"smoke subprocess failed: {e}"}
+        if proc.returncode != 0:
+            return {"ran": False,
+                    "error": (proc.stderr or proc.stdout or "").strip()[-400:] or "nonzero exit"}
+        for line in reversed((proc.stdout or "").strip().splitlines()):
+            try:
+                out = json.loads(line)
+                if isinstance(out, dict):
+                    return out
+            except ValueError:
+                continue
+        return {"ran": False, "error": "smoke run produced no JSON verdict"}
+
+    return smoke_run
 
 
 def subprocess_cli_applier(cmd: str | None = None, *, timeout: float = 1800):

@@ -110,7 +110,8 @@ def _load_ledger(path: Path) -> dict:
 
 def run_discovery_campaign(ws_root: Path | str, inv_slug: str, *, autonomous: bool = False,
                            runner=None, budget=None, max_iterations: int = 8, policy=None,
-                           gates=None, fill=None, apply_cli_verb=None, render_hook=None,
+                           gates=None, fill=None, apply_cli_verb=None, smoke_run=None,
+                           render_hook=None,
                            build_hook=None, worktree=None, resources=None, transcript=None) -> dict:
     """Drive one investigation through a bounded sequence of
     project -> apply -> advance/grade -> persist cycles, under ``budget`` and the autonomy
@@ -240,7 +241,8 @@ def run_discovery_campaign(ws_root: Path | str, inv_slug: str, *, autonomous: bo
                         resolved=resolved)
                     if r.gate == "auto" and r.id not in applied_gen_ids]   # don't re-apply what landed
             for o in run_requests(reqs, fill=fill, ws_root=ws_root, inv_slug=inv_slug,
-                                  budget=budget, apply_cli_verb=apply_cli_verb) if reqs else []:
+                                  budget=budget, apply_cli_verb=apply_cli_verb,
+                                  smoke_run=smoke_run) if reqs else []:
                 oc = o.get("outcome")
                 es = {"applied": "applied", "stop": "blocked",
                       "queued": "skipped"}.get(oc, oc or "skipped")
