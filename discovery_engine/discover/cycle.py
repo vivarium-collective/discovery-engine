@@ -221,6 +221,11 @@ def run_cycle(inv_spec: dict, studies_by_slug: dict[str, dict], *,
         "readiness_missing_declarations": [
             r for r in _readiness_missing_declarations(studies_by_slug)
             if r.get("study") not in bad],
+        # E1.1/E1.4: a discriminating member study with only a baseline arm — its
+        # design arms must be authored before one run can separate the hypotheses.
+        "arms_need_author": [
+            a for a in _arms_need_author(inv_spec, studies_by_slug)
+            if a.get("study") not in bad],
     }
     # Typed, sourced triggers for generated hypotheses (anomalies + live model disagreements),
     # derived from the signals above so a `hypothesize` act names the surprise it must explain.
@@ -1733,6 +1738,27 @@ def _readiness_missing_declarations(studies_by_slug: dict) -> list:
         missing = (rr.get("observables") or {}).get("missing") or []
         if missing:
             out.append({"study": slug, "gaps": ["observables: " + ", ".join(map(str, missing))]})
+    return out
+
+def _arms_need_author(inv_spec: dict, studies_by_slug: dict) -> list:
+    """Per study, the design-arm gap: a MEMBER study whose live competing hypotheses
+    are discriminable on an observable (``discriminating_hypotheses`` → ``discriminable``)
+    but that declares only a baseline arm — one run cannot separate the alternatives
+    until the design arms are authored from the model's parameters (E1.4 fills this).
+
+    Complements ``discriminable_without_study`` (projection.missing_structure): that
+    fires when a discriminable fork has NO study to run it; this fires when the study
+    EXISTS but has a single arm. Pure over declared fields."""
+    from discovery_engine.phases.hypotheses import discriminating_hypotheses
+    out: list = []
+    for slug, state in (discriminating_hypotheses(inv_spec or {}) or {}).items():
+        if not isinstance(state, dict) or not state.get("discriminable"):
+            continue
+        spec = (studies_by_slug or {}).get(slug)
+        if not isinstance(spec, dict):
+            continue  # no study yet → discriminable_without_study, not this
+        if len(_study_run_arms(spec)) <= 1:   # baseline alone, no variant arms
+            out.append({"study": slug, "observable": state.get("observable")})
     return out
 
 def _viz_entry(studies: dict, study: str, name: str) -> dict | None:

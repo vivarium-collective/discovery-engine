@@ -29,6 +29,7 @@ _OP_TO_KIND = {
     "relocate_viz": "visualize",
     "hypothesize": "hypothesize",    # E1.1: question_only / hypotheses_without_predictions
     "interpret": "interpret_finding",  # E1.1: graded_run_without_finding
+    "author_arms": "author_design_arms",  # E1.1/E1.4: arms_need_author
 }
 
 # The contract each kind's filled artifact must satisfy (written back into the
@@ -43,6 +44,7 @@ _PRODUCES = {
     "visualize": "viz_spec/v1",
     "hypothesize": "hypothesis_proposal/v1",
     "critique": "critique_report/v1",
+    "author_design_arms": "study.yaml/variants",
 }
 
 _CONTEXT_KEYS = ("kind", "competing_predictions", "unknowns", "confidence", "state", "priority")

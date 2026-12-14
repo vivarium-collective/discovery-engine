@@ -381,8 +381,9 @@ def test_handler_resolves_for_every_applicable_kind():
         assert _handler_for(kind) is _apply_registry_skill
 
     # the CLI-verb kinds author via a /viva-* flow, not through apply_result
+    # (author_design_arms authors variants[] through the /study skill — E1.1/E1.4)
     cli_verb = set(KINDS) - native - registry
-    assert cli_verb == {"propose_study", "visualize"}
+    assert cli_verb == {"propose_study", "visualize", "author_design_arms"}
     for kind in cli_verb | {"no_such_kind"}:
         assert _handler_for(kind) is None
 

@@ -74,6 +74,7 @@ _PRIORITY = {
     "discriminable_without_study": 38,   # discriminable hypotheses but no study to run them
     "graded_run_without_finding": 41,    # a code-graded run no finding interprets
     "readiness_missing_declarations": 43,  # a to-be-run study missing observable declarations
+    "arms_need_author": 40,              # a discriminating study with only a baseline arm
 }
 # Recommended operation per item kind (the RFC-0005 op that resolves it).
 _OP = {
@@ -113,6 +114,9 @@ _OP = {
     # a to-be-run study missing observable declarations → a DETERMINISTIC fix (E2.2), not a
     # filler act: generation_emit maps `fix_readiness` to no request kind.
     "readiness_missing_declarations": "fix_readiness",
+    # a discriminating study with only a baseline arm → author its design arms
+    # (author_arms → author_design_arms in generation_emit; a Study·review act).
+    "arms_need_author": "author_arms",
 }
 # open_calls kinds map straight onto frontier kinds.
 _CALL_KIND = {"narrative_gap": "narrative_gap", "decision": "open_decision",
@@ -988,6 +992,12 @@ def _executor_for(op: str, target: str, kind: str | None = None) -> dict:
         # implements the executor); for now it surfaces as a review-tier item, not a run.
         return {"executor": "fix-readiness (E2.2)",
                 "command": f"discover fix-readiness <inv> {study}",
+                "consequence": "review", "auto_safe": False}
+    if op == "author_arms":
+        # E1.1/E1.4: the /study skill authors the study's design arms (variants[]) from
+        # the model's parameters — a Study·review act, never dispatched by advance.
+        return {"executor": "viva-study variants",
+                "command": f"viva-study variants {study} --author",
                 "consequence": "review", "auto_safe": False}
     if op == "synthesize":
         return {"executor": "author finding + resolve",

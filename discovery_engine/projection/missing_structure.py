@@ -165,6 +165,18 @@ def missing_structure_items(cycle_result: dict, inv_spec: dict) -> list[tuple]:
             "readiness_missing_declarations", str(r["study"]),
             f"{r['study']} declares tests but is missing the declarations a run needs "
             f"({'; '.join(str(g) for g in gaps)}) — pre-fill them (E2.2)"))
+
+    # arms_need_author — a discriminating member study with only a baseline arm.
+    # Aggregator-computed (needs the study specs' variants + the live hypotheses).
+    for a in (cycle_result or {}).get("signals", {}).get("arms_need_author") or []:
+        if not isinstance(a, dict) or not a.get("study"):
+            continue
+        obs = a.get("observable")
+        out.append((
+            "arms_need_author", str(a["study"]),
+            f"{a['study']} discriminates competing hypotheses on '{_clip(str(obs))}' but has "
+            f"only a baseline arm — author the design arms" if obs else
+            f"{a['study']} needs design arms authored to discriminate its hypotheses"))
     return out
 
 
