@@ -179,16 +179,25 @@ def test_graded_run_with_no_finding_is_flagged():
     assert g == [{"study": "colony", "test": "radius_band", "run_id": "r1"}]
 
 
-def test_a_finding_citing_the_test_clears_it():
+def test_an_interpreted_finding_citing_the_test_clears_it():
+    # E1.5 (2/2): clearing needs an authored `statement`, not just the citation —
+    # a numbers-only skeleton leaves the gap open (see test_interpret_skeletons.py).
     studies = _study_with_code_graded_run(
-        findings=[{"evidence": {"from_test": "radius_band"}}])
+        findings=[{"statement": "the band holds", "evidence": {"from_test": "radius_band"}}])
     assert graded_runs_without_finding(studies) == []
 
 
-def test_a_finding_citing_the_run_clears_it():
+def test_an_interpreted_finding_citing_the_run_clears_it():
     studies = _study_with_code_graded_run(
-        findings=[{"provenance": {"run_ids": ["r1"]}}])
+        findings=[{"statement": "the band holds", "provenance": {"run_ids": ["r1"]}}])
     assert graded_runs_without_finding(studies) == []
+
+
+def test_a_numbers_only_skeleton_does_not_clear_the_gap():
+    # the E1.5 (2/2) seam: a finding with the citation but no statement keeps the gap open
+    studies = _study_with_code_graded_run(
+        findings=[{"evidence": {"from_test": "radius_band"}, "provenance": {"run_ids": ["r1"]}}])
+    assert graded_runs_without_finding(studies) == [{"study": "colony", "test": "radius_band", "run_id": "r1"}]
 
 
 def test_an_unsettled_or_agent_grade_is_not_a_verdict_to_interpret():
