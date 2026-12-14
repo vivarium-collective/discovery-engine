@@ -848,7 +848,12 @@ def main(argv: list[str] | None = None) -> int:
 
     p_report = sub.add_parser("report",
                               help="render the workspace report (reports/index.html); Pass B lints first, "
-                                   "and blocking errors refuse to render unless --force")
+                                   "and blocking errors refuse to render unless --force. Pass an "
+                                   "investigation slug to render its per-investigation report instead "
+                                   "(question, hypotheses, design/arms, runs, per-arm verdicts, figures, "
+                                   "open requests, provenance) — readable without the CLI")
+    p_report.add_argument("investigation", nargs="?", default=None,
+                          help="render this investigation's report instead of the workspace report")
     p_report.add_argument("--force", action="store_true",
                           help="log blocking lint errors to the override file and render anyway")
     p_report.add_argument("--no-lint", action="store_true",
@@ -1785,6 +1790,13 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.cmd == "report":
         import sys as _sys
+
+        if args.investigation:
+            # E2.6: the per-investigation report (readable without the CLI).
+            from discovery_engine.reporting.investigation_report import render_investigation_report
+            out = render_investigation_report(ws, args.investigation, today=args.today)
+            print(f"rendered investigation report -> {out}")
+            return 0
 
         from discovery_engine.reporting.report import ReportLintBlocked, render_workspace_report
         try:
