@@ -12,7 +12,7 @@ from discovery_engine.viz.proposals import propose_visualizations
 
 RUNS = [{"run_id": "r2", "completed_at": 100.0}]
 OBS = "pop/survivors"
-INV = {"slug": "inv", "studies": ["s5"]}
+INV = {"slug": "inv", "studies": ["s5"], "hypotheses": [{"id": "h", "statement": "s5 reproduces target", "predictions": [{"observable": "o", "expected": {"op": "range", "low": 0, "high": 1}}]}]}
 
 
 def _fixture(tmp_path, monkeypatch):

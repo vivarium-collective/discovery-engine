@@ -21,7 +21,9 @@ def _fixture(tmp_path, monkeypatch, *, builds=None):
     inv = investigations_dir(ws) / "inv"
     inv.mkdir(parents=True)
     (inv / "investigation.yaml").write_text(yaml.safe_dump(
-        {"name": "inv", "slug": "inv", "studies": ["s1"], "required_mechanisms": [MECH]}))
+        {"name": "inv", "slug": "inv", "studies": ["s1"], "required_mechanisms": [MECH],
+         "hypotheses": [{"id": "h", "statement": "s1 reproduces target",
+                         "predictions": [{"observable": "o", "expected": {"op": "range", "low": 0, "high": 1}}]}]}))
     sd = studies_dir(ws) / "s1"
     sd.mkdir(parents=True)
     # E0.2: a graded, supported member so the investigation is closeable (the capability

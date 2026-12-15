@@ -70,7 +70,7 @@ def test_verdict_overreach_is_non_blocking_and_resolvable():
     # closeable baseline — a graded, supported member)
     clo = de.closure({"signals": {"verdict_overreach": [_trigger()]},
                       "knowledge": {"verdicts": {"s": {"verdict": "supported"}}}},
-                     {"studies": ["s"]})
+                     {"studies": ["s"], "hypotheses": [{"id": "h", "statement": "s reproduces target", "predictions": [{"observable": "o", "expected": {"op": "range", "low": 0, "high": 1}}]}]})
     assert clo["closed"] is True
 
 

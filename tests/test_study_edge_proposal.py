@@ -79,7 +79,7 @@ def test_proposal_is_advisory_non_blocking_resolvable():
     assert "study_edge_proposed" not in de._CLOSURE_BLOCKING  # does not keep the investigation open
     # E0.2: closeable baseline (a graded, supported member) + the advisory proposal → still closed.
     assert de.closure({**_cyc(), "knowledge": {"verdicts": {"s": {"verdict": "supported"}}}},
-                      {"studies": ["s"]})["closed"] is True
+                      {"studies": ["s"], "hypotheses": [{"id": "h", "statement": "s reproduces target", "predictions": [{"observable": "o", "expected": {"op": "range", "low": 0, "high": 1}}]}]})["closed"] is True
     assert "study_edge_proposed" in discover.RESOLUTION_KINDS
     inv = {"resolutions": [{"kind": "study_edge_proposed", "target": "grc-06", "rationale": "dismissed"}]}
     assert not [i for i in de.frontier(_cyc(), inv) if i["kind"] == "study_edge_proposed"]

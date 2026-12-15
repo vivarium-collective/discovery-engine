@@ -552,6 +552,15 @@ def _content_gaps(cycle_result: dict, inv_spec: dict) -> "tuple[list[str], list[
     resolved_claims = [s for s, verd in graded.items() if verd in _RESOLVED]
     unresolved_members = sorted(s for s, verd in graded.items() if verd in _UNSETTLED)
 
+    # A pre-registered testable claim must exist before a question can be "resolved": a
+    # hypothesis, or an acceptance criterion (a criteria-driven / reproduction investigation
+    # frames its claim as criteria instead). A graded study with NEITHER is an un-framed run,
+    # not a resolved scientific question — so it never ticks CLOSED (the audit's "an empty /
+    # question-only investigation reads as finished"). Hypothesis is the primary form.
+    hyps = [h for h in ((inv_spec or {}).get("hypotheses") or []) if h]
+    criteria = ((inv_spec or {}).get("plan") or {}).get("acceptance_criteria") \
+        or (inv_spec or {}).get("acceptance_criteria") or []
+
     missing: list[str] = []
     if not members:
         missing.append("no member studies")
@@ -559,6 +568,8 @@ def _content_gaps(cycle_result: dict, inv_spec: dict) -> "tuple[list[str], list[
         missing.append("no graded runs")
     if not resolved_claims:
         missing.append("no evaluated claim (every claim is unresolved/contested)")
+    if not hyps and not criteria:
+        missing.append("no hypothesis or acceptance criterion (no testable claim was formed)")
     return missing, unresolved_members
 
 
@@ -567,7 +578,10 @@ def closure(cycle_result: dict, inv_spec: dict, *,
     """Is the investigation settled? Closed iff no acceptance criterion is unmet, no
     narrative gap is open, no challenge is unadjudicated, AND the investigation has
     content (E0.2: ≥1 member study, ≥1 graded run, ≥1 evaluated non-``unresolved``
-    claim) — the machine-checkable form of the RFC-0005 closure condition.
+    claim, AND ≥1 pre-registered testable claim — a hypothesis or an acceptance
+    criterion) — the machine-checkable form of the RFC-0005 closure condition. The
+    testable-claim gate stops a graded run with no framed hypothesis/criterion from
+    reading as "scientifically resolved" (the first-user-audit finding).
 
     ``_frontier`` is an internal fast-path (the already-computed :func:`frontier` for this
     ``(cycle_result, inv_spec)``); it must equal ``frontier(cycle_result, inv_spec)``."""

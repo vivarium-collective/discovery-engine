@@ -8,7 +8,7 @@ from discovery_engine.investigation.import_ import investigations_dir, studies_d
 from discovery_engine.projection.narrative_freshness import EXPIRED, FRESH, UNSTAMPED
 
 RUNS = [{"run_id": "r1", "completed_at": 100.0}]
-INV = {"slug": "inv", "studies": ["s1"],
+INV = {"slug": "inv", "studies": ["s1"], "hypotheses": [{"id": "h", "statement": "s1 reproduces target", "predictions": [{"observable": "o", "expected": {"op": "range", "low": 0, "high": 1}}]}],
        "executive": {"verdict_status": "planning", "computed_verdict_status": "passing"}}
 
 
