@@ -8,7 +8,7 @@ from discovery_engine import discover
 from discovery_engine.projection import engine as de
 from discovery_engine.phases.evidence_integrity import reconcile_evidence_state
 
-_INV = {"studies": ["s1"]}
+_INV = {"studies": ["s1"], "hypotheses": [{"id": "h", "statement": "s1 reproduces target", "predictions": [{"observable": "o", "expected": {"op": "range", "low": 0, "high": 1}}]}]}
 
 
 def _study(runs=None):
@@ -89,7 +89,7 @@ def test_reproducibility_gap_is_advisory_non_blocking():
     assert "reproducibility_gap" not in de._CLOSURE_BLOCKING
     # E0.2: closeable baseline (a graded, supported member) + the advisory gap → still closed.
     assert de.closure({**_cyc(), "knowledge": {"verdicts": {"s": {"verdict": "supported"}}}},
-                      {"studies": ["s"]})["closed"] is True
+                      {"studies": ["s"], "hypotheses": [{"id": "h", "statement": "s reproduces target", "predictions": [{"observable": "o", "expected": {"op": "range", "low": 0, "high": 1}}]}]})["closed"] is True
 
 
 def test_reproducibility_gap_is_resolvable():

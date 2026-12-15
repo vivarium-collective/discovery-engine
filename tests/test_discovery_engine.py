@@ -134,7 +134,7 @@ def test_diagnose_task_saturated_when_closed_and_empty():
     # closed (E0.2: closure requires content), so it is not saturated — there is a
     # study to run.
     cyc = _cycle(verdicts={"s": {"verdict": "supported"}})
-    d = de.diagnose(cyc, {"studies": ["s"]})
+    d = de.diagnose(cyc, {"studies": ["s"], "hypotheses": [{"id": "h", "statement": "s reproduces target", "predictions": [{"observable": "o", "expected": {"op": "range", "low": 0, "high": 1}}]}]})
     assert d["closed"] is True
     assert "task_saturated" in {f["flag"] for f in d["flags"]}
 
@@ -350,7 +350,7 @@ def test_closure_closed_when_every_item_is_resolved():
     # content present (a supported member) + the only challenge adjudicated → closed.
     cyc = _cycle(verdicts={"s": {"verdict": "supported"}},
                  edges=[{"type": "challenge", "from": "a", "to": "claim:x", "relation": "refutes"}])
-    inv = {"studies": ["s"],
+    inv = {"studies": ["s"], "hypotheses": [{"id": "h", "statement": "x holds", "predictions": [{"observable": "o", "expected": {"op": "range", "low": 0, "high": 1}}]}],
            "resolutions": [{"kind": "open_challenge", "target": "claim:x", "rationale": "adjudicated"}]}
     assert de.closure(cyc, inv)["closed"] is True
 

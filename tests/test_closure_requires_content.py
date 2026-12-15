@@ -50,12 +50,37 @@ def test_unresolved_member_is_never_scientifically_resolved():
 
 
 def test_resolved_investigation_still_closes():
-    """Positive control: a member study with a graded, supported verdict and a
-    clear frontier still reads CLOSED + scientifically resolved (no over-blocking)."""
+    """Positive control: a member study with a graded, supported verdict, a formed
+    hypothesis and a clear frontier still reads CLOSED + scientifically resolved."""
     cycle_result = {"knowledge": {"verdicts": {"s": {"verdict": "supported"}}}}
-    inv = {"name": "i", "studies": ["s"]}
+    inv = {"name": "i", "studies": ["s"],
+           "hypotheses": [{"id": "h1", "statement": "s reproduces the target"}]}
     clo = de.closure(cycle_result, inv)
     assert clo["missing_content"] == []
     assert clo["unresolved_members"] == []
     assert clo["closed"] is True
     assert de.crank(cycle_result, inv)["closure_states"]["scientifically_resolved"] is True
+
+
+def test_graded_study_without_a_testable_claim_is_open():
+    """A graded, supported study but NO hypothesis and NO acceptance criterion is a run
+    the investigation never framed — OPEN, not 'scientifically resolved' (the audit's
+    'an empty / question-only investigation reads as finished')."""
+    cycle_result = {"knowledge": {"verdicts": {"s": {"verdict": "supported"}}}}
+    inv = {"name": "i", "studies": ["s"]}          # no hypotheses, no acceptance criteria
+    clo = de.closure(cycle_result, inv)
+    assert clo["closed"] is False
+    assert any("testable claim" in m for m in clo["missing_content"])
+    assert de.crank(cycle_result, inv)["closure_states"]["scientifically_resolved"] is False
+
+
+def test_criteria_driven_investigation_still_closes():
+    """A criteria-driven investigation (acceptance criteria instead of hypotheses) with a
+    graded, supported, met criterion still closes — the hypothesis requirement does not
+    over-block reproduction-style work that frames its claim as criteria."""
+    cycle_result = {"knowledge": {"verdicts": {"s": {"verdict": "supported"}}}}
+    inv = {"name": "i", "studies": ["s"],
+           "acceptance_criteria": [{"id": "c1", "addressed_by": ["s"]}]}
+    clo = de.closure(cycle_result, inv)
+    assert clo["missing_content"] == []
+    assert clo["closed"] is True
