@@ -1987,6 +1987,7 @@ function drawIO(n){clearDynamic();(n.reads||[]).forEach(a=>spoke(n.id,a,"rd"));(
 /* ---- detail panel ---- */
 const panel=document.getElementById("panel"), scrim=document.getElementById("scrim");
 let lastSel=null;
+let panelKind=null;   // which kind of side panel is open: "node" | "stage" | null — so Prev/Next steps the right axis
 function select(id,fromClick){
   const n=byId[id]; if(!n)return;
   document.querySelectorAll(".node").forEach(e=>e.classList.remove("sel"));
@@ -2039,20 +2040,30 @@ function select(id,fromClick){
   document.getElementById("p-body").innerHTML=h;
   panel.classList.add("open"); scrim.classList.add("on");
   if(fromClick && location.hash.slice(1)!==id)history.replaceState(null,"","#"+id);
-  lastSel=id;
+  lastSel=id; panelKind="node";
 }
 function closePanel(){panel.classList.remove("open");scrim.classList.remove("on");
   document.querySelectorAll(".node").forEach(e=>e.classList.remove("sel"));
   document.querySelectorAll(".stagebtn.cur").forEach(b=>b.classList.remove("cur"));
-  clearDynamic();clearArtPulse();lastSel=null;
+  clearDynamic();clearArtPulse();lastSel=null;panelKind=null;
   if(location.hash)history.replaceState(null,"",location.pathname+location.search);}
 document.getElementById("p-close").addEventListener("click",closePanel);
 scrim.addEventListener("click",closePanel);
 document.addEventListener("keydown",e=>{if(e.key==="Escape")closePanel();});
-function stepPanel(dir){const i=lastSel?CYCLE.indexOf(lastSel):-1;const base=i<0?(dir>0?-1:0):i;const j=((base+dir)%CYCLE.length+CYCLE.length)%CYCLE.length;select(CYCLE[j],true);}
+function stepPanel(dir){
+  // Step the axis that MATCHES the open panel: a stage panel walks the 6 stages, a node
+  // panel walks the 23 steps — so Next from "stage 4/6" goes to stage 5, not node "1/2".
+  if(panelKind==="stage"){
+    const ids=STAGE_IDS, i=ids.indexOf(stageSel), base=i<0?(dir>0?-1:0):i;
+    const j=((base+dir)%ids.length+ids.length)%ids.length;
+    selectStage(ids[j]);   // j is always a different stage, so this sets (never toggles off)
+    return;
+  }
+  const i=lastSel?CYCLE.indexOf(lastSel):-1;const base=i<0?(dir>0?-1:0):i;const j=((base+dir)%CYCLE.length+CYCLE.length)%CYCLE.length;select(CYCLE[j],true);
+}
 document.getElementById("p-prev").addEventListener("click",e=>{e.stopPropagation();stepPanel(-1);});
 document.getElementById("p-next").addEventListener("click",e=>{e.stopPropagation();stepPanel(1);});
-document.addEventListener("keydown",e=>{if(!lastSel)return;const t=e.target;if(t&&(t.tagName==="INPUT"||t.tagName==="TEXTAREA"))return;if(e.key==="ArrowRight"){e.preventDefault();stepPanel(1);}else if(e.key==="ArrowLeft"){e.preventDefault();stepPanel(-1);}});
+document.addEventListener("keydown",e=>{if(!panelKind)return;const t=e.target;if(t&&(t.tagName==="INPUT"||t.tagName==="TEXTAREA"))return;if(e.key==="ArrowRight"){e.preventDefault();stepPanel(1);}else if(e.key==="ArrowLeft"){e.preventDefault();stepPanel(-1);}});
 
 /* ---- filters ---- */
 const active={prov:new Set(),grade:new Set(),purity:new Set()};
@@ -2135,7 +2146,7 @@ function openStagePanel(sid){
   }
   h+=`<p style="margin-top:14px;color:var(--faint);font-size:.8rem">Switch to <b>Detail</b> to see these steps highlighted in the cycle.</p>`;
   document.getElementById("p-body").innerHTML=h;
-  clearDynamic(); lastSel=null;     // a stage panel, not a node
+  clearDynamic(); lastSel=null; panelKind="stage";     // a stage panel, not a node
   panel.classList.add("open"); scrim.classList.add("on");
 }
 function selectStage(id){
