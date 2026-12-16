@@ -94,8 +94,24 @@ def roll_up_verdict(spec: dict) -> dict:
     # the COMPUTED verdict — distinct from study_status.study_clarity_summary,
     # which prefers the AUTHORED gate_status.
     buckets = bucket_tests(tests, outcomes)
-    pass_names = buckets["pass"]
-    fail_names = buckets["fail"]
+
+    # Negative/diagnostic controls (is_expected_fail) are scored by DESIGN, not
+    # by their raw result: a control that FAILED behaved as intended and counts
+    # as a pass for the verdict, while a control that PASSED did not discriminate
+    # and counts as a failure. Remap here, at the verdict layer ONLY — leave
+    # bucket_tests raw, because verdict_count_split derives "expected-fail
+    # behaved" from its raw failed bucket. A control is remapped, never dropped:
+    # a control that fails to discriminate must still fail the study. (#2092)
+    control_names = {t.get("name") or "" for t in tests if is_expected_fail(t)}
+    if control_names:
+        raw_pass, raw_fail = buckets["pass"], buckets["fail"]
+        pass_names = [n for n in raw_pass if n not in control_names] + \
+                     [n for n in raw_fail if n in control_names]
+        fail_names = [n for n in raw_fail if n not in control_names] + \
+                     [n for n in raw_pass if n in control_names]
+    else:
+        pass_names = buckets["pass"]
+        fail_names = buckets["fail"]
     skip_names = buckets["skip"]
     pending_names = buckets["pending"]
 
