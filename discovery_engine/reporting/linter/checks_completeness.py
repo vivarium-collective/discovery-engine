@@ -373,7 +373,7 @@ def _has_visualization_surface(ctx: _LintContext) -> bool:
     ):
         return True
     for sub in ("charts", "viz"):
-        d = wp.studies / ctx.slug / sub
+        d = wp.study_dir(ctx.slug) / sub
         if d.is_dir() and any(d.iterdir()):
             return True
     return False
@@ -642,7 +642,7 @@ def _check_readout_migration_status(ctx: _LintContext) -> None:
     """
     if ctx.slug == "<workspace>":
         return
-    study_dir = WorkspacePaths.load(ctx.ws_root).studies / ctx.slug
+    study_dir = WorkspacePaths.load(ctx.ws_root).study_dir(ctx.slug)
     if not (study_dir / "study.yaml").is_file():
         return  # legacy investigations/<slug>/spec.yaml — no study.yaml to migrate
     from discovery_engine.study.readout_migration import readout_migration_status
@@ -904,7 +904,10 @@ def _check_visualization_files(ctx: _LintContext) -> None:
                 )
 
     # 2. visualizations[].address: image:<path> must resolve (relative to study dir).
-    study_dir = wp.studies / slug
+    #    study_dir() resolves flat studies/<slug>/ AND nested
+    #    investigations/<inv>/studies/<slug>/, so a nested study's committed
+    #    charts are no longer reported as missing (#2095).
+    study_dir = wp.study_dir(slug)
     viz = ctx.spec.get("visualizations") or []
     if isinstance(viz, list):
         for i, v in enumerate(viz):

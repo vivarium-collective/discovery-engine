@@ -1189,6 +1189,21 @@ def test_viz_image_address_missing_file_fires(tmp_path):
     assert "viz_file_missing" in checks
 
 
+def test_viz_image_address_resolves_for_nested_study(tmp_path):
+    # A study nested at investigations/<inv>/studies/<slug>/ whose committed chart
+    # exists must NOT be reported missing — the check resolves nested dirs (#2095).
+    root = tmp_path / "ws"
+    sdir = root / "investigations" / "inv" / "studies" / "s1"
+    (sdir / "charts").mkdir(parents=True)
+    (root / "workspace.yaml").write_text(
+        "schema_version: 2\nname: t\ncreated: '2026-06-16'\npackage_path: pkg\n")
+    (sdir / "study.yaml").write_text(
+        "name: s1\nvisualizations:\n  - name: f\n    address: image:charts/there.png\n")
+    (sdir / "charts" / "there.png").write_text("PNG")
+    checks = _findings_by_check(lint_workspace_report(root))
+    assert "viz_file_missing" not in checks
+
+
 def test_viz_misplaced_in_workspace_reports_fires(tmp_path):
     # Figure parked in workspace/reports/figures/<slug>/ (not canonical) -> warn.
     ws = _min_viz_ws(tmp_path / "ws", "name: s1\n", alt_figures=["orphan.html"])
