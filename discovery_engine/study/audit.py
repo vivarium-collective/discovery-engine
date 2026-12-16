@@ -49,7 +49,7 @@ _RESOLVABLE_SUFFIXES = ("millard2017_metabolism",)
 @dataclass(frozen=True)
 class CheckResult:
     level: str        # "L0".."L5"
-    name: str         # short slug, e.g. "no-nested-study", "composite-resolves"
+    name: str         # short slug, e.g. "study-location", "composite-resolves"
     status: str       # "pass" | "warn" | "fail"
     tier: str         # "hard" | "soft"
     detail: str = ""  # human reason; "" when pass
@@ -236,38 +236,37 @@ def audit_workspace(
     # resolve inputs[].from producer edges.
     known_slugs = {d.name for d in wp.iter_study_dirs()}
 
-    # Workspace-level L0: no study.yaml may live under investigations/. Emitted
-    # once (only when a nested study exists, i.e. the fail case). NOTE: nested
-    # investigations/**/study.yaml is a DELIBERATE L0 violation — the
-    # reproducibility contract mandates the flat studies/ layout with
-    # investigations referencing members via `members:` (Phase 1 migrated
-    # a real workspace to it). This intentionally diverges from
-    # WorkspacePaths.iter_study_dirs' general nested-study support; do not
-    # "fix" it to accept nested studies.
-    nested = _nested_study_files(wp)
-    if nested:
-        wa = StudyAudit(slug=ws_root.name or "<workspace>", checks=[])
-        rels = ", ".join(sorted(str(p.relative_to(ws_root)) for p in nested))
-        wa.checks.append(CheckResult(
-            "L0", "no-nested-study", FAIL, HARD,
-            f"study.yaml found under investigations/: {rels}"))
-        report.studies.append(wa)
+    # Enumerate every study the workspace actually has: flat studies/<slug>/ AND
+    # nested investigations/<inv>/studies/<slug>/ — the layout the /viva-study and
+    # /viva-investigation skills recommend. Both are canonical and audited the
+    # same way. iter_study_dirs yields flat-first then nested, slug-unique. (#2095)
+    study_dirs = list(wp.iter_study_dirs())
+    audited_dirs = {d.resolve() for d in study_dirs}
+    for sdir in study_dirs:
+        audit = StudyAudit(slug=sdir.name, checks=[])
+        # Safety net: totality is guaranteed even for unforeseen shapes.
+        try:
+            _audit_study(audit, sdir, wp, known_slugs,
+                         known_composites, generator_params)
+        except Exception as exc:  # noqa: BLE001
+            audit.checks.append(CheckResult(
+                "L0", "audit-error", FAIL, HARD, f"audit crashed: {exc}"))
+        report.studies.append(audit)
 
-    # Enumerate top-level studies/<slug>/study.yaml only. Nested studies under
-    # investigations/ are a structural violation caught by `no-nested-study`.
-    studies_dir = wp.studies
-    if studies_dir.is_dir():
-        for sdir in sorted(p for p in studies_dir.iterdir() if p.is_dir()):
-            if (sdir / "study.yaml").is_file():
-                audit = StudyAudit(slug=sdir.name, checks=[])
-                # Safety net: totality is guaranteed even for unforeseen shapes.
-                try:
-                    _audit_study(audit, sdir, wp, known_slugs,
-                                 known_composites, generator_params)
-                except Exception as exc:  # noqa: BLE001
-                    audit.checks.append(CheckResult(
-                        "L0", "audit-error", FAIL, HARD, f"audit crashed: {exc}"))
-                report.studies.append(audit)
+    # Workspace-level L0: a study.yaml under investigations/ that is NOT in the
+    # canonical nested location investigations/<inv>/studies/<slug>/ is misplaced
+    # — iter_study_dirs cannot see it, so it would be silently unaudited. Flag it
+    # once. (Canonical nested studies were audited above; nesting itself is fine.)
+    misplaced = sorted(p for p in _nested_study_files(wp)
+                       if p.parent.resolve() not in audited_dirs)
+    if misplaced:
+        wa = StudyAudit(slug=ws_root.name or "<workspace>", checks=[])
+        rels = ", ".join(str(p.relative_to(ws_root)) for p in misplaced)
+        wa.checks.append(CheckResult(
+            "L0", "study-location", FAIL, HARD,
+            "study.yaml under investigations/ but not in the canonical "
+            f"investigations/<inv>/studies/<slug>/ location: {rels}"))
+        report.studies.append(wa)
 
     inv_dir = wp.investigations
     if inv_dir.is_dir():
@@ -530,7 +529,7 @@ def _audit_study(audit, sdir, wp, known_slugs, known_composites, generator_param
     _check_supporting_provenance(audit, spec)
 
     # --- L2 run-discoverable (hard) ----------------------------------------
-    _check_run_discoverable(audit, sdir, spec)
+    _check_run_discoverable(audit, sdir, spec, wp)
 
     # --- L2 simulator-pin (hard) -------------------------------------------
     _check_simulator_pin(audit, sdir, spec)
@@ -639,7 +638,7 @@ def _cited_run_ids(spec: dict) -> set:
     return out
 
 
-def _check_run_discoverable(audit, sdir, spec: dict) -> None:
+def _check_run_discoverable(audit, sdir, spec: dict, wp: WorkspacePaths | None = None) -> None:
     """L2 run-discoverable (HARD): a study that CLAIMS a run — ``simulation_status:
     ran`` / ``evaluation_status: evaluated`` / recorded ``runs[]`` / findings that
     cite a run — and owns a per-study ``runs.db`` must have, for every cited
@@ -651,8 +650,14 @@ def _check_run_discoverable(audit, sdir, spec: dict) -> None:
     run / figure / verdict claims and the workbench silently diverge — a figure or
     'supported' verdict with no surfaced run. This fails loud instead.
 
-    Scoped to store-having studies (their ``runs.db`` holds the rows by global id);
-    a store-less study whose run id resolves elsewhere is out of scope here, and a
+    A cited id is resolved against EVERY study's ``runs.db`` in the workspace, not
+    only the citing study's: a study that compares against its siblings commonly
+    cites a run registered under another study in the same investigation, and the
+    workbench surfaces those runs by global id (#2095). The id must resolve
+    somewhere with a non-null ``sim_name``; an id that resolves nowhere still fails.
+
+    Scoped to store-having studies (whose ``runs.db`` anchors the check); a
+    store-less study whose run id resolves elsewhere is out of scope here, and a
     'ran' claim with NO run at all is the reproducibility_gap check's job, so this
     abstains there rather than double-flagging. Read-only; never raises."""
     from discovery_engine.study import run_registry
@@ -669,8 +674,25 @@ def _check_run_discoverable(audit, sdir, spec: dict) -> None:
         cited = _cited_run_ids(spec)
         if not cited:
             return
-        rows = {r.get("run_id"): r.get("sim_name")
-                for r in run_registry.list_runs(db) if isinstance(r, dict)}
+        # Merge run rows across every study store in the workspace so a finding
+        # that cites a sibling study's run resolves. A non-null sim_name wins over
+        # a null one for the same id.
+        stores = [db]
+        if wp is not None:
+            for d in wp.iter_study_dirs():
+                other = Path(d) / "runs.db"
+                if other.is_file() and other.resolve() != db.resolve():
+                    stores.append(other)
+        rows: dict = {}
+        for store in stores:
+            for r in run_registry.list_runs(store):
+                if not isinstance(r, dict):
+                    continue
+                rid = r.get("run_id")
+                if rid is None:
+                    continue
+                if rid not in rows or (not rows[rid] and r.get("sim_name")):
+                    rows[rid] = r.get("sim_name")
         bad = []
         for rid in sorted(cited):
             if rid not in rows:

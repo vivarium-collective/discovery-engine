@@ -125,13 +125,35 @@ def test_good_study_passes_all_l0_l1(tmp_path):
     assert report.hard_failures() == []
 
 
-def test_nested_study_fails_no_nested(tmp_path):
+def _nested_study(tmp_path, inv, slug, text):
+    d = tmp_path / "investigations" / inv / "studies" / slug
+    d.mkdir(parents=True, exist_ok=True)
+    (d / "study.yaml").write_text(text, encoding="utf-8")
+    return d
+
+
+def test_canonical_nested_study_is_audited(tmp_path):
+    # A study nested at investigations/<inv>/studies/<slug>/ (the layout the
+    # skills recommend) is enumerated and audited like a flat study (#2095).
+    _ws(tmp_path)
+    _nested_study(tmp_path, "inv", "n1", "name: n1\n")
+    report = _audit(tmp_path)
+    (a,) = [x for x in report.studies if x.slug == "n1"]
+    # It gets the real per-study checks, not a "study-location" violation.
+    assert _find(a, "slug-matches-dir") is not None
+    assert _find_any(report, "study-location") is None
+
+
+def test_misplaced_study_under_investigation_fails(tmp_path):
+    # A study.yaml directly under investigations/<inv>/ (NOT in a studies/<slug>/
+    # subdir) is misplaced — iter_study_dirs can't see it, so it would be
+    # silently unaudited. Still a hard failure.
     _ws(tmp_path)
     nested = tmp_path / "investigations" / "inv" / "study.yaml"
     nested.parent.mkdir(parents=True)
     nested.write_text("name: nested\n", encoding="utf-8")
     report = _audit(tmp_path)
-    c = _find_any(report, "no-nested-study")
+    c = _find_any(report, "study-location")
     assert c is not None and c.status == "fail" and c.tier == "hard"
 
 
@@ -534,7 +556,7 @@ def test_relative_workspace_with_nested_study(tmp_path, monkeypatch):
     nested.write_text("name: n\n", encoding="utf-8")
     monkeypatch.chdir(tmp_path)
     report = audit_workspace(".", known_composites=_KNOWN, generator_params=_GENPARAMS)  # no ValueError
-    c = _find_any(report, "no-nested-study")
+    c = _find_any(report, "study-location")
     assert c is not None and c.status == "fail"
 
 
@@ -769,6 +791,45 @@ def test_run_discoverable_abstains_without_per_study_store(tmp_path):
     ws = _ws(tmp_path); _study(ws, "s", _STUDY_CLAIMS_RUN)
     report = audit_workspace(ws)
     assert _find_any(report, "run-discoverable") is None
+
+
+_STUDY_CITES_SIBLING_RUN = """name: s1
+simulation_status: ran
+evaluation_status: evaluated
+findings:
+- id: F1
+  evidence: {from_run: shared}
+  provenance: {run_ids: [shared]}
+"""
+
+
+def test_run_discoverable_resolves_sibling_study_run(tmp_path):
+    # s1 cites run 'shared' that is registered in s2's runs.db, not its own.
+    # The workbench surfaces runs by global id, so this must pass (#2095).
+    from discovery_engine.study.run_registry import register_run
+    ws = _ws(tmp_path)
+    d1 = _study(ws, "s1", _STUDY_CITES_SIBLING_RUN)
+    register_run(d1 / "runs.db", "s1_own", spec_id="x", status="completed", n_steps=1)
+    d2 = _study(ws, "s2", "name: s2\n")
+    register_run(d2 / "runs.db", "shared", spec_id="x", status="completed", n_steps=1)
+    report = audit_workspace(ws)
+    (a,) = [x for x in report.studies if x.slug == "s1"]
+    c = _find(a, "run-discoverable")
+    assert c is not None and c.status == "pass"
+
+
+def test_run_discoverable_fails_when_cited_run_resolves_nowhere(tmp_path):
+    # 'shared' is not registered in any study's runs.db → still fails loud.
+    from discovery_engine.study.run_registry import register_run
+    ws = _ws(tmp_path)
+    d1 = _study(ws, "s1", _STUDY_CITES_SIBLING_RUN)
+    register_run(d1 / "runs.db", "s1_own", spec_id="x", status="completed", n_steps=1)
+    _study(ws, "s2", "name: s2\n")  # no 'shared' anywhere
+    report = audit_workspace(ws)
+    (a,) = [x for x in report.studies if x.slug == "s1"]
+    c = _find(a, "run-discoverable")
+    assert c is not None and c.status == "fail"
+    assert "no registered run" in c.detail
 
 
 # ---------------------------------------------------------------------------
