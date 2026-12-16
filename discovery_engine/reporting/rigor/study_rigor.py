@@ -423,17 +423,23 @@ def _gate_target(spec: dict, stats: dict) -> str:
 
 
 def _equivalence_claim_present(spec: dict) -> bool:
-    """G3 applicability: a substitutability / equivalence / surrogate claim —
-    a declared ``claim_type`` (study- or finding-level) or a clear text signal
-    in a finding statement. No claim → don't flag."""
+    """G3 applicability: a substitutability / equivalence / surrogate claim,
+    recognised ONLY by a declared ``claim_type`` (study- or finding-level) in
+    ``_EQUIVALENCE_CLAIM_TYPES``. No such claim_type → don't flag.
+
+    Free-text matching on finding statements was removed (#2097): the
+    ``_EQUIVALENCE_TEXT_SIGNALS`` substrings fire on ordinary prose, including
+    negations ("not a wholesale substitution") and incidental use ("the
+    conversion is equivalent"), producing a spurious held-out gap. Worse, the
+    only way to clear it was to reword the finding, which rewards gaming the
+    matcher rather than declaring the claim or adding held-out evidence. The
+    held-out bar now applies exactly when the study DECLARES an equivalence
+    claim."""
     spec = spec or {}
     if str(spec.get("claim_type") or "").strip().lower() in _EQUIVALENCE_CLAIM_TYPES:
         return True
     for f in _findings(spec):
         if _finding_claim_type(f) in _EQUIVALENCE_CLAIM_TYPES:
-            return True
-        text = str(f.get("statement") or "").lower()
-        if any(sig in text for sig in _EQUIVALENCE_TEXT_SIGNALS):
             return True
     return False
 
