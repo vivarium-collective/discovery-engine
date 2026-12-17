@@ -98,6 +98,70 @@ class TestRollUpVerdictFailed:
         assert roll_up_verdict(spec)["result"] == "failed"
 
 
+class TestRollUpVerdictExpectedFailControls:
+    """Negative/diagnostic controls are scored by design, not raw result (#2092).
+
+    A control that FAILS behaved as intended → counts as a pass for the verdict;
+    a control that PASSES did not discriminate → counts as a failure.
+    """
+
+    def test_control_fail_does_not_fail_the_study(self):
+        # Mirrors v2ecoli dnaa-00-succinate-baseline: 5 real passes + 2 controls
+        # that failed as designed. The study must read passed, not failed.
+        tests = _named("a1", "a2", "a3", "a4", "a5") + [
+            {"name": "c1", "expected_result": "fail"},
+            {"name": "c2", "classification": "diagnostic"},
+        ]
+        outcomes = {
+            "a1": {"result": "PASS"}, "a2": {"result": "PASS"},
+            "a3": {"result": "PASS"}, "a4": {"result": "PASS"},
+            "a5": {"result": "PASS"},
+            "c1": {"result": "FAIL"}, "c2": {"result": "FAIL"},
+        }
+        v = roll_up_verdict(_spec(tests, outcomes))
+        assert v["result"] == "passed"
+        assert v["blocked_by"] == []
+
+    def test_control_recognised_by_control_negative_marker(self):
+        tests = _named("a1") + [{"name": "c1", "control": "negative"}]
+        outcomes = {"a1": {"result": "PASS"}, "c1": {"result": "FAIL"}}
+        assert roll_up_verdict(_spec(tests, outcomes))["result"] == "passed"
+
+    def test_control_that_passes_fails_the_study(self):
+        # A negative control that PASSED did not discriminate → the study fails,
+        # and the non-discriminating control is named in blocked_by.
+        tests = _named("a1") + [{"name": "c1", "expected_result": "fail"}]
+        outcomes = {"a1": {"result": "PASS"}, "c1": {"result": "PASS"}}
+        v = roll_up_verdict(_spec(tests, outcomes))
+        assert v["result"] == "failed"
+        assert "c1" in v["blocked_by"]
+
+    def test_real_failure_alongside_behaving_control_still_fails(self):
+        # The control behaving must not mask a genuine acceptance failure.
+        tests = _named("a1", "a2") + [{"name": "c1", "expected_result": "fail"}]
+        outcomes = {
+            "a1": {"result": "PASS"}, "a2": {"result": "FAIL"},
+            "c1": {"result": "FAIL"},
+        }
+        v = roll_up_verdict(_spec(tests, outcomes))
+        assert v["result"] == "failed"
+        assert "a2" in v["blocked_by"]
+        assert "c1" not in v["blocked_by"]  # the control behaved; not a blocker
+
+    def test_count_split_behaved_still_reads_raw_failed_bucket(self):
+        # The verdict remap must NOT disturb verdict_count_split, which derives
+        # "expected-fail behaved" from the RAW failed bucket.
+        from discovery_engine.study.verdict import verdict_count_split
+        tests = _named("a1") + [
+            {"name": "c1", "expected_result": "fail",
+             "gate_class": "acceptance_criterion"},
+        ]
+        outcomes = {"a1": {"result": "PASS"}, "c1": {"result": "FAIL"}}
+        split = verdict_count_split(_spec(tests, outcomes))
+        assert split["expected_fail"]["total"] == 1
+        assert split["expected_fail"]["behaved"] == 1
+
+
 class TestRollUpVerdictNeedsCalibration:
     def test_partial_no_fail_returns_needs_calibration(self):
         spec = _spec(

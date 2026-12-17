@@ -181,12 +181,32 @@ def test_g3_ok_with_held_out_and_dof():
     assert _sev(sc, "held_out_generalization") == OK
 
 
-def test_g3_detects_claim_from_finding_text():
-    # No claim_type field — the finding text carries the equivalence signal.
+def test_g3_silent_on_finding_text_without_declared_claim_type():
+    # Free-text matching was removed (#2097): equivalence words in prose, with no
+    # declared claim_type, no longer trigger the held-out bar. The study must
+    # DECLARE the claim to be held to it.
     spec = {"findings": [{"statement": "the reduced model is a drop-in surrogate "
                                        "for the full network"}]}
-    sc = study_rigor(spec)
-    assert _sev(sc, "held_out_generalization") == GAP
+    assert "held_out_generalization" not in _dim_ids(study_rigor(spec))
+
+
+def test_g3_silent_on_negation_and_incidental_prose():
+    # The exact false positives from #2092's sibling report (#2097): a baseline
+    # study with no equivalence claim whose findings merely contain the words.
+    spec = {"findings": [
+        {"statement": "the discarded-allocation path is a modest perturbation, "
+                      "not a wholesale substitution."},
+        {"statement": "the caller's conversion is equivalent — "
+                      "polypeptide_elongation computes the same quantity."},
+    ]}
+    assert "held_out_generalization" not in _dim_ids(study_rigor(spec))
+
+
+def test_g3_still_fires_on_declared_finding_claim_type():
+    # A finding that DECLARES the equivalence claim is still held to the bar.
+    spec = {"findings": [{"statement": "A stands in for B",
+                          "claim_type": "equivalence"}]}
+    assert _sev(study_rigor(spec), "held_out_generalization") == GAP
 
 
 # ---------------------------------------------------------------------------
