@@ -18,6 +18,7 @@ from discovery_engine.migrations.fs import git_mv as _git_mv
 
 import yaml
 
+from discovery_engine.study.io import update_yaml_atomic
 from discovery_engine.workspace_paths import WorkspacePaths
 
 
@@ -80,14 +81,34 @@ def plan_migration(workspace: Path) -> dict:
 
 
 
-def _rewrite_layout(ws: Path) -> None:
-    f = ws / "workspace.yaml"
-    data = yaml.safe_load(f.read_text(encoding="utf-8")) or {}
-    layout = data.get("layout") or {}
-    layout.pop("studies", None)  # nested-implied; drop the flat key
-    layout["investigations"] = layout.get("investigations", "investigations")
-    data["layout"] = layout
-    f.write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
+def _flat_studies_remain(workspace: Path) -> bool:
+    """Any ``studies/<slug>/study.yaml`` still under the flat layout dir?
+
+    A study left in place (an orphan whose owning investigation is absent, or
+    one with no owning investigation at all) still resolves through
+    ``layout.studies``, so its presence must keep that key alive."""
+    flat = WorkspacePaths.load(workspace).dir("studies")
+    return flat.is_dir() and any(flat.glob("*/study.yaml"))
+
+
+def _rewrite_layout(ws: Path, *, drop_studies: bool) -> None:
+    """Point ``layout.investigations`` at the nested root, and drop the flat
+    ``layout.studies`` key ONLY when no flat study remains under it.
+
+    Dropping it while a study is still flat would orphan that study: without the
+    key the layout falls back to the default ``studies/`` and the still-flat
+    study no longer resolves (issue #310). Uses the comment-/format-preserving
+    round-trip writer so only the changed key is touched — a blunt
+    ``safe_dump`` round-trip also re-encoded unrelated scalars (em dashes)."""
+    def _mutate(data):
+        layout = data.get("layout")
+        if layout is None:
+            layout = data["layout"] = {}
+        if drop_studies:
+            layout.pop("studies", None)  # nothing left under it -> nested-implied
+        layout.setdefault("investigations", "investigations")
+
+    update_yaml_atomic(ws / "workspace.yaml", _mutate)
 
 
 def migrate(workspace: Path, *, dry_run: bool = False) -> dict:
@@ -98,7 +119,9 @@ def migrate(workspace: Path, *, dry_run: bool = False) -> dict:
     for m in plan["moves"]:
         _git_mv(Path(m["src"]), Path(m["dest"]), workspace)
     if plan["moves"]:
-        _rewrite_layout(workspace)
+        # Keep layout.studies while any flat study still resolves through it;
+        # only drop it once none remain (checked AFTER the moves).
+        _rewrite_layout(workspace, drop_studies=not _flat_studies_remain(workspace))
     return plan
 
 
