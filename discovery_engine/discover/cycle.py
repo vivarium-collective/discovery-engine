@@ -235,11 +235,13 @@ def run_cycle(inv_spec: dict, studies_by_slug: dict[str, dict], *,
     # derived from the signals above so a `hypothesize` act names the surprise it must explain.
     from discovery_engine.phases.discrepancy import discrepancies_from_cycle
     bundle["discrepancies"] = discrepancies_from_cycle(bundle)
-    # Regeneration (ADR-0002 A4): Formulate the successor questions those measured gaps imply,
-    # deduped against what a human already authored. A derived projection field — the engine
-    # constructs the next question, it is never hand-written.
-    from discovery_engine.phases.question import questions_from_cycle
-    bundle["questions"] = questions_from_cycle(bundle["discrepancies"], inv_spec)
+    # Regeneration (ADR-0002 A4 + A8 handoff): the successor questions this cycle implies —
+    # those the measured GAPS imply (Formulate), PLUS those an ACCEPTED discovery implies (a
+    # promoted hypothesis-discrimination asks whether its favored hypothesis fully accounts for
+    # the observations). A derived field — the engine constructs the next question, so a
+    # discovery drives the next investigation; it is never hand-written.
+    from discovery_engine.phases.question import all_regenerated_questions
+    bundle["questions"] = all_regenerated_questions(bundle["discrepancies"], inv_spec)
     bundle["revision_proposals"] = propose_model_revisions(
         inv_spec, studies_by_slug, evaluation, evidence_state, mvs,
         catalog if catalog is not None else build_catalog(studies_by_slug))

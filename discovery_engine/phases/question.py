@@ -207,6 +207,46 @@ def questions_from_cycle(discrepancies: list | None, inv_spec: dict | None) -> l
                                existing_questions=authored_questions(inv_spec or {}))
 
 
+def successor_questions_from_discoveries(inv_spec: dict | None) -> list:
+    """Successor Questions an ACCEPTED discovery implies (ADR-0002 A8 handoff, review Fig. 1:
+    Synthesize feeds Question). A promoted ``hypothesis_discriminated`` discovery asks whether
+    its favored hypothesis fully accounts for the observations or a residual remains — so a
+    discovery drives the next investigation, not just the record. Pure read over the discovery
+    ledger; deduped against what is already authored."""
+    if not isinstance(inv_spec, dict):
+        return []
+    from discovery_engine.discover.discovery_ledger import discovery_ledger_view, discoveries
+    from discovery_engine.phases.discovery_candidate import successor_question_from_discovery
+    authored = {_norm(_text_of(e)) for e in authored_questions(inv_spec)}
+    authored.discard("")
+    out: list = []
+    seen: set = set()
+    for d in discoveries(discovery_ledger_view(inv_spec)):
+        q = successor_question_from_discovery(d)
+        if q is None or q["id"] in seen or _norm(q["question"]) in authored:
+            continue
+        seen.add(q["id"])
+        out.append(q)
+    return out
+
+
+def all_regenerated_questions(discrepancies: list | None, inv_spec: dict | None) -> list:
+    """Every regenerated Question a cycle yields: those the measured GAPS imply (Formulate,
+    :func:`questions_from_cycle`) PLUS those an ACCEPTED discovery implies (the A8 handoff,
+    :func:`successor_questions_from_discoveries`). Deduped by content-addressed id and by
+    normalised text, so a gap and a discovery that point at the same question collapse to one."""
+    qs = questions_from_cycle(discrepancies, inv_spec)
+    seen_ids = {q["id"] for q in qs}
+    seen_text = {_norm(q["question"]) for q in qs}
+    for sq in successor_questions_from_discoveries(inv_spec):
+        if sq["id"] in seen_ids or _norm(sq["question"]) in seen_text:
+            continue
+        seen_ids.add(sq["id"])
+        seen_text.add(_norm(sq["question"]))
+        qs.append(sq)
+    return qs
+
+
 #: The slim fields carried onto the persisted scientific agenda (a derive-first cache).
 _AGENDA_FIELDS = ("id", "question", "gap_type", "target_system",
                   "motivating_evidence_refs", "priority", "status")
