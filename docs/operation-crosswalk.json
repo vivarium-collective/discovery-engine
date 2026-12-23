@@ -1,0 +1,69 @@
+{
+  "_comment": "A1 architecture inventory (response to the Dec-2026 Architecture & Roadmap review). Maps every `discover` CLI verb to ONE of the six canonical scientific operations, a cross-cutting service, a pure projection, or a non-scientific diagnostic/maintenance action. `status` is implemented | partial | unverified. tests/test_operation_crosswalk.py asserts every registered CLI verb appears here (so a new verb must declare where it belongs) and that every class/operation/service value is valid. This is the crosswalk the roadmap's N1 work package asks for; it is NOT a rename — the verbs are unchanged.",
+  "operations": ["Question", "Hypothesize", "Model", "Experiment", "Evaluate", "Synthesize"],
+  "services": ["Orchestrator", "Strategist", "Reasoner", "KnowledgeBase"],
+  "classes": ["operation", "service", "projection", "diagnostic", "maintenance"],
+  "verbs": {
+    "cycle":                 {"class": "service", "service": "Orchestrator", "status": "implemented", "note": "run + persist one discovery cycle"},
+    "status":                {"class": "projection", "status": "implemented", "note": "read-only cycle summary"},
+    "stage":                 {"class": "projection", "status": "implemented", "note": "read-only view of one public stage"},
+    "crank":                 {"class": "service", "service": "Strategist", "status": "implemented", "note": "frontier + next action + closure"},
+    "complete":              {"class": "service", "service": "Strategist", "status": "implemented", "note": "completion map + ordered next steps"},
+    "opportunities":         {"class": "service", "service": "Strategist", "status": "implemented", "note": "rank the frontier by value"},
+    "plan":                  {"class": "service", "service": "Strategist", "status": "implemented", "note": "Phase B CandidateAction portfolio"},
+    "advance":               {"class": "service", "service": "Orchestrator", "status": "implemented", "note": "the cycle advance op"},
+    "execute":               {"class": "service", "service": "Orchestrator", "status": "implemented", "note": "recommendation -> action bridge"},
+    "investigate":           {"class": "service", "service": "Orchestrator", "status": "implemented", "note": "bounded autonomous run"},
+    "campaign":              {"class": "service", "service": "Orchestrator", "status": "implemented", "note": "R1 unified controller"},
+    "requests":              {"class": "service", "service": "Reasoner", "status": "implemented", "note": "emit seam: the typed GenerationRequest list"},
+    "propose":              {"class": "service", "service": "Reasoner", "status": "implemented", "note": "route opportunities to scientific skills"},
+    "resolve":               {"class": "service", "service": "KnowledgeBase", "status": "implemented", "note": "record a resolution that discharges a frontier item"},
+    "relate":                {"class": "service", "service": "KnowledgeBase", "status": "implemented", "note": "author an epistemic relation"},
+    "connect":               {"class": "service", "service": "KnowledgeBase", "status": "implemented", "note": "enrich bare prerequisites"},
+
+    "hypothesize":           {"class": "operation", "operation": "Hypothesize", "status": "partial", "note": "surfaces WHERE a competing hypothesis is needed; construction happens at the Reasoner seam"},
+
+    "study-env":             {"class": "operation", "operation": "Model", "status": "implemented", "note": "per-study simulator environment (RFC-0008)"},
+    "build-model":           {"class": "operation", "operation": "Model", "status": "implemented", "note": "Phase D capability-driven acquisition (reuse/wrap/build)"},
+    "acquire":               {"class": "operation", "operation": "Model", "status": "implemented", "note": "apply a model-acquisition proposal"},
+    "revise":                {"class": "operation", "operation": "Model", "status": "implemented", "note": "approve/reject/apply a model-revision proposal"},
+    "gap":                   {"class": "operation", "operation": "Model", "status": "implemented", "note": "review-tier capability gaps"},
+
+    "design":                {"class": "operation", "operation": "Experiment", "status": "partial", "note": "Phase C discriminating study; scientific content is authored (conditional)"},
+    "populate-observations": {"class": "operation", "operation": "Experiment", "status": "implemented", "note": "fill finding evidence slots from computed_outcomes"},
+    "fix-readiness":         {"class": "operation", "operation": "Experiment", "status": "implemented", "note": "pre-fill missing observable declarations"},
+
+    "reconcile-evidence":    {"class": "operation", "operation": "Evaluate", "status": "implemented", "note": "Phase A: classify each finding by provenance"},
+    "evaluate":              {"class": "operation", "operation": "Evaluate", "status": "implemented", "note": "Phase F: per-study hypothesis comparison + verdicts"},
+    "hypotheses":            {"class": "operation", "operation": "Evaluate", "status": "implemented", "note": "competing-hypotheses contest readout"},
+    "critique":              {"class": "operation", "operation": "Evaluate", "status": "implemented", "note": "surface where a verdict should be challenged"},
+    "set-verdict":           {"class": "operation", "operation": "Evaluate", "status": "implemented", "note": "author a canonical verdict (human)"},
+    "rigor-regime":          {"class": "operation", "operation": "Evaluate", "status": "implemented", "note": "classify a study lite vs full"},
+    "snapshot-validations":  {"class": "operation", "operation": "Evaluate", "status": "implemented", "note": "accept validation state; later drift flagged stale"},
+    "materialize-findings":  {"class": "operation", "operation": "Evaluate", "status": "implemented", "note": "write a finding skeleton for each graded arm"},
+
+    "suggest":               {"class": "operation", "operation": "Synthesize", "status": "partial", "note": "suggests new STUDIES; does not construct the successor QUESTION"},
+    "seed-study":            {"class": "operation", "operation": "Synthesize", "status": "implemented", "note": "author a run-ready child study"},
+    "refine-study":          {"class": "operation", "operation": "Synthesize", "status": "implemented", "note": "deepen an existing study from the engine's signals"},
+    "delta":                 {"class": "operation", "operation": "Synthesize", "status": "implemented", "note": "DiscoveryDelta: what this cycle established/qualified/gated"},
+    "upgrade-decision":      {"class": "operation", "operation": "Synthesize", "status": "implemented", "note": "model-upgrade gate on the verified-evidence ledger"},
+    "review-findings":       {"class": "operation", "operation": "Synthesize", "status": "partial", "note": "promotes verdict-flip FindingCandidates only; not the broader DiscoveryCandidate"},
+    "ingest-feedback":       {"class": "operation", "operation": "Synthesize", "status": "implemented", "note": "compile a reopening request; reopen + redirect scoped questions"},
+
+    "report":                {"class": "projection", "status": "implemented", "note": "render the workspace report"},
+    "linkage":               {"class": "projection", "status": "implemented", "note": "the workspace linkage graph"},
+    "profile":               {"class": "projection", "status": "implemented", "note": "profile the workspace"},
+    "render-figures":        {"class": "projection", "status": "implemented", "note": "render investigation figures"},
+    "viz":                   {"class": "diagnostic", "status": "implemented", "note": "review-tier figure edits (presentation)"},
+
+    "diagnose":              {"class": "diagnostic", "status": "implemented", "note": "classify the crank (bottleneck)"},
+    "lint":                  {"class": "diagnostic", "status": "implemented", "note": "report linter (presentation/integrity)"},
+    "band-provenance":       {"class": "diagnostic", "status": "implemented", "note": "list a study's acceptance bands"},
+    "provenance":            {"class": "diagnostic", "status": "implemented", "note": "print the executing engine identity"},
+    "benchmark":             {"class": "diagnostic", "status": "implemented", "note": "DE-13 ablation benchmark harness"},
+
+    "backfill-sim-names":    {"class": "maintenance", "status": "implemented", "note": "heal legacy runs_meta rows"},
+    "readout-migrate":       {"class": "maintenance", "status": "implemented", "note": "migrate a study's readout schema"},
+    "ecosystem-refresh":     {"class": "maintenance", "status": "implemented", "note": "cache the viva- ecosystem index"}
+  }
+}
