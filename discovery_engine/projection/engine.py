@@ -67,6 +67,10 @@ _PRIORITY = {
     # Proactive coverage gap (#2, exploratory / NON-blocking): a configured scientific
     # dimension no study probes yet — a question the investigation has not asked.
     "coverage_gap": 34,
+    # Regenerated scientific agenda (ADR-0002, NON-blocking): a question the engine
+    # CONSTRUCTED from a measured gap. The newest, least-vetted inquiry — ranked at the
+    # bottom of the exploratory tier so it never preempts a correctness repair or a run.
+    "regenerated_question": 33,
     # E1.1 missing-structure (NON-blocking, P1 notice-gaps): an ABSENCE the frontier would
     # otherwise never raise. Ranked below the correctness repairs (never closure-blocking).
     "question_only": 36,                 # a stated question but no hypotheses to test it
@@ -100,6 +104,7 @@ _OP = {
     "capability_gap": "build_process", "model_acquisition": "accept_model_acquisition",
     "pending_feedback": "reopen",        # apply the staged feedback and re-enter the loop
     "coverage_gap": "branch",            # propose a study to probe the uncovered dimension
+    "regenerated_question": "branch",    # a question Formulate'd from a gap → propose a study
     # E1.1 missing-structure: both hypothesis-structure absences are filled by the
     # hypothesize skill across the seam (never engine-executed; a Session·review act).
     "question_only": "hypothesize",
@@ -490,6 +495,14 @@ def frontier(cycle_result: dict, inv_spec: dict) -> list[dict]:
     from discovery_engine.projection.coverage import coverage_gap_items
     for target, why in coverage_gap_items(cycle_result, inv_spec):
         add("coverage_gap", target, why)
+
+    # Regenerated scientific agenda (ADR-0002): each OPEN question the cycle constructed from
+    # a measured gap surfaces as a NON-blocking, evidence-motivated item. op `branch` routes
+    # it to propose_study (same path as coverage_gap), so a question the engine asked becomes
+    # a study it can run. Deduped against resolutions by the question's content-addressed id.
+    for q in cycle_result.get("questions") or []:
+        if isinstance(q, dict) and q.get("status", "open") == "open" and q.get("id"):
+            add("regenerated_question", q["id"], q.get("question") or "regenerated question")
 
     # 12. E1.1 missing-structure rules: opportunities for what is ABSENT (a question with
     #     no hypotheses, a hypothesis with no predictions). The frontier otherwise reacts
