@@ -1,0 +1,71 @@
+{
+    "$schema": "http://json-schema.org/draft-07/schema#",
+    "$id": "https://vivarium-collective.org/schemas/question.schema.json",
+    "title": "Question",
+    "description": "A first-class scientific question constructed by the Formulate operator from a typed gap (ADR-0002 A4). It makes an unknown explicit — a target system, the estimand that would answer it, the criterion for calling it resolved, and the measured evidence that motivated it — so the engine can regenerate the next inquiry rather than only answer an authored one. Derived and content-addressed; it fabricates no mechanism or number. Strict at the top level: unknown fields are errors.",
+    "type": "object",
+    "additionalProperties": false,
+    "required": ["id", "question", "gap_type", "target_system", "status"],
+    "properties": {
+        "id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Content-addressed `q:<sha1[:12]>` on (gap_type, target_system, estimand), so the same gap re-derives the same question id."
+        },
+        "question": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The interrogative text, produced by the gap-type question-generation rule."
+        },
+        "gap_type": {
+            "type": "string",
+            "enum": [
+                "anomaly",
+                "indistinguishable_alternatives",
+                "missing_mechanism",
+                "supported_result",
+                "conflicting_evidence"
+            ],
+            "description": "Which of the review's §7 gap types produced this question."
+        },
+        "target_system": {
+            "type": "string",
+            "minLength": 1,
+            "description": "What the question is about: a study#observable, a claim id, or a named system."
+        },
+        "scope": {
+            "type": "string",
+            "description": "The conditions the question is posed within (media, regime, …); empty when unscoped."
+        },
+        "estimand": {
+            "type": "string",
+            "description": "What an answer would establish — the answer space, not a guessed value."
+        },
+        "resolution_criterion": {
+            "type": "string",
+            "description": "What counts as resolving the question (e.g. a within-band registered run, a held-out test)."
+        },
+        "uncertainty": {
+            "type": "string",
+            "description": "Qualitative statement of what is unknown; never a fabricated probability."
+        },
+        "motivating_evidence_refs": {
+            "type": "array",
+            "items": {"type": "string"},
+            "description": "Immutable references to the measured evidence that motivated the question (e.g. study#observable, run id, finding id)."
+        },
+        "source_gap": {
+            "type": "string",
+            "description": "The id of the gap (e.g. a Discrepancy `dc:…`) the question was formulated from, for traceability."
+        },
+        "priority": {
+            "type": "integer",
+            "description": "Agenda priority (re-rankable downstream); not a scientific claim."
+        },
+        "status": {
+            "type": "string",
+            "enum": ["open", "answered", "deferred"],
+            "description": "Where the question stands on the scientific agenda."
+        }
+    }
+}
