@@ -1,6 +1,6 @@
 # ADR-0002 — Reframe the engine around six scientific operations and a transition contract
 
-**Status:** proposed (needs maintainer approval)
+**Status:** accepted (2026-12-23) — direction approved; A1/A2 landed (this PR), A4/A5 in #340, A3 + A4-wiring next.
 
 **Context:** The Dec-2026 *Architecture, Terminology & Roadmap* review argues the engine has
 a strong foundation but an **unbalanced cycle**: it can advance an investigation extensively
