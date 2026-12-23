@@ -1,0 +1,205 @@
+"""Formulate — the operator that turns a gap into a first-class Question (ADR-0002 A4).
+
+The architecture inventory found the engine's largest structural hole: of the operation-
+bearing CLI verbs, **zero realize Question** — the engine detects gaps but cannot *construct*
+a question from one. `formulate_question` closes that. It is the deterministic, AI-free
+operator at the heart of the regeneration loop: given a typed gap it emits a Question with
+the review's §7 structure (target system, estimand, resolution criterion, motivating
+evidence), applying one question-generation rule per gap type.
+
+A gap is either a :mod:`discovery_engine.phases.discrepancy` Discrepancy (the measured
+surprise — anomaly / model_disagreement / coverage_gap) or an assessment-derived gap that
+names its own ``gap_type`` (a supported result inviting generalization, or conflicting
+evidence demanding a change of conditions). The five gap types are exactly the review's §7
+set.
+
+Honesty rules, non-negotiable and mirrored from the generation seam: it fabricates no
+mechanism and no number (it only *refers* to the measured values the gap already carries),
+an unrecognised gap type yields ``None`` rather than a guessed question, and a
+non-redundancy guard drops a question already open on the agenda. Pure; same gap -> same
+content-addressed id.
+"""
+from __future__ import annotations
+
+import hashlib
+
+#: The five review §7 gap types, each with a question-generation rule below.
+GAP_TYPES = (
+    "anomaly",
+    "indistinguishable_alternatives",
+    "missing_mechanism",
+    "supported_result",
+    "conflicting_evidence",
+)
+
+#: Discrepancy kinds (the measured-surprise gaps) map onto three of the gap types.
+_FROM_DISCREPANCY_KIND = {
+    "anomaly": "anomaly",
+    "model_disagreement": "indistinguishable_alternatives",
+    "coverage_gap": "missing_mechanism",
+}
+
+#: Default agenda priority per gap type (re-rankable downstream; not a scientific claim).
+_PRIORITY = {
+    "anomaly": 48,
+    "indistinguishable_alternatives": 50,
+    "missing_mechanism": 43,
+    "supported_result": 40,
+    "conflicting_evidence": 50,
+}
+
+
+def _norm(text: str) -> str:
+    """Normalise question text for the non-redundancy guard."""
+    return " ".join(str(text or "").lower().split())
+
+
+def _gap_type(gap: dict) -> str | None:
+    """Resolve a gap's type: an explicit ``gap_type``, else a Discrepancy ``kind``."""
+    gt = gap.get("gap_type")
+    if gt in GAP_TYPES:
+        return gt
+    if gt is not None:
+        return None  # a named-but-unknown type is never guessed
+    return _FROM_DISCREPANCY_KIND.get(gap.get("kind"))
+
+
+def _compose(gap_type: str, gap: dict) -> dict:
+    """The per-gap-type question-generation rule (review §7). Returns the text + the
+    estimand / resolution-criterion that scope what would answer it. References the gap's
+    own measured values; invents none."""
+    obs = str(gap.get("observable") or "").strip()
+    observed = gap.get("observed")
+    claim = str(gap.get("claim") or "").strip()
+    scope = str(gap.get("scope") or "").strip()
+    where = obs or str(gap.get("target_system") or "the target")
+
+    if gap_type == "anomaly":
+        at = f" = {observed}" if observed is not None else ""
+        return {
+            "question": f"What mechanism or assumption explains the observed {where}{at} "
+                        f"that no live hypothesis predicts?",
+            "estimand": "a mechanism/assumption that reproduces the observed value within tolerance",
+            "resolution_criterion": "a model arm whose prediction matches the observed value on a registered run",
+        }
+    if gap_type == "indistinguishable_alternatives":
+        return {
+            "question": f"Which feasible observation would distinguish the competing model arms on {where}?",
+            "estimand": "an observation whose predicted bands are disjoint across the arms",
+            "resolution_criterion": "a run on the distinguishing observation that separates the arms",
+        }
+    if gap_type == "missing_mechanism":
+        return {
+            "question": f"Which component or activity realizes the required causal role for {where}?",
+            "estimand": "a component/activity that certifies (not merely suggests) the required role",
+            "resolution_criterion": "a composed model that certifies the role under its coverage gates",
+        }
+    if gap_type == "supported_result":
+        subject = f"the supported claim ({claim})" if claim else f"the supported result on {where}"
+        beyond = f" beyond {scope}" if scope else ""
+        return {
+            "question": f"Does {subject} generalize{beyond} — and under what boundary conditions?",
+            "estimand": "the claim's truth on conditions outside its established scope",
+            "resolution_criterion": "a held-out test of the claim outside its original scope",
+        }
+    if gap_type == "conflicting_evidence":
+        return {
+            "question": f"Must the conditions, measurements, or model families change to "
+                        f"resolve the conflicting evidence on {where}?",
+            "estimand": "the change in conditions/measurement/model family that removes the contradiction",
+            "resolution_criterion": "a reconciled evidence ledger with no remaining contradiction",
+        }
+    raise AssertionError(f"unreachable gap_type {gap_type!r}")  # pragma: no cover
+
+
+def _question_id(gap_type: str, target: str, estimand: str) -> str:
+    h = hashlib.sha1(f"{gap_type}|{target}|{estimand}".encode()).hexdigest()[:12]
+    return f"q:{h}"
+
+
+def validate_question(q: dict) -> dict:
+    """Raise ``ValueError`` unless ``q`` satisfies the Question contract; else return it."""
+    if not isinstance(q, dict):
+        raise ValueError("question must be a mapping")
+    for key in ("id", "question", "target_system"):
+        if not str(q.get(key) or "").strip():
+            raise ValueError(f"question needs a non-empty {key!r}")
+    if q.get("gap_type") not in GAP_TYPES:
+        raise ValueError(f"question gap_type must be one of {GAP_TYPES}, got {q.get('gap_type')!r}")
+    if q.get("status") not in ("open", "answered", "deferred"):
+        raise ValueError(f"question status must be open/answered/deferred, got {q.get('status')!r}")
+    return q
+
+
+def formulate_question(gap: dict, *, existing_questions: list | None = None) -> dict | None:
+    """Construct a typed Question from one gap, or ``None``.
+
+    Returns ``None`` when the gap type is unrecognised (no fabrication) or when the resulting
+    question is already open (the non-redundancy guard). ``existing_questions`` may hold
+    Question dicts, ``decisions_needed`` entries (``{"question": ...}``), or plain strings.
+    """
+    if not isinstance(gap, dict):
+        return None
+    gap_type = _gap_type(gap)
+    if gap_type is None:
+        return None
+
+    composed = _compose(gap_type, gap)
+    target = str(gap.get("target_system") or gap.get("source_evidence_ref")
+                 or (f"{gap.get('study')}#{gap.get('observable')}"
+                     if gap.get("study") and gap.get("observable") else "") or "").strip()
+    refs: list[str] = []
+    for ref in (gap.get("source_evidence_ref"),):
+        if ref and str(ref) not in refs:
+            refs.append(str(ref))
+
+    q = {
+        "id": _question_id(gap_type, target, composed["estimand"]),
+        "question": composed["question"],
+        "gap_type": gap_type,
+        "target_system": target,
+        "scope": str(gap.get("scope") or ""),
+        "estimand": composed["estimand"],
+        "resolution_criterion": composed["resolution_criterion"],
+        "uncertainty": str(gap.get("uncertainty") or ""),
+        "motivating_evidence_refs": refs,
+        "source_gap": str(gap.get("id") or ""),
+        "priority": int(gap.get("priority") or _PRIORITY[gap_type]),
+        "status": "open",
+    }
+
+    if existing_questions:
+        seen = {_norm(_text_of(e)) for e in existing_questions}
+        seen.discard("")
+        if _norm(q["question"]) in seen:
+            return None
+    return q
+
+
+def _text_of(entry) -> str:
+    if isinstance(entry, str):
+        return entry
+    if isinstance(entry, dict):
+        return entry.get("question") or ""
+    return ""
+
+
+def formulate_questions(gaps: list, *, existing_questions: list | None = None) -> list:
+    """Formulate a de-duplicated batch of Questions from several gaps.
+
+    Drops unrecognised gaps, questions already in ``existing_questions``, and duplicates
+    within the batch (by content-addressed id and by normalised text)."""
+    out: list[dict] = []
+    seen_ids: set[str] = set()
+    seen_text = {_norm(_text_of(e)) for e in (existing_questions or [])}
+    seen_text.discard("")
+    for gap in gaps or []:
+        q = formulate_question(gap, existing_questions=existing_questions)
+        if q is None:
+            continue
+        if q["id"] in seen_ids or _norm(q["question"]) in seen_text:
+            continue
+        out.append(q)
+        seen_ids.add(q["id"])
+        seen_text.add(_norm(q["question"]))
+    return out
