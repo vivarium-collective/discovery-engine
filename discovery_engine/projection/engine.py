@@ -127,6 +127,53 @@ _OP = {
 _CALL_KIND = {"narrative_gap": "narrative_gap", "decision": "open_decision",
               "divergence": "divergence", "open_question": "open_question"}
 
+# The four frontier QUEUES (ADR-0002 A7, review §9). The single action frontier conflates
+# four different kinds of "open item"; naming them as distinct queues keeps the reading
+# honest — above all it separates what the investigation must DISCHARGE to be scientifically
+# resolved (obligations) from advisory health checks (diagnostics), so a figure defect or a
+# reproducibility note never reads as a reason the science is unsettled. Every frontier kind
+# belongs to exactly one queue; `test_frontier_queues` fails if a kind is unclassified, the
+# same drift gate A2 applies to the crosswalk. Grouping only — closure is unchanged (the
+# review's "narrative_gap is workflow-completion, not a scientific blocker" is a separate,
+# closure-touching step, deliberately not taken here).
+FRONTIER_QUEUES = ("scientific_agenda", "obligations", "diagnostics", "action_frontier")
+_QUEUE = {
+    # Scientific agenda — the forward questions the investigation should pursue.
+    "regenerated_question": "scientific_agenda",
+    "open_question": "scientific_agenda",
+    "coverage_gap": "scientific_agenda",
+    # Obligations — commitments that must be discharged for scientific resolution / closure.
+    "unaddressed_criterion": "obligations",
+    "open_challenge": "obligations",
+    "narrative_gap": "obligations",
+    "pending_gate": "obligations",
+    # Diagnostics — advisory health/quality signals that never gate resolution.
+    "stale_validation": "diagnostics",
+    "validation_finding": "diagnostics",
+    "divergence": "diagnostics",
+    "verdict_overreach": "diagnostics",
+    "reproducibility_gap": "diagnostics",
+    "model_disagreement": "diagnostics",
+    "anomaly": "diagnostics",
+    "viz_broken": "diagnostics", "viz_missing": "diagnostics", "viz_stale": "diagnostics",
+    "viz_proposed": "diagnostics", "viz_misplaced": "diagnostics",
+    "viz_duplicated": "diagnostics", "viz_untied": "diagnostics",
+    # Action frontier — concrete dispatchable moves, proposals, and structural fixes.
+    "open_decision": "action_frontier",
+    "pending_feedback": "action_frontier",
+    "revision_proposed": "action_frontier",
+    "proposed_study": "action_frontier",
+    "study_edge_proposed": "action_frontier",
+    "capability_gap": "action_frontier",
+    "model_acquisition": "action_frontier",
+    "readiness_missing_declarations": "action_frontier",
+    "arms_need_author": "action_frontier",
+    "graded_run_without_finding": "action_frontier",
+    "question_only": "action_frontier",
+    "hypotheses_without_predictions": "action_frontier",
+    "discriminable_without_study": "action_frontier",
+}
+
 # The RFC-0005 op -> the 6 public discovery-cycle stages (cycle-spec.json spine). Every
 # frontier item carries its `stage`, so each consumer (the workbench cycle-panel ring, the
 # cycle map) groups by the SAME 6 stages with no re-derived kind->stage map to drift from.
@@ -514,6 +561,21 @@ def frontier(cycle_result: dict, inv_spec: dict) -> list[dict]:
 
     items.sort(key=lambda x: (-x["priority"], str(x["kind"]), str(x["target"])))
     return items
+
+
+def frontier_queues(cycle_result: dict, inv_spec: dict, *,
+                    _frontier: list[dict] | None = None) -> dict:
+    """The frontier split into the four review §9 queues (ADR-0002 A7): ``scientific_agenda``,
+    ``obligations``, ``diagnostics``, ``action_frontier``. Each is the priority-sorted subset
+    of :func:`frontier` whose kind maps to that queue (:data:`_QUEUE`). A pure regrouping of
+    the existing items — it adds nothing and drops nothing: the four lists partition the
+    frontier. ``_frontier`` is the usual fast-path (an already-computed ``frontier`` for this
+    ``(cycle_result, inv_spec)``)."""
+    f = _frontier if _frontier is not None else frontier(cycle_result, inv_spec)
+    queues: dict = {q: [] for q in FRONTIER_QUEUES}
+    for it in f:
+        queues[_QUEUE.get(it["kind"], "action_frontier")].append(it)
+    return queues
 
 
 def next_action(cycle_result: dict, inv_spec: dict, *,
