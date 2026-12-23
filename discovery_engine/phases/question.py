@@ -184,6 +184,29 @@ def _text_of(entry) -> str:
     return ""
 
 
+def authored_questions(inv_spec: dict) -> list:
+    """The questions a human has already put on the agenda — the investigation's top-level
+    ``question`` plus each ``executive.decisions_needed`` entry (dict or string). These are
+    what the non-redundancy guard dedupes a regenerated question against."""
+    out: list = []
+    if not isinstance(inv_spec, dict):
+        return out
+    if inv_spec.get("question"):
+        out.append(str(inv_spec["question"]))
+    ex = inv_spec.get("executive") or {}
+    for d in ex.get("decisions_needed") or []:
+        out.append(d)
+    return out
+
+
+def questions_from_cycle(discrepancies: list | None, inv_spec: dict | None) -> list:
+    """The live wiring of the Formulate operator: the successor Questions a cycle's measured
+    gaps imply, deduped against what is already authored. Pure; ``run_cycle`` attaches the
+    result as ``bundle["questions"]``."""
+    return formulate_questions(discrepancies or [],
+                               existing_questions=authored_questions(inv_spec or {}))
+
+
 def formulate_questions(gaps: list, *, existing_questions: list | None = None) -> list:
     """Formulate a de-duplicated batch of Questions from several gaps.
 
