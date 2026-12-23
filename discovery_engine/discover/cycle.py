@@ -419,6 +419,10 @@ def build_cycle_state(result: dict, inv_spec: dict, *, model_versions: list | No
     _cs = closure_states_from_cycle(clo, inv_spec, studies=studies, evidence_state=evidence_state)
     state["closure_states"] = _cs["states"]
     state["closure_reasons"] = _cs["reasons"]
+    # The regenerated scientific agenda (ADR-0002 A4/A7): the open questions the cycle's
+    # measured gaps imply, persisted as a derive-first cache separate from the action frontier.
+    from discovery_engine.phases.question import scientific_agenda_from_result
+    state["scientific_agenda"] = scientific_agenda_from_result(result)
     vrecs = [r for r in recs if r.get("type") == "visual" and r.get("scope") == "figure"]
     if vrecs:
         crit = lambda r: (r.get("criteria") or [None])[0]  # noqa: E731

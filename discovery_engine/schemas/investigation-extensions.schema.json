@@ -177,7 +177,23 @@
           }
         },
         "evaluation_snapshot": {"type": "object"},
-        "model_versions": {"type": "array", "items": {"type": "string"}}
+        "model_versions": {"type": "array", "items": {"type": "string"}},
+        "scientific_agenda": {
+          "type": "array",
+          "description": "Derive-first cache of the open questions the cycle's measured gaps imply (ADR-0002). Recomputed each cycle; separate from the action frontier.",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {"type": "string"},
+              "question": {"type": "string"},
+              "gap_type": {"type": "string"},
+              "target_system": {"type": "string"},
+              "motivating_evidence_refs": {"type": "array", "items": {"type": "string"}},
+              "priority": {"type": "integer"},
+              "status": {"type": "string"}
+            }
+          }
+        }
       }
     },
     "discovery": {
