@@ -193,6 +193,16 @@
               "status": {"type": "string"}
             }
           }
+        },
+        "frontier_queues": {
+          "type": "object",
+          "description": "Counts of the action frontier split into the four review \u00a79 queues (ADR-0002 A7): scientific_agenda, obligations, diagnostics, action_frontier. Derived from the frontier each cycle; keeps obligations distinct from advisory diagnostics.",
+          "properties": {
+            "scientific_agenda": {"type": "integer"},
+            "obligations": {"type": "integer"},
+            "diagnostics": {"type": "integer"},
+            "action_frontier": {"type": "integer"}
+          }
         }
       }
     },

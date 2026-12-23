@@ -423,6 +423,14 @@ def build_cycle_state(result: dict, inv_spec: dict, *, model_versions: list | No
     # measured gaps imply, persisted as a derive-first cache separate from the action frontier.
     from discovery_engine.phases.question import scientific_agenda_from_result
     state["scientific_agenda"] = scientific_agenda_from_result(result)
+    # The four frontier queues (ADR-0002 A7, review §9): the frontier split by what each item
+    # IS — a question to pursue (scientific_agenda), a commitment to discharge (obligations),
+    # an advisory health check (diagnostics), or a dispatchable move (action_frontier). Counts
+    # only; the items themselves stay on the frontier. Keeps obligations distinct from advisory
+    # diagnostics in every reading of the cycle.
+    state["frontier_queues"] = {
+        q: len(items) for q, items in
+        de.frontier_queues(result, inv_spec, _frontier=frontier).items()}
     vrecs = [r for r in recs if r.get("type") == "visual" and r.get("scope") == "figure"]
     if vrecs:
         crit = lambda r: (r.get("criteria") or [None])[0]  # noqa: E731
