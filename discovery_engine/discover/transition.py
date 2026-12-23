@@ -200,3 +200,49 @@ def commit_transition(ledger: CommitLedger, request: TransitionRequest, execute_
         detail=result.detail,
     )
     return ledger.record(commit)
+
+
+# --- the sim-run effect-receipt contract on the live campaign path (A3.2) ----------
+#
+# A simulation run is the one external effect a YAML rollback cannot undo. The campaign
+# records each run it performs here, keyed version-sensitively on (target, model_version),
+# so a resume can skip a study whose current model version's effect is already on record —
+# while a study at a NEW model version (a revision) is never skipped.
+
+def run_action_id(target: str, model_version: str | None) -> str:
+    """The effect-receipt key for running ``target`` at ``model_version``. Keyed on those two
+    ALONE — not the state version — so the receipt is findable across cycles and resumes
+    (an effect is "did this sim at this model version run?", independent of when). The model
+    version IS in the key, so a revised study (new version) is a distinct, un-skipped action."""
+    return "tx:" + _hash("run", target, model_version or "")
+
+
+def record_run_effect(ledger: CommitLedger, target: str, model_version: str | None,
+                      run_ids, *, state_version: str = "", actor: str = "engine",
+                      status: str = "completed") -> CommitRecord:
+    """Record one sim run's external effect as a durable, keyed CommitRecord. Idempotent: if
+    the effect is already on record for this (target, model_version), the prior record stands."""
+    aid = run_action_id(target, model_version)
+    if ledger.effect_already_performed(aid):
+        return CommitRecord.from_row(ledger.get(aid))
+    ids = [r for r in (run_ids or []) if r]
+    return ledger.record(CommitRecord(
+        action_id=aid, operation="run", status=status, target=target,
+        input_hash=_hash("run", target, model_version or ""),
+        expected_state_version=state_version, actor=actor, authorization="autonomous",
+        rationale="simulation",
+        effect_receipts=[{"kind": "simulation", "ref": rid} for rid in ids],
+        artifacts=list(ids)))
+
+
+def already_run_targets(ledger: CommitLedger,
+                        study_model_versions: dict) -> set:
+    """Targets safe to skip on a resume: those whose EVERY currently-bound model version has an
+    effect receipt on record. A study with any bound version lacking a receipt — or none bound
+    — is never skipped, so no un-run work is ever dropped (the A3.2 safety invariant)."""
+    skip = set()
+    for target, mvs in (study_model_versions or {}).items():
+        mvs = [m for m in (mvs or []) if m]
+        if mvs and all(ledger.effect_already_performed(run_action_id(target, mv)) for mv in mvs):
+            skip.add(target)
+    return skip
