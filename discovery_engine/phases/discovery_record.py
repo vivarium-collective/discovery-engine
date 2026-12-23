@@ -159,6 +159,8 @@ def assess_finding_candidate(candidate: dict, existing_discoveries=None, *,
     flip to the same verdict; otherwise ``established`` (supported) / ``overturned``
     (contested) → promote. ``significance`` and ``external_validity`` are deterministic
     placeholders a human or the DiscoveryAgent can sharpen before promotion."""
+    if candidate.get("change_kind") == "hypothesis_discriminated":
+        return _assess_discrimination(candidate, existing_discoveries, reviewer=reviewer, at=at)
     study, to_v = candidate.get("study"), candidate.get("to_verdict")
     already = any(isinstance(d, dict) and d.get("study") == study and d.get("to_verdict") == to_v
                   for d in (existing_discoveries or []))
@@ -178,10 +180,69 @@ def assess_finding_candidate(candidate: dict, existing_discoveries=None, *,
     }
 
 
+def _discrimination_discovery_id(study: str, after_favored: str, fingerprint: str | None) -> str:
+    h = hashlib.sha1(f"{study}|hypothesis_discriminated|{after_favored}|{fingerprint or ''}"
+                     .encode()).hexdigest()[:12]
+    return f"disc:{study}:{h}"
+
+
+def _assess_discrimination(candidate: dict, existing_discoveries=None, *,
+                           reviewer: str = "engine", at: str | None = None) -> dict:
+    """A deterministic first-pass assessment for a ``hypothesis_discriminated`` candidate.
+    Novelty is ``redundant`` (→ hold) when a Discovery already records this study's
+    discrimination to the same favored hypothesis; otherwise ``discriminated`` → promote. The
+    judgment is explicitly a scoped preference, never a proof-of-mechanism."""
+    study = candidate.get("study")
+    after = ((candidate.get("change") or {}).get("after") or {}).get("favored")
+    already = any(isinstance(d, dict) and d.get("study") == study
+                  and d.get("change_kind") == "hypothesis_discriminated"
+                  and ((d.get("change") or {}).get("after") or {}).get("favored") == after
+                  for d in (existing_discoveries or []))
+    if already:
+        novelty, decision, why = (_NOVELTY_REDUNDANT, "hold",
+                                  "a Discovery already records this hypothesis discrimination")
+    else:
+        novelty, decision, why = ("discriminated", "promote",
+                                  "competing hypotheses distinguished on new comparable evidence")
+    return {
+        "novelty": novelty,
+        "significance": "hypothesis-discriminated",
+        "external_validity": "single-investigation",
+        "review_decision": decision,
+        "reviewed_by": reviewer,
+        "rationale": why,
+        "at": at or _now(),
+    }
+
+
+def _promote_discrimination(candidate: dict, assessment: dict, *, at: str | None = None) -> dict:
+    study = candidate["study"]
+    after = ((candidate.get("change") or {}).get("after") or {}).get("favored")
+    return {
+        "id": _discrimination_discovery_id(study, str(after), candidate.get("fingerprint")),
+        "study": study,
+        "change_kind": "hypothesis_discriminated",
+        "scope": candidate.get("claim"),
+        "change": candidate.get("change"),
+        "hypothesis_refs": candidate.get("hypothesis_refs") or [],
+        "evidence_refs": candidate.get("evidence_refs") or [],
+        "basis": candidate.get("basis"),
+        "novelty": "competing hypotheses distinguished on new evidence (a scoped preference, not proof)",
+        "co_changes": candidate.get("co_changes") or [],
+        "fingerprint": candidate.get("fingerprint"),
+        "finding_candidate_id": candidate.get("id"),
+        "assessment": assessment,
+        "schema": "reviewed-0.6",
+        "at": at or _now(),
+    }
+
+
 def promote_finding_candidate(candidate: dict, assessment: dict, *, at: str | None = None) -> dict:
     """Build the Discovery a reviewed candidate promotion yields. Pure. The Discovery
     carries its ``assessment`` and links back to the ``finding_candidate_id`` it came
     from; its id is content-addressed (:func:`_discovery_id`) so re-promotion is idempotent."""
+    if candidate.get("change_kind") == "hypothesis_discriminated":
+        return _promote_discrimination(candidate, assessment, at=at)
     study, to_v = candidate["study"], candidate["to_verdict"]
     return {
         "id": _discovery_id(study, to_v, candidate.get("fingerprint")),
