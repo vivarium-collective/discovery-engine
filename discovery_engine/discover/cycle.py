@@ -563,7 +563,11 @@ def persist_cycle(inv_path: Path | str, inv_spec: dict, result: dict, *, studies
         # attaches a novelty/significance assessment; nothing mints a Discovery directly
         # from a flip.
         from discovery_engine.phases import evaluation as _evm
-        from discovery_engine.phases.discovery_record import detect_finding_candidates
+        # A8 (ADR-0002, review §10): detect every traceable knowledge change this cycle, not
+        # only a verdict flip — verified verdict flips (claim_revised, legacy path preserved)
+        # PLUS hypothesis discriminations (favored ambiguous→specific on new comparable
+        # evidence, never a re-grade). A discrimination is a knowledge change WITHOUT a flip.
+        from discovery_engine.phases.discovery_candidate import detect_discovery_candidates
         _new_snap = (on_disk["cycle_state"] or {}).get("evaluation_snapshot") or {}
         # A flip diffed against a snapshot computed under a different grader/resolver
         # *version* is a provenance artifact (method drift) — re-baseline, don't surface it.
@@ -574,7 +578,7 @@ def persist_cycle(inv_path: Path | str, inv_spec: dict, result: dict, *, studies
         _stale = _evm.snapshot_is_stale(_prev_snapshot, grader=_nv.get("grader"),
                                         resolver=_nv.get("resolver"),
                                         inputs_hash=_new_snap.get("inputs_hash"))
-        _cands = [] if _stale else detect_finding_candidates(_prev_snapshot, _new_snap, studies,
+        _cands = [] if _stale else detect_discovery_candidates(_prev_snapshot, _new_snap, studies,
                                     fingerprint=_new_snap.get("fingerprint"))
         if _cands:
             _have = [c for c in on_disk.get("finding_candidates") or [] if isinstance(c, dict)]
