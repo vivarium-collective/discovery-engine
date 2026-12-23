@@ -58,9 +58,9 @@ the stages, the functions, the skills, and the flow into investigations, studies
 \vspace{1.1em}
 {\large\color{ink}\textbf{Question \,$\rightarrow$\, Hypothesize \,$\rightarrow$\, Model \,$\rightarrow$\, Experiment \,$\rightarrow$\, Evaluate \,$\rightarrow$\, Synthesize}\par}
 \vspace{2.4cm}
-{\large discovery-engine \textbf{0.11.0} \; (\code{main})\par}
+{\large discovery-engine \textbf{0.9.10} \; (\code{main})\par}
 \vspace{0.4em}
-{\color{muted} 2026-12-01\par}
+{\color{muted} 2026-12-23\par}
 \vspace{2cm}
 {\color{muted}\small
 \begin{tabular}{@{}r@{\;\;}l@{}}
@@ -383,7 +383,7 @@ read ``met'' through a gate.
 \section{Field-level information flow --- what each stage reads and writes}
 
 The substrate above names the artifact classes; this table names the \emph{specific
-fields} each stage touches, verified against the 0.7.5 source. Reads/writes are split by
+fields} each stage touches, verified against the 0.9.10 source. Reads/writes are split by
 artifact: \textbf{inv} = \code{investigation.yaml}, \textbf{st} = \code{study.yaml},
 \textbf{db} = \code{runs.db}. A dash is ``nothing direct --- it arrives through the
 in-memory cycle bundle.'' Every write is atomic and comment-preserving; a derive-first
@@ -835,7 +835,7 @@ do not gate.
 \section{The headless surface --- the \code{discover} CLI}\label{sec:cli}
 
 The 0.4.1--0.5.0 increment moved the whole cycle behind one headless CLI
-(\code{python -m discovery\_engine.discover}, 43 verbs). The skills and the workbench both reach
+(\code{python -m discovery\_engine.discover}, 53 verbs). The skills and the workbench both reach
 the same logic; nothing requires a server. Grouped:
 
 \begin{center}\small
@@ -1020,7 +1020,7 @@ reopen.
 
 \vfill
 \begin{center}\footnotesize\color{muted}
-discovery-engine 0.9.0 \;$\cdot$\; derive-first \;$\cdot$\; one measured input \;$\cdot$\; one LLM seam \;$\cdot$\; the loop closes
+discovery-engine 0.9.10 \;$\cdot$\; derive-first \;$\cdot$\; one measured input \;$\cdot$\; one LLM seam \;$\cdot$\; the loop closes
 \end{center}
 
 \end{document}
