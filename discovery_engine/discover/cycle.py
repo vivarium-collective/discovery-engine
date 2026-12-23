@@ -2130,7 +2130,13 @@ def advance_cycle(ws_root: Path | str, inv_slug: str, *, autonomous: bool = Fals
     seen: set = set(skip_targets or ())   # targets the caller already tried this run (e.g. a
     seen_slugs: set = set()               # persistently-failing run the campaign won't re-attempt)
     gated_ops: set = set()      # (op, source) already gated: not retried, but they do not claim the study
-    _, inv0, st0 = load_cycle_inputs(ws_root, inv_slug)
+    inv_path0, inv0, st0 = load_cycle_inputs(ws_root, inv_slug)
+    # A3.3 (ADR-0002, review §14): the durable sim-run effect-receipt ledger. Each external
+    # run advance performs is recorded here, keyed (target, model_version), so a completed
+    # external effect is distinguishable from un-run work. Recording only — it changes no run
+    # or skip decision (the enforcement/orphan-reconciliation guard is a scoped follow-up).
+    from discovery_engine.discover.transition import CommitLedger, record_run_effect
+    _commit_ledger = CommitLedger(Path(inv_path0).parent / "commit_ledger.jsonl")
     before = de.closure(_cycle_with_evidence(ws_root, inv_slug, inv0, st0), inv0)["open_items"]
     # DE-10: before running, autonomously AUTHOR a discriminating study for any member that
     # carries a discriminable competing-hypothesis fork and has no discriminating child yet —
@@ -2174,6 +2180,22 @@ def advance_cycle(ws_root: Path | str, inv_slug: str, *, autonomous: bool = Fals
         if runs_used >= max_runs:
             break                                   # E2.3: run budget exhausted (arms counted)
         _, inv, studies = load_cycle_inputs(ws_root, inv_slug)
+        # (slug, arm) -> model_version id, so each run's effect receipt is keyed on the exact
+        # version run; a revised study (new version) is a distinct effect. Rebuilt per iteration
+        # since a landed run can change the bound versions. Best-effort — a miss keys on "".
+        _mv_by_arm: dict = {}
+        _mv_by_study: dict = {}
+        for _row in project_model_versions(studies):
+            for _b in _row.get("bound_to") or []:
+                _mv_by_arm[(_b.get("study"), _b.get("arm"))] = _row["id"]
+                _mv_by_study.setdefault(_b.get("study"), []).append(_row["id"])
+
+        def _mv_for(_slug, _arm):
+            mv = _mv_by_arm.get((_slug, _arm)) or _mv_by_arm.get((_slug, None))
+            if mv is None and len(_mv_by_study.get(_slug) or []) == 1:
+                mv = _mv_by_study[_slug][0]      # single-version study — unambiguous
+            return mv
+
         plan = de.execute_plan(_cycle_with_evidence(ws_root, inv_slug, inv, studies), inv)
         target = None
         target_slug = target_op = None
@@ -2248,6 +2270,18 @@ def advance_cycle(ws_root: Path | str, inv_slug: str, *, autonomous: bool = Fals
             _steps = next((a.get("steps") for a in (rec.get("arm_runs") or [])
                            if isinstance(a.get("steps"), int) and not isinstance(a.get("steps"), bool)), None)
             _post_run_sync(sdir, before_runs, steps=_steps)
+            # A3.3: record each executed arm's external effect (its run_id) as a durable,
+            # version-keyed receipt. Never crash an advance over bookkeeping.
+            try:
+                _effect_runs = (rec.get("arm_runs")
+                                or [{"arm": None, "run_id": rec.get("run_id"), "status": "executed"}])
+                for _ar in _effect_runs:
+                    if _ar.get("status") == "executed" and _ar.get("run_id"):
+                        record_run_effect(_commit_ledger, target,
+                                          _mv_for(target_slug, _ar.get("arm")),
+                                          [_ar["run_id"]])
+            except Exception:  # noqa: BLE001 — an effect receipt must never break the run
+                pass
         # E2.3: one `ran` entry per arm (baseline + each variant) — the per-arm
         # summary lines — counting each against the budget. A single-arm study keeps
         # exactly one entry (today's shape). A non-test op (no arm_runs) keeps its
