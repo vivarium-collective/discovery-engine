@@ -207,6 +207,24 @@ def questions_from_cycle(discrepancies: list | None, inv_spec: dict | None) -> l
                                existing_questions=authored_questions(inv_spec or {}))
 
 
+#: The slim fields carried onto the persisted scientific agenda (a derive-first cache).
+_AGENDA_FIELDS = ("id", "question", "gap_type", "target_system",
+                  "motivating_evidence_refs", "priority", "status")
+
+
+def scientific_agenda_from_result(result: dict) -> list:
+    """Slim the cycle's regenerated ``questions`` into the persisted scientific agenda.
+
+    A derive-first cache: recomputed each cycle from the current gaps, so a resolved gap's
+    question simply drops off. Keeps identity, the question text, its provenance and status;
+    drops the estimand/resolution detail the full projection recomputes on demand."""
+    out: list = []
+    for q in (result or {}).get("questions") or []:
+        if isinstance(q, dict):
+            out.append({k: q.get(k) for k in _AGENDA_FIELDS})
+    return out
+
+
 def formulate_questions(gaps: list, *, existing_questions: list | None = None) -> list:
     """Formulate a de-duplicated batch of Questions from several gaps.
 
