@@ -678,6 +678,12 @@ def _adjudicate_applied_proposal(prop: dict, child: dict | None,
         return None  # no decided discriminating test -> held, not resolved
     if decision is True:
         return "persists", f"{kind}: graded run fell outside the predicted band (gap reproduced)"
+    # Decided IN BAND. But a technical/sanity pass_if band is not a scientific contrast: an in-band
+    # pass of such a band is a TECHNICAL pass only, never a mechanistic resolution (Increment 1
+    # Step 3). Hold it as needing authored predictions rather than stamp it resolved.
+    from discovery_engine.phases.model_revision import scientific_contrast
+    if not scientific_contrast((prop.get("discriminating_test") or {}).get("pass_if")):
+        return None  # technical pass only — no mechanistic promotion
     return "resolved", f"{kind}: discriminating test passed — the observable entered the predicted band"
 
 

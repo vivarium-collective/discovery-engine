@@ -887,6 +887,7 @@ def apply_revision(ws_root: Path | str, inv_slug: str, proposal_id: str,
     carry ``origin`` and ``statement: null`` — the engine never writes prose."""
     from discovery_engine.discover.cycle import load_cycle_inputs
     from discovery_engine.phases import evaluation as _ev
+    from discovery_engine.phases import model_revision as _mr
     from discovery_engine.growth import refinement as _sr
     from discovery_engine.growth import seeding as _ss
     from discovery_engine.phases.model_architect import model_version, resolve_composite
@@ -956,9 +957,20 @@ def apply_revision(ws_root: Path | str, inv_slug: str, proposal_id: str,
 
     origin = {"kind": "revision", "ref": proposal_id}
     hyps: list[dict] = []
+    needs_predictions: dict | None = None
     band = test.get("pass_if")
     other = _complement_band(band)
-    if obs and isinstance(band, dict) and other:
+    # Synthesize the formalism-artifact / real-divergence rivals ONLY when the discriminating
+    # band is a genuine scientific contrast. A broad technical/sanity band (e.g. [0, 30]) is not a
+    # meaningful causal contrast; minting rivals from it fabricates a scientific question that was
+    # never posed. Instead record a `needs_predictions` design obligation and leave the revision
+    # actionable but scientifically unevaluated (Master Blueprint Increment 1, Step 3).
+    if obs and isinstance(band, dict) and not _mr.scientific_contrast(band):
+        needs_predictions = {"observable": obs,
+                             "reason": "discriminating test is a technical pass_if band, not a "
+                                       "scientific contrast — author competing predictions before "
+                                       "this revision can be scientifically evaluated"}
+    elif obs and isinstance(band, dict) and other:
         hyps = [
             {"id": f"h-{new_slug}-formalism-artifact", "study": new_slug,
              "statement": None, "predictions": [{"observable": obs, "expected": dict(band)}],
@@ -980,6 +992,8 @@ def apply_revision(ws_root: Path | str, inv_slug: str, proposal_id: str,
     mv = model_version(composite, params, parent_ids=[parent_mv] if parent_mv else [], origin=origin)
     invalidated = _ev.invalidate_dependents({"kind": "model", "id": parent_slug}, inv_spec, studies)
 
+    if needs_predictions:
+        child["needs_predictions"] = needs_predictions  # design obligation: no fabricated rivals
     path = _write_seeded_study(ws, inv_slug, new_slug, child)
 
     def _mut(doc):                       # round-trip in place (as review_revision does)
@@ -1010,7 +1024,7 @@ def apply_revision(ws_root: Path | str, inv_slug: str, proposal_id: str,
     update_yaml_atomic(inv_path, _mut)
     return {"status": "applied", "study_path": str(path), "study": new_slug,
             "model_version": mv["id"], "hypotheses": [h["id"] for h in hyps],
-            "invalidated": invalidated}
+            "needs_predictions": needs_predictions, "invalidated": invalidated}
 
 def relate(study_spec: dict, upstream: str, relation: str) -> dict:
     """Return a NEW study spec with the epistemic ``relation`` to ``upstream`` set.
