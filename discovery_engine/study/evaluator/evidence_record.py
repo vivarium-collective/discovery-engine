@@ -247,6 +247,43 @@ def required_arm_coverage(study: dict, required: list) -> list:
     return out
 
 
+def observation_evidence_parity(study: dict) -> list:
+    """Parity check (Master Blueprint Increment 2, Step 5): every per-arm Observation value must
+    equal the legacy EvidenceRecord observed value for the same ``(run, observable)``. Returns the
+    list of mismatches — empty when the measured spine and the legacy evidence path agree, as they
+    must. A regression guard: if a future change lets observation extraction diverge from evidence
+    extraction (range/threshold/time-dependent readouts included), this surfaces it. Pure."""
+    out: list = []
+    for run in (study or {}).get("runs") or []:
+        if not isinstance(run, dict):
+            continue
+        key = run.get("name") or run.get("run_id") or run.get("id")
+        obs_by = observations_for_run(study, run)
+        for ev in evidence_records_for_run(study, run).values():
+            observable = ev.get("observable")
+            ev_val = (ev.get("observed") or {}).get("value")
+            obs = obs_by.get(observable)
+            obs_val = obs.get("value") if obs else None
+            if obs is None or obs_val != ev_val:
+                out.append({"run": key, "observable": observable,
+                            "observation_value": obs_val, "evidence_value": ev_val})
+    return out
+
+
+def observations_available_to_evaluation(study: dict) -> dict:
+    """The graded measurements a study exposes to Evaluate, ``{arm: {observable: value}}``, derived
+    from the Observation spine (Increment 2 Step 5 acceptance: "graded formerly finding-less runs
+    available to evaluation"). A graded run contributes its measurements even with NO finding
+    skeleton, and a failed/missing measurement is simply absent — never a fabricated value. Pure."""
+    out: dict = {}
+    for arm, by_obs in observations_for_study(study).items():
+        vals = {obs: rec.get("value") for obs, rec in by_obs.items()
+                if rec.get("status") == OBS_OK and rec.get("value") is not None}
+        if vals:
+            out[arm] = vals
+    return out
+
+
 def evidence_records_for_study(study: dict) -> dict:
     """Derive ``{run_key: {test_name: EvidenceRecord}}`` across all of a study's runs. Pure."""
     out: dict = {}
