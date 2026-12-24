@@ -1,11 +1,12 @@
 """R4 — explicit closure states (§5).
 
-``engine.closure`` collapses "is the investigation settled?" into one boolean (no unmet criterion,
-no narrative gap, no open challenge). §5 replaces that single bit with five explicit states, so a
-reviewer sees *which* kind of done an investigation is — and the boolean remains a compatibility
-view:
+``engine.closure`` collapses "is the investigation scientifically settled?" into one boolean (no
+unmet criterion, no open challenge, content present). §5 replaces that single bit with five
+explicit states, so a reviewer sees *which* kind of done an investigation is — and the boolean
+remains a compatibility view. A narrative gap (A7) gates only ``workflow_complete``, never
+scientific resolution:
 
-  - ``workflow_complete``       — no open operational items (criteria met, gaps filled).
+  - ``workflow_complete``       — no open operational items (criteria met, narrative gaps filled).
   - ``evidence_sufficient``     — no claim rests on provisional-only evidence.
   - ``model_adequate``          — no claim fails its model-adequacy gate.
   - ``scientifically_resolved`` — no open challenge and no inadequate claim.

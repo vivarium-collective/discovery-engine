@@ -650,8 +650,8 @@ def _content_gaps(cycle_result: dict, inv_spec: dict) -> "tuple[list[str], list[
 
 def closure(cycle_result: dict, inv_spec: dict, *,
             _frontier: list[dict] | None = None) -> dict:
-    """Is the investigation settled? Closed iff no acceptance criterion is unmet, no
-    narrative gap is open, no challenge is unadjudicated, AND the investigation has
+    """Is the investigation scientifically settled? Closed iff no acceptance criterion is
+    unmet, no challenge is unadjudicated, AND the investigation has
     content (E0.2: ≥1 member study, ≥1 graded run, ≥1 evaluated non-``unresolved``
     claim, AND ≥1 pre-registered testable claim — a hypothesis or an acceptance
     criterion) — the machine-checkable form of the RFC-0005 closure condition. The
@@ -665,7 +665,12 @@ def closure(cycle_result: dict, inv_spec: dict, *,
     gaps = [i for i in f if i["kind"] == "narrative_gap"]
     challenges = [i for i in f if i["kind"] == "open_challenge"]
     missing_content, unresolved_members = _content_gaps(cycle_result, inv_spec)
-    frontier_clear = not unaddressed and not gaps and not challenges
+    # A7 (review §9): a narrative gap is a WORKFLOW-completion obligation (the write-up's
+    # missing link), not a scientific blocker. It still surfaces on the frontier (its count is
+    # reported in `open_gaps`, and it gates `workflow_complete`), but scientific resolution —
+    # this `closed` boolean, and `scientifically_resolved` — turns only on met criteria, no
+    # open challenge, and content. The two axes stay distinct: settled science ⊥ finished prose.
+    frontier_clear = not unaddressed and not challenges
     return {
         "closed": frontier_clear and not missing_content,
         "unaddressed_criteria": unaddressed,
