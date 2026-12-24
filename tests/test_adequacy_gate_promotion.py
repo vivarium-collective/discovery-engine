@@ -18,7 +18,7 @@ def _discs(disk):  # discoveries reconstructed from the container
 
 
 def _candidate(requires=None):
-    spec = {"claim": "a strong claim", "findings": [{"evidence": {"status": "verified"}}]}
+    spec = {"claim": "a strong claim", "findings": [{"id": "f1", "evidence": {"status": "verified"}}]}
     if requires is not None:
         spec["requires"] = requires
     c = build_finding_candidate("s", "unassessed", "supported", spec, fingerprint="fp")

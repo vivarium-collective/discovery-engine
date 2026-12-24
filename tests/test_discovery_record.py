@@ -177,7 +177,8 @@ def test_hitl_all_promotes_nothing_unapproved(tmp_path):
     from discovery_engine.discover.actions import review_findings
     from discovery_engine.discover._policy import AutonomyPolicy
     inv_path = tmp_path / "investigation.yaml"
-    cand = build_finding_candidate("s1", "unresolved", "supported", {"claim": "X"}, fingerprint="fp")
+    cand = build_finding_candidate("s1", "unresolved", "supported",
+                                   {"claim": "X", "findings": [{"id": "f1"}]}, fingerprint="fp")
     inv_path.write_text(yaml.safe_dump({"name": "inv", "finding_candidates": [cand]}), encoding="utf-8")
     rep = review_findings(inv_path, promote_all=True, policy=AutonomyPolicy())  # HITL, nothing approved
     assert rep["promoted"] == [] and len(rep["skipped"]) == 1
@@ -204,7 +205,9 @@ def test_detect_finding_candidates_mirrors_flip_detection():
 def test_assess_marks_novelty_and_decision():
     from discovery_engine.phases.discovery_record import (
         build_finding_candidate, assess_finding_candidate)
-    c = build_finding_candidate("s1", "unresolved", "supported", {"claim": "X"}, fingerprint="fp")
+    c = build_finding_candidate("s1", "unresolved", "supported",
+                                {"claim": "X", "findings": [{"id": "f1"}]}, fingerprint="fp")
+    assert c["evidence_refs"] == ["finding:f1"]
     assert assess_finding_candidate(c, [])["review_decision"] == "promote"
     dup = [{"study": "s1", "to_verdict": "supported"}]
     a = assess_finding_candidate(c, dup)
