@@ -606,20 +606,30 @@ def persist_cycle(inv_path: Path | str, inv_spec: dict, result: dict, *, studies
     _save_roundtrip(path, on_disk)
     return on_disk["cycle_state"]
 
+# Source kinds for which ABSENCE from the live model-disagreement map is itself a valid
+# resolution signal: the arms no longer disagree. The map holds ONLY these. Every OTHER source
+# kind (anomaly, contested) is never in it, so its absence is meaningless and must never resolve
+# a revision (Master Blueprint Increment 1: "never set resolved from the absence of a live flag").
+_LIVEMAP_SOURCE_KINDS = frozenset({None, "model_disagreement"})
+
+
 def _evaluate_applied_proposals(on_disk: dict, studies: dict, fingerprint: str | None) -> list[str]:
     """Close the feedback loop (decision §3.4/§4): move an ``applied`` proposal to ``evaluated``
-    ONLY once the discriminating disposition is DECIDED. Requires the child to have a code-graded
-    run (``computed_outcomes``), then:
+    ONLY once the discriminating disposition is DECIDED, dispatched by the SOURCE KIND (Master
+    Blueprint Increment 1 — safety patch). Requires the child to have a code-graded run
+    (``computed_outcomes``), then a source-kind-specific scientific predicate:
 
-    * ``resolved`` -- the source disagreement is no longer live (adjudicated / settled);
-    * ``persists`` -- the child's measured value (``evidence.observed``) lies OUTSIDE the
-      proposal's discriminating band, i.e. the new arm genuinely REPRODUCED the gap;
-    * otherwise (graded but the gap is not yet adjudicated and the result does not reproduce it)
-      the proposal stays ``applied`` and is re-evaluated on a later cycle -- a revision that
-      later succeeds is never terminally marked failed.
+    * ``model_disagreement`` (and legacy kind-less): ``resolved`` when its source ``(study,
+      observable)`` has left the live ``model_disagreement_map`` (the arms converged); else
+      ``persists`` if the child reproduced the gap, otherwise undecided.
+    * ``anomaly`` / ``contested``: these are **never** in the disagreement map, so absence from it
+      is NOT evidence of anything. ``resolved`` requires a POSITIVE decided discriminating test —
+      the observable ENTERED the predicted band — ``persists`` if it fell outside, and an undecided
+      run leaves the proposal ``applied`` (held, with a reason). It is never resolved from absence.
 
-    Writes ``evaluated: {cycle_fingerprint, outcome}``, ``status: evaluated`` and a history
-    event. Mutates ``on_disk``; returns evaluated ids."""
+    Writes ``evaluated: {cycle_fingerprint, outcome, reason}``, ``status: evaluated`` and a history
+    event. A revision that has not yet decided is never terminally marked failed. Mutates
+    ``on_disk``; returns evaluated ids."""
     from discovery_engine.phases import evaluation as _ev
     done: list[str] = []
     live = None
@@ -635,14 +645,11 @@ def _evaluate_applied_proposals(on_disk: dict, studies: dict, fingerprint: str |
         if live is None:
             live = [(r.get("study"), r.get("observable"))
                     for r in _ev.model_disagreement_map(on_disk, studies) if r.get("disagreement")]
-        src = p.get("source") or {}
-        if (src.get("study"), src.get("observable")) not in live:
-            outcome = "resolved"
-        elif _reproduces_gap(p, cspec):
-            outcome = "persists"
-        else:
-            continue  # undecided: awaiting adjudication
-        p["evaluated"] = {"cycle_fingerprint": fingerprint, "outcome": outcome}
+        adjudication = _adjudicate_applied_proposal(p, cspec, live)
+        if adjudication is None:
+            continue  # undecided: awaiting adjudication, stays applied (never resolved from absence)
+        outcome, reason = adjudication
+        p["evaluated"] = {"cycle_fingerprint": fingerprint, "outcome": outcome, "reason": reason}
         p["status"] = "evaluated"
         hist = p.get("history") if isinstance(p.get("history"), list) else []
         hist.append({"at": _dt.datetime.now(_dt.timezone.utc).isoformat(timespec="seconds"),
@@ -651,23 +658,54 @@ def _evaluate_applied_proposals(on_disk: dict, studies: dict, fingerprint: str |
         done.append(p.get("id"))
     return done
 
-def _reproduces_gap(prop: dict, child: dict | None) -> bool:
-    """True iff the child's discriminating finding has a numeric ``observed`` that falls outside
-    the proposal's ``discriminating_test.pass_if`` ``{low, high}`` band (the gap is reproduced).
-    False when anything is missing -- undecided is never read as failure."""
+
+def _adjudicate_applied_proposal(prop: dict, child: dict | None,
+                                 live: list) -> tuple[str, str] | None:
+    """The source-kind-specific resolution predicate (Increment 1 Step 2). Returns
+    ``(outcome, reason)`` or ``None`` when the disposition is still undecided. Pure."""
+    src = prop.get("source") or {}
+    kind = src.get("kind")
+    decision = _discriminating_decision(prop, child)  # None=undecided, True=outside band, False=inside
+    if kind in _LIVEMAP_SOURCE_KINDS:
+        if (src.get("study"), src.get("observable")) not in live:
+            return "resolved", "source no longer in the live model-disagreement map (arms converged)"
+        if decision is True:
+            return "persists", "arms still disagree and the graded run reproduced the gap"
+        return None  # still live, not reproduced -> undecided
+    # anomaly / contested: the disagreement map does not cover this kind. Require a POSITIVE
+    # decided discriminating test; NEVER resolve from the source's absence from that map.
+    if decision is None:
+        return None  # no decided discriminating test -> held, not resolved
+    if decision is True:
+        return "persists", f"{kind}: graded run fell outside the predicted band (gap reproduced)"
+    return "resolved", f"{kind}: discriminating test passed — the observable entered the predicted band"
+
+
+def _discriminating_decision(prop: dict, child: dict | None) -> bool | None:
+    """Decide the proposal's discriminating test against the child's graded finding.
+
+    Returns ``None`` when undecided (no numeric band, or no graded finding with a numeric
+    ``observed``), ``True`` when the observed value falls OUTSIDE the ``pass_if`` band (the gap is
+    reproduced), and ``False`` when it falls INSIDE (the predicted band was entered). Undecided is
+    never read as failure."""
     band = (prop.get("discriminating_test") or {}).get("pass_if")
     if not isinstance(band, dict):
-        return False
+        return None
     num = lambda v: isinstance(v, (int, float)) and not isinstance(v, bool)  # noqa: E731
     lo, hi = band.get("low"), band.get("high")
     if not (num(lo) or num(hi)):
-        return False
+        return None
     for f in (child or {}).get("findings") or []:
         ev_ = f.get("evidence") if isinstance(f, dict) else None
         if isinstance(ev_, dict) and ev_.get("from_test") and num(ev_.get("observed")):
             o = ev_["observed"]
-            return (num(lo) and o < lo) or (num(hi) and o > hi)
-    return False
+            return bool((num(lo) and o < lo) or (num(hi) and o > hi))
+    return None
+
+
+def _reproduces_gap(prop: dict, child: dict | None) -> bool:
+    """Back-compat shim: True iff the child's discriminating finding decides OUTSIDE the band."""
+    return _discriminating_decision(prop, child) is True
 
 def project_model_versions(studies: dict, existing: list | None = None) -> list[dict]:
     """Regenerable ``model_versions[]``: a projection of the bound arms. ``bound_to`` and
