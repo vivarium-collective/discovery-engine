@@ -106,6 +106,28 @@ HELD = "held"
 _NOVELTY_ESTABLISHED = "established"
 _NOVELTY_OVERTURNED = "overturned"
 _NOVELTY_REDUNDANT = "redundant"
+_NOVELTY_INADMISSIBLE = "inadmissible"
+
+
+def _promotion_defense(candidate: dict) -> str | None:
+    """Promotion defense (Master Blueprint Increment 1, Step 4): a verdict-flip candidate may be
+    stamped a verified Discovery only on admissible evidence. Returns a hold-reason, or ``None``
+    when the candidate is admissible. Conservatively HOLD rather than promote an uncertain one.
+
+    Guards, in order: (1) a verified validation status — a provisional/unverified candidate is never
+    promoted; (2) a valid scoped before/after delta — a real settled verdict that actually changed;
+    (3) nonempty admissible evidence refs. The real detector only emits verified-with-evidence
+    candidates (``_verdict_flips`` requires VERIFIED evidence), so this fires only on an uncertain
+    candidate arriving from an agent/external path — exactly where the defense is needed."""
+    if candidate.get("validation_status") != "verified":
+        return (f"evidence is {candidate.get('validation_status') or 'unverified'!r}, not verified — "
+                "held pending a verified comparable assessment")
+    to_v = candidate.get("to_verdict")
+    if to_v not in _DISCOVERY_VERDICTS or candidate.get("from_verdict") == to_v:
+        return "no valid before/after verdict delta — nothing settled changed"
+    if not (candidate.get("evidence_refs") or []):
+        return "no admissible evidence refs — cannot stamp a verified discovery without evidence"
+    return None
 
 
 def _candidate_id(study: str, to_verdict: str, fingerprint: str | None) -> str:
@@ -161,6 +183,17 @@ def assess_finding_candidate(candidate: dict, existing_discoveries=None, *,
     placeholders a human or the DiscoveryAgent can sharpen before promotion."""
     if candidate.get("change_kind") == "hypothesis_discriminated":
         return _assess_discrimination(candidate, existing_discoveries, reviewer=reviewer, at=at)
+    inadmissible = _promotion_defense(candidate)
+    if inadmissible:
+        return {
+            "novelty": _NOVELTY_INADMISSIBLE,
+            "significance": "unverified",
+            "external_validity": "single-investigation",
+            "review_decision": "hold",
+            "reviewed_by": reviewer,
+            "rationale": inadmissible,
+            "at": at or _now(),
+        }
     study, to_v = candidate.get("study"), candidate.get("to_verdict")
     already = any(isinstance(d, dict) and d.get("study") == study and d.get("to_verdict") == to_v
                   for d in (existing_discoveries or []))
