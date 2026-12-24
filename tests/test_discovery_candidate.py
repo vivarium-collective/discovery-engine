@@ -159,8 +159,11 @@ def test_accepted_discrimination_nominates_a_successor_question() -> None:
                                                           promote_finding_candidate)
     disc = promote_finding_candidate(cand, assess_finding_candidate(cand, []))
     q = dc.successor_question_from_discovery(disc)
-    assert q is not None and q["gap_type"] == "discriminated_followup"
+    assert q is not None and q["gap_type"] == "supported_result"   # hardened: a real schema gap type
     assert q["target_system"] == "s1" and "H_A" in q["question"]
     assert q["source_discovery"] == disc["id"] and q["status"] == "open"
+    # the generated Question validates through the SAME schema as every other Question
+    from discovery_engine.phases.question import validate_question
+    assert validate_question(q) is q
     # a claim_revised discovery has no discrimination successor
     assert dc.successor_question_from_discovery({"change_kind": "claim_revised"}) is None

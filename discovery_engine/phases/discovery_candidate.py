@@ -195,36 +195,72 @@ def detect_discovery_candidates(prev_snapshot: dict | None, new_snapshot: dict |
     return claim_revised + discriminated
 
 
+def successor_admissibility(discovery: dict) -> tuple[bool, str]:
+    """Whether an accepted knowledge change may nominate a successor Question (Master Blueprint
+    Increment 3, Step 4: harden A8). A candidate is admissible ONLY for a subject-scoped evidence
+    change with a valid prior/current comparable pair — never for a cosmetic or source-less edit.
+    Returns ``(ok, reason)``; ``reason`` names the inadmissibility. Pure."""
+    d = discovery or {}
+    if d.get("change_kind") != "hypothesis_discriminated":
+        return False, f"change_kind {d.get('change_kind')!r} has no defined successor"
+    # an accepted change only: a present validation_status must be verified (absent ⇒ the ledger
+    # filter already admitted it — don't re-reject on a missing field).
+    if d.get("validation_status") not in (None, "verified"):
+        return False, f"validation_status {d.get('validation_status')!r} is not verified"
+    # the change must rest on admitted NEW comparable evidence — never a reassessment (an absent
+    # basis ⇒ the discrimination_guard already admitted it; don't re-reject on a missing field).
+    if d.get("basis") not in (None, "new_observation"):
+        return False, f"basis {d.get('basis')!r} is not an admitted new-observation discrimination"
+    subject = d.get("subject") or d.get("study")
+    if not subject:
+        return False, "no subject (study) to scope the successor to"
+    change = d.get("change") or {}
+    before = (change.get("before") or {}).get("favored")
+    after = (change.get("after") or {}).get("favored")
+    if not after or after == before:
+        return False, "no real prior→current discrimination (after absent or unchanged)"
+    return True, ""
+
+
 def successor_question_from_discovery(discovery: dict) -> dict | None:
     """Expose an ACCEPTED knowledge change to the next scientific operation (the A8
-    definition-of-done handoff; review Fig. 1 — Synthesize feeds Question). A promoted
-    ``hypothesis_discriminated`` discovery nominates a typed successor question: the favored
+    definition-of-done handoff; review Fig. 1 — Synthesize feeds Question), HARDENED (Increment 3,
+    Step 4). A ``hypothesis_discriminated`` discovery nominates a successor question — the favored
     hypothesis is a scoped preference, so the engine asks whether it fully accounts for the
-    observations or a residual remains. Pure; returns a question in the A4 agenda shape, or
-    ``None`` for a change kind with no defined successor yet.
-
-    This demonstrates the traceable handoff (accepted change -> next question). Wiring it into
-    live agenda regeneration is deliberate follow-up — the contract is what A8 must establish.
-    """
-    if (discovery or {}).get("change_kind") != "hypothesis_discriminated":
+    observations or a residual remains — but ONLY when :func:`successor_admissibility` passes
+    (a subject-scoped evidence change with a valid comparable prior/current pair). The generated
+    Question is typed as a real ``supported_result`` gap (not an ad-hoc kind) and is validated
+    through the SAME schema as every other Question (:func:`question.validate_question`); an
+    unvalidatable or inadmissible successor yields ``None``, never a malformed agenda item. Pure."""
+    ok, _why = successor_admissibility(discovery)
+    if not ok:
         return None
-    study = discovery.get("study")
+    study = discovery.get("subject") or discovery.get("study")
     favored = ((discovery.get("change") or {}).get("after") or {}).get("favored")
-    if not study or not favored:
-        return None
     text = (f"Does {favored} fully account for the observations in {study}, "
             f"or does a residual remain under stronger conditions?")
     qid = "q:" + hashlib.sha1(f"discriminated|{study}|{favored}".encode()).hexdigest()[:12]
-    return {
+    q = {
         "id": qid,
         "question": text,
-        "gap_type": "discriminated_followup",
-        "target_system": study,
+        "gap_type": "supported_result",          # a real schema gap type — favoring is scoped support
+        "target_system": str(study),
+        "scope": str(discovery.get("scope") or ""),
+        "estimand": "whether the favored hypothesis fully accounts for the observations, "
+                    "or a residual remains beyond its established scope",
+        "resolution_criterion": "a registered test under stronger/boundary conditions that "
+                                "closes the residual or exposes one",
         "motivating_evidence_refs": list(discovery.get("evidence_refs") or []),
         "source_discovery": discovery.get("id"),
         "priority": 33,
         "status": "open",
     }
+    # Validate the generated Question (and its carried source refs) through the same schema.
+    from discovery_engine.phases.question import validate_question
+    try:
+        return validate_question(q)
+    except ValueError:
+        return None
 
 
 def _link_co_changes(candidates: list[dict]) -> None:

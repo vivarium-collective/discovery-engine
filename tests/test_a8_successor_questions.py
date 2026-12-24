@@ -23,7 +23,8 @@ def test_accepted_discovery_yields_a_successor_question() -> None:
     qs = successor_questions_from_discoveries(_inv_with_discovery())
     assert len(qs) == 1
     q = qs[0]
-    assert q["gap_type"] == "discriminated_followup"
+    assert q["gap_type"] == "supported_result"       # a real schema gap type (hardened; validates)
+    assert q["source_discovery"] == "disc:s1:x"       # traceable to the accepted change
     assert q["target_system"] == "s1" and "H_A" in q["question"]
     assert q["status"] == "open" and q["motivating_evidence_refs"] == ["finding:f1"]
 
@@ -45,9 +46,8 @@ def test_all_regenerated_unions_gaps_and_discoveries() -> None:
     inv = _inv_with_discovery()
     gaps = [build_discrepancy("s1", "growth.rate", kind="anomaly", observed=0.95)]
     qs = all_regenerated_questions(gaps, inv)
-    kinds = {q["gap_type"] for q in qs}
-    assert "discriminated_followup" in kinds           # the discovery successor
-    assert any(k != "discriminated_followup" for k in kinds)  # the gap question too
+    assert any(q.get("source_discovery") for q in qs)           # the discovery successor
+    assert any(q["gap_type"] == "anomaly" for q in qs)          # the gap question too
     # no duplicate ids
     ids = [q["id"] for q in qs]
     assert len(ids) == len(set(ids))
