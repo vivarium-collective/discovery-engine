@@ -56,4 +56,5 @@ def test_run_cycle_attaches_a_questions_field() -> None:
     from discovery_engine.discover import cycle as cyc
     src = inspect.getsource(cyc)
     assert 'bundle["questions"]' in src, "run_cycle must attach bundle['questions']"
-    assert "questions_from_cycle" in src
+    # the questions come from the unioned regenerator (gap-Formulate + the A8 discovery handoff)
+    assert "all_regenerated_questions" in src
