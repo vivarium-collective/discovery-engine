@@ -70,12 +70,15 @@ def canonical_run_spec(request: dict, *, role: str | None = None) -> dict:
     norm = _norm_request(request, role=role)
     rep = _replicate_of(request)
     ref = (request or {}).get("prediction_ref")
-    return {
+    spec = {
         "spec_id": _spec_id(norm),
         **norm,
         "prediction_refs": [ref] if ref else [],
         "replicates": [rep] if rep else [],
     }
+    if (request or {}).get("needs_author"):
+        spec["needs_author"] = True
+    return spec
 
 
 def plan_runs(requests: list, *, role: str | None = None) -> list:
@@ -102,3 +105,79 @@ def plan_runs(requests: list, *, role: str | None = None) -> list:
     for spec in by_spec.values():
         spec["prediction_refs"].sort()
     return [by_spec[k] for k in sorted(by_spec)]
+
+
+# --- Step 2: required-arm completion -----------------------------------------------------------
+
+def _study_param_keys(study_spec: dict) -> set:
+    """Every parameter key the study's baseline + variant arms expose — the port/parameter space an
+    intervention key must resolve against."""
+    keys: set = set()
+    s = study_spec or {}
+    for arm in (s.get("baseline") or []) + (s.get("variants") or []):
+        if isinstance(arm, dict) and isinstance(arm.get("params"), dict):
+            keys.update(arm["params"])
+    return keys
+
+
+def _study_measures(study_spec: dict) -> set:
+    """The observables the study can measure — its declared ``observables`` plus the observable of
+    each behavior test. An arm's ``measure`` must be one of these (measurement capability)."""
+    s = study_spec or {}
+    out = {str(o) for o in (s.get("observables") or [])}
+    for t in s.get("behavior_tests") or []:
+        if isinstance(t, dict):
+            m = t.get("measure")
+            obs = (m.get("observable") or m.get("path")) if isinstance(m, dict) else m
+            if obs:
+                out.add(str(obs))
+    return out
+
+
+def required_arms(specs: list) -> dict:
+    """Partition planned run specs into ``controls`` (no intervention — the baseline/control) and
+    ``interventions`` (a positive condition under test). Pure."""
+    controls = [s for s in specs or [] if not (s.get("intervention") or {})]
+    interventions = [s for s in specs or [] if (s.get("intervention") or {})]
+    return {"controls": controls, "interventions": interventions}
+
+
+def validate_plan(specs: list, study_spec: dict | None = None, *,
+                  required_controls: list | None = None) -> dict:
+    """Whether a run plan is COMPLETE enough to resolve its comparison — mandatory control, at least
+    one intervention contrast, every arm resolvable (no unauthored arm, every intervention key in
+    the study's parameter space, every measure emittable). Returns
+    ``{complete, blocking, controls, interventions}``; an incomplete plan is BLOCKED, never patched
+    with a fabricated arm (the blueprint's "incomplete cannot be resolved"). Pure."""
+    specs = specs or []
+    arms = required_arms(specs)
+    blocking: list = []
+    if not arms["controls"]:
+        blocking.append({"issue": "missing_control", "detail": "no baseline/control arm (empty intervention)"})
+    if not arms["interventions"]:
+        blocking.append({"issue": "no_intervention_contrast", "detail": "no arm under test to contrast the control"})
+
+    pkeys = _study_param_keys(study_spec) if study_spec is not None else None
+    measures = _study_measures(study_spec) if study_spec is not None else None
+    for s in specs:
+        if s.get("needs_author"):
+            blocking.append({"issue": "needs_author", "spec_id": s.get("spec_id"),
+                             "detail": "arm needs hand authoring (a non-parameter condition)"})
+        iv = s.get("intervention") or {}
+        if pkeys is not None:
+            for k in iv:
+                if k not in pkeys:
+                    blocking.append({"issue": "unresolved_parameter_key", "spec_id": s.get("spec_id"),
+                                     "key": k, "detail": "intervention key is not in the study's parameter space"})
+        m = s.get("measure")
+        if measures is not None and m and str(m) not in measures:
+            blocking.append({"issue": "measurement_capability", "spec_id": s.get("spec_id"),
+                             "measure": m, "detail": "the model cannot emit this measure"})
+
+    labels = " ".join(str((s.get("intervention") or {})) for s in specs).lower()
+    for req in required_controls or []:
+        if str(req).lower().replace("-", "").replace("_", "") not in labels.replace("-", "").replace("_", ""):
+            blocking.append({"issue": "missing_required_control", "control": req})
+
+    return {"complete": not blocking, "blocking": blocking,
+            "controls": arms["controls"], "interventions": arms["interventions"]}
