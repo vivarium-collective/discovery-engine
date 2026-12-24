@@ -129,6 +129,17 @@ def load_workspace_build_hook(ws_root: Path | str | None):
     fn = registry.get("build_capability")
     return fn if callable(fn) else None
 
+def _investigation_observations(studies_by_slug: dict) -> list:
+    """Flatten every study's per-arm Observations (Incr 2) into one list for the assessment view.
+    Pure; an empty list when no study has graded runs."""
+    from discovery_engine.study.evaluator.evidence_record import observations_for_study
+    out: list = []
+    for study in (studies_by_slug or {}).values():
+        for by_obs in observations_for_study(study or {}).values():
+            out.extend(by_obs.values())
+    return out
+
+
 def run_cycle(inv_spec: dict, studies_by_slug: dict[str, dict], *,
               evidence_state: dict | None = None, catalog: list | None = None,
               viz_state: dict | None = None, viz_catalog: list | None = None,
@@ -242,6 +253,16 @@ def run_cycle(inv_spec: dict, studies_by_slug: dict[str, dict], *,
     # discovery drives the next investigation; it is never hand-written.
     from discovery_engine.phases.question import all_regenerated_questions
     bundle["questions"] = all_regenerated_questions(bundle["discrepancies"], inv_spec)
+    # The inference kernel's assessment view (Incr 3, Step 5): register the investigation's
+    # predictions, join them to the studies' recorded Observations, and compare the competing
+    # hypotheses per observation. Additive + legacy-projected (`assessment_verdict_status`), so
+    # run_cycle/campaign and the revision predicates can read the typed assessments (with scope +
+    # refs) without any change to existing verdict/status consumers. Pure.
+    from discovery_engine.phases.assessment_view import build_assessment_view, view_verdict_status
+    _view = build_assessment_view((inv_spec or {}).get("hypotheses") or [],
+                                  _investigation_observations(studies_by_slug))
+    bundle["assessment_view"] = _view
+    bundle["assessment_verdict_status"] = view_verdict_status(_view)
     bundle["revision_proposals"] = propose_model_revisions(
         inv_spec, studies_by_slug, evaluation, evidence_state, mvs,
         catalog if catalog is not None else build_catalog(studies_by_slug))
