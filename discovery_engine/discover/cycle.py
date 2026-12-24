@@ -2128,6 +2128,24 @@ def _post_run_sync(sdir, before_runs: set, steps: int | None = None) -> None:
         finding_observations.populate_finding_observations(sdir)
     except Exception:  # noqa: BLE001 -- sync is best-effort, never fails an advance
         pass
+    # Evidence spine (Increment 2, Step 4): materialize the per-arm Observation projection AFTER
+    # grading, independently of finding fill so it survives a failed finding/narrative write, and
+    # with a VISIBLE error rather than silently swallowing an evidence failure. Idempotent.
+    _materialize_observations(sdir)
+
+
+def _materialize_observations(sdir) -> None:
+    """Persist per-arm observations for a graded study; never fails an advance, but a failure is
+    surfaced as a warning rather than silently dropped (Master Blueprint Increment 2, Step 4)."""
+    if sdir is None:
+        return
+    try:
+        from discovery_engine.study import finding_observations
+        finding_observations.materialize_observations(sdir)
+    except Exception as exc:  # noqa: BLE001 -- never fails an advance, but stays visible
+        import warnings
+        warnings.warn(f"observation materialization failed for {getattr(sdir, 'name', sdir)}: "
+                      f"{type(exc).__name__}: {exc}", stacklevel=2)
 
 def _pending_design_studies(inv_spec: dict, studies: dict) -> list[str]:
     """Member studies that carry a *discriminable* competing-hypothesis fork but have no
