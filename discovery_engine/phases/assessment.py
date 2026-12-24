@@ -37,6 +37,67 @@ def _assessment_id(pred_ref, obs_ref, method_ref) -> str:
         json.dumps([pred_ref, obs_ref, method_ref], sort_keys=True, default=str).encode()).hexdigest()[:12]
 
 
+# compare_alternatives outcomes
+FAVORED = "favored"                 # exactly one admissible hypothesis is supported, with separation
+INDISTINGUISHABLE = "indistinguishable"   # a tie or weak separation — abstain, do not favor
+ANOMALY = "anomaly"                 # every admissible hypothesis fails — none covers the observation
+INCONCLUSIVE = "inconclusive"       # no admissible assessment to compare
+
+
+def _abs_residual(a: dict) -> float:
+    r = a.get("residual")
+    return abs(r) if isinstance(r, (int, float)) and not isinstance(r, bool) else float("inf")
+
+
+def compare_alternatives(assessments: list, *, min_separation: float = 0.0) -> dict:
+    """Adjudicate competing hypotheses from their per-prediction Assessments against the SAME
+    observation (Master Blueprint Increment 3, Step 3). Abstains honestly:
+
+    - ``FAVORED`` — exactly one admissible hypothesis is ``SUPPORTED`` and no failed rival came
+      within ``min_separation`` of also passing (a weakly-separated rival forces abstention).
+    - ``INDISTINGUISHABLE`` — two or more hypotheses are supported (a tie), or separation is weak.
+      Favoring is a scoped preference, never proof; a tie is explicit, not index/order dependent.
+    - ``ANOMALY`` — every admissible hypothesis fails; none covers the observation.
+    - ``INCONCLUSIVE`` — nothing admissible to compare.
+
+    Requires a comparable method across the assessments (a mixed-method set is not adjudicated). The
+    ``digest`` is content-addressed over the full set of assessment ids + method — so it changes
+    when the favored model, scope or evidence changes, not merely the status summary. Pure,
+    order-independent."""
+    admissible = [a for a in (assessments or [])
+                  if isinstance(a, dict) and a.get("verdict") in (SUPPORTED, OUTSIDE_TOLERANCE)]
+    ids = sorted(str(a.get("id")) for a in (assessments or []) if isinstance(a, dict) and a.get("id"))
+    methods = {a.get("method") for a in admissible}
+    digest = "cmp:" + hashlib.sha256(
+        json.dumps([ids, sorted(str(m) for m in methods)], sort_keys=True, default=str).encode()).hexdigest()[:12]
+    base = {"digest": digest, "assessment_refs": ids,
+            "method": next(iter(methods)) if len(methods) == 1 else None}
+
+    def _out(outcome, favored=None, **extra):
+        return {**base, "outcome": outcome, "favored": favored, **extra}
+
+    if not admissible:
+        return _out(INCONCLUSIVE, reason="no admissible assessment to compare")
+    if len(methods) > 1:
+        return _out(INCONCLUSIVE, reason=f"mixed methods are not comparable: {sorted(map(str, methods))}")
+
+    supported = [a for a in admissible if a.get("verdict") == SUPPORTED]
+    failed = [a for a in admissible if a.get("verdict") == OUTSIDE_TOLERANCE]
+    if not supported:
+        return _out(ANOMALY, reason="every admissible hypothesis failed its prediction")
+    if len(supported) > 1:
+        return _out(INDISTINGUISHABLE,
+                    reason=f"{len(supported)} hypotheses are supported — a tie, the experiment did not discriminate")
+    # exactly one supported: favored, UNLESS a failed rival nearly passed (weak separation).
+    fav = supported[0]
+    nearest_fail = min((_abs_residual(a) for a in failed), default=float("inf"))
+    if nearest_fail < min_separation:
+        return _out(INDISTINGUISHABLE, favored=None,
+                    reason=f"separation {nearest_fail} is below min_separation {min_separation} — weakly separated")
+    return _out(FAVORED, favored=fav.get("prediction_ref"), separation=nearest_fail,
+                reason="exactly one hypothesis is supported and rivals are clearly separated")
+
+
 def _band_point(band: dict | None) -> float | None:
     """A representative expected point for the residual: the explicit value/threshold, or the band
     midpoint. ``None`` when the band names no numeric level (e.g. a bare operator)."""
