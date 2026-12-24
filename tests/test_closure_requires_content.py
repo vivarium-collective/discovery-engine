@@ -62,6 +62,22 @@ def test_resolved_investigation_still_closes():
     assert de.crank(cycle_result, inv)["closure_states"]["scientifically_resolved"] is True
 
 
+def test_narrative_gap_is_workflow_only_not_a_scientific_blocker():
+    """A7 (review §9): an open narrative gap gates WORKFLOW completion but NOT scientific
+    resolution. The science is settled; the unwritten narrative link is a separate obligation,
+    surfaced on the frontier, never a reason the investigation reads scientifically unresolved."""
+    cycle_result = {"knowledge": {"verdicts": {"s": {"verdict": "supported"}}},
+                    "open_calls": [{"kind": "narrative_gap", "refs": ["t1"], "title": "link missing"}]}
+    inv = {"name": "i", "studies": ["s"],
+           "hypotheses": [{"id": "h1", "statement": "s reproduces the target"}]}
+    clo = de.closure(cycle_result, inv)
+    assert clo["open_gaps"] == 1                 # the gap is still surfaced, not hidden
+    assert clo["closed"] is True                 # but the science is resolved
+    states = de.crank(cycle_result, inv)["closure_states"]
+    assert states["scientifically_resolved"] is True
+    assert states["workflow_complete"] is False  # the narrative gap gates workflow, not resolution
+
+
 def test_graded_study_without_a_testable_claim_is_open():
     """A graded, supported study but NO hypothesis and NO acceptance criterion is a run
     the investigation never framed — OPEN, not 'scientifically resolved' (the audit's
