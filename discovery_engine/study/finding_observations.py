@@ -308,6 +308,26 @@ def _canonical_arm_mv_id(spec: dict, run: dict, slug: str) -> str | None:
 # Public API
 # ---------------------------------------------------------------------------
 
+def _runs_by_ref(spec: dict) -> dict:
+    """Index a study's runs by every id a finding's ``evidence.from_run`` might name
+    (``run_id`` / ``simulation_id`` / ``name``). The first run wins a shared id. Pure."""
+    out: dict = {}
+    for r in spec.get("runs") or []:
+        if not isinstance(r, dict):
+            continue
+        for rid in (r.get("run_id"), r.get("simulation_id"), r.get("name")):
+            if isinstance(rid, str) and rid:
+                out.setdefault(rid, r)
+    return out
+
+
+def _live_computed(run: dict) -> dict:
+    """A run's ``computed_outcomes``, with stub outcomes (``_status`` placeholders such as
+    store_unresolved) treated as empty so they never fill a finding. Pure."""
+    co = (run or {}).get("computed_outcomes") or {}
+    return {} if (isinstance(co, dict) and "_status" in co) else co
+
+
 def populate_finding_observations(study_dir: Path | str) -> dict:
     """Fill absent code-owned finding slots from computed_outcomes + band + readouts.
 
@@ -338,17 +358,13 @@ def populate_finding_observations(study_dir: Path | str) -> dict:
     test_index = _build_test_index(spec)
     readouts = spec.get("readouts") or []
 
-    # Find the canonical run and its computed_outcomes
+    # The canonical run is the DEFAULT source; a finding that explicitly references a run/arm
+    # (``evidence.from_run``) is filled from THAT arm, not the canonical one — so a multi-arm
+    # study no longer reads every finding off one run (Master Blueprint Increment 2, Step 3).
     run = canonical_run(spec)
     if run is None:
         return {"filled": 0, "skipped": len(findings)}
-    run_name = run.get("name") or ""
-    computed: dict = run.get("computed_outcomes") or {}
-    # Skip stub computed_outcomes (store_unresolved etc.)
-    if isinstance(computed, dict) and "_status" in computed:
-        computed = {}
-
-    mv_id = _canonical_arm_mv_id(spec, run, study_dir.name)
+    runs_by_ref = _runs_by_ref(spec)
 
     # ruamel round-trip load for comment-preserving writes (shared config)
     ryaml = study_io._roundtrip_yaml()
@@ -386,8 +402,13 @@ def populate_finding_observations(study_dir: Path | str) -> dict:
             skipped += 1
             continue
 
-        # Get measured_value from computed_outcomes
-        co_entry = computed.get(from_test)
+        # Resolve the run this finding reads from: its explicit ``evidence.from_run``, else the
+        # canonical run. Each finding thus reads ITS OWN arm in a multi-arm study.
+        from_run = ev.get("from_run") if isinstance(ev, dict) else None
+        target = (runs_by_ref.get(from_run) if isinstance(from_run, str) else None) or run
+
+        # Get measured_value from the target run's computed_outcomes (skipping stub outcomes)
+        co_entry = _live_computed(target).get(from_test)
         measured_value: Any = None
         if isinstance(co_entry, dict):
             measured_value = co_entry.get("measured_value")
@@ -397,8 +418,8 @@ def populate_finding_observations(study_dir: Path | str) -> dict:
             skipped += 1
             continue
 
-        changed = _fill_finding(rt_finding, test, measured_value, run_name, readouts,
-                                model_version=mv_id)
+        changed = _fill_finding(rt_finding, test, measured_value, target.get("name") or "",
+                                readouts, model_version=_canonical_arm_mv_id(spec, target, study_dir.name))
         if changed:
             filled += 1
 
