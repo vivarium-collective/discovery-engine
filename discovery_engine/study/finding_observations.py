@@ -308,6 +308,45 @@ def _canonical_arm_mv_id(spec: dict, run: dict, slug: str) -> str | None:
 # Public API
 # ---------------------------------------------------------------------------
 
+def _observation_fingerprint(records: list) -> list:
+    """The identity+value signature of an observation set, for an idempotent no-op comparison."""
+    return [(r.get("id"), r.get("value"), r.get("status")) for r in records or []]
+
+
+def materialize_observations(study_dir: Path | str) -> dict:
+    """Persist the per-arm Observation projection onto ``study.yaml`` (Master Blueprint Increment 2,
+    Step 4). The observations are a PURE projection of the graded runs, re-derived in full each
+    call, so materialization is idempotent — re-running on an unchanged study yields the same
+    content-addressed records and rewrites nothing. It is independent of finding fill, so
+    observations persist even when a later finding/narrative write fails. Returns
+    ``{"materialized": N}``."""
+    from discovery_engine.study.evaluator.evidence_record import observations_for_study
+    study_dir = Path(study_dir)
+    sy = study_dir / "study.yaml"
+    spec = study_io.load_yaml_mapping(sy)
+    by_arm = observations_for_study(spec)
+    records = [by_arm[arm][obs] for arm in sorted(by_arm) for obs in sorted(by_arm[arm])]
+
+    ryaml = study_io._roundtrip_yaml()
+    text = sy.read_text(encoding="utf-8")
+    doc = ryaml.load(text)
+    if doc is None:
+        return {"materialized": 0}
+    existing = doc.get("observations")
+    if _observation_fingerprint(existing) == _observation_fingerprint(records):
+        return {"materialized": len(records)}   # idempotent: unchanged projection, no rewrite
+    if records:
+        doc["observations"] = records
+    elif "observations" in doc:
+        del doc["observations"]
+    else:
+        return {"materialized": 0}
+    buf = StringIO()
+    ryaml.dump(doc, buf)
+    study_io.atomic_write(sy, buf.getvalue())
+    return {"materialized": len(records)}
+
+
 def _runs_by_ref(spec: dict) -> dict:
     """Index a study's runs by every id a finding's ``evidence.from_run`` might name
     (``run_id`` / ``simulation_id`` / ``name``). The first run wins a shared id. Pure."""
