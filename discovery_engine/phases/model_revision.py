@@ -107,6 +107,23 @@ def _param_candidate(spec: dict) -> dict | None:
             "to": list(values), "derived_by": "refine_study._default_sweep"}
 
 
+def scientific_contrast(band) -> bool:
+    """Is a ``pass_if`` band a genuine scientific discriminating contrast, or a technical
+    sanity/safety range? (Master Blueprint Increment 1, Step 3.)
+
+    A real contrast is a two-sided bounded interval with a strictly positive floor — a targeted
+    prediction that genuinely excludes values on both sides. A band anchored at ``low <= 0`` (a
+    non-negativity ceiling, e.g. ``[0, 30]``) or bounded on one side only is a TECHNICAL check: it
+    says "stay in a plausible range", not "this causal mechanism predicts this interval". A
+    technical band must not spawn competing rival hypotheses, nor drive a mechanistic resolution.
+    Pure."""
+    if not isinstance(band, dict):
+        return False
+    lo, hi = band.get("low"), band.get("high")
+    num = lambda v: isinstance(v, (int, float)) and not isinstance(v, bool)  # noqa: E731
+    return num(lo) and num(hi) and lo > 0
+
+
 def _test_for(spec: dict, finding: dict | None, observable: str | None) -> dict | None:
     name = _ev(finding).get("from_test") if finding else None
     if not name:
