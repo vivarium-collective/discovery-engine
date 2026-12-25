@@ -33,6 +33,21 @@ def relative_band(value: float, tolerance: float = DEFAULT_TOLERANCE) -> dict:
     return {"low": lo, "high": hi}
 
 
+def expected_band_of(pred) -> "dict | None":
+    """The expected band of a prediction, whether it carries a nested canonical ``expected`` or a
+    top-level ``{low, high}``. The single normalizer for a prediction's band shape — so the one place
+    a ``predict`` output is adapted to the registry's canonical ``expected`` is here, not re-derived at
+    each call site. Pure."""
+    if not isinstance(pred, dict):
+        return None
+    if pred.get("expected") is not None:
+        return pred["expected"]
+    lo, hi = pred.get("low"), pred.get("high")
+    if lo is not None and hi is not None:
+        return {"low": lo, "high": hi}
+    return None
+
+
 def primary_observable(predictions, fallback: str = "") -> str:
     """The first prediction's observable — skipping entries without one — else ``fallback``. The single
     definition of "which observable does this prediction set concern", shared by the phases that read

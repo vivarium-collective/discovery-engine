@@ -20,20 +20,8 @@ from __future__ import annotations
 
 from discovery_engine.phases.intervention_selection import evaluate_held_out, select_intervention
 from discovery_engine.phases.model_realize import realize_candidate
-from discovery_engine.phases.prediction_registry import register_prediction
+from discovery_engine.phases.prediction_registry import expected_band_of, register_prediction
 from discovery_engine.phases.synthesis import synthesize
-
-
-def _prediction_band(pr: dict) -> "dict | None":
-    """A ``predict`` output's expected band, accepting a top-level ``{low, high}`` or a nested
-    ``expected``."""
-    if not isinstance(pr, dict):
-        return None
-    if "expected" in pr:
-        return pr["expected"]
-    if "low" in pr and "high" in pr:
-        return {"low": pr["low"], "high": pr["high"]}
-    return None
 
 
 def _competing_predictions(candidate_id, realized: dict, competing: list, condition, *, predict,
@@ -47,7 +35,7 @@ def _competing_predictions(candidate_id, realized: dict, competing: list, condit
             continue                                         # already have the candidate's executed one
         pr = predict(h, condition)
         preds.append(register_prediction(
-            hid, {"observable": (pr or {}).get("observable"), "expected": _prediction_band(pr)},
+            hid, {"observable": (pr or {}).get("observable"), "expected": expected_band_of(pr)},
             model_version=version))
     return preds
 

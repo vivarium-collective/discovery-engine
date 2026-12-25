@@ -17,12 +17,17 @@ from __future__ import annotations
 
 
 def _value_uncertainty(p) -> tuple[float | None, float | None]:
-    """Coerce a prediction to ``(value, uncertainty)``. Accepts a number, a
-    ``{value, uncertainty}`` mapping, or a ``{low, high}`` band (→ midpoint, half-width)."""
+    """Coerce a prediction to ``(value, uncertainty)``. Accepts a number, a ``{value, uncertainty}``
+    mapping, a top-level ``{low, high}`` band, or a nested canonical ``{expected: {...}}`` band
+    (→ midpoint, half-width) — so a prediction reads the same here and at the inference join."""
     if isinstance(p, dict):
         v = p.get("value")
         u = p.get("uncertainty")
         lo, hi = p.get("low"), p.get("high")
+        if lo is None and hi is None:                     # fall back to a nested canonical `expected`
+            band = _expected_as_band(p.get("expected"))
+            if band:
+                lo, hi = band["low"], band["high"]
         if v is None and lo is not None and hi is not None:
             v = (float(lo) + float(hi)) / 2.0
             if u is None:

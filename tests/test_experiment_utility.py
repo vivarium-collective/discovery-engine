@@ -60,3 +60,20 @@ def test_eig_finds_perturbation_where_disjoint_band_design_would_abstain():
     best = best_experiment(hyps, conditions, predict=predict)
     assert best["outcome"] == "experiment"
     assert best["condition"]["dose"] == 2.0 and best["score"] > 0.5
+
+
+def test_discrimination_score_reads_nested_expected_band():
+    # a canonical {observable, expected:{low,high}} prediction scores the SAME as the equivalent
+    # top-level {low,high} band — one band reader now serves discrimination and the inference join.
+    nested = [{"observable": "x", "expected": {"low": 1.9, "high": 2.1}},
+              {"observable": "x", "expected": {"low": 4.9, "high": 5.1}}]
+    flat = [{"low": 1.9, "high": 2.1}, {"low": 4.9, "high": 5.1}]
+    assert discrimination_score(nested) == discrimination_score(flat) > 0.5
+
+
+def test_expected_band_of_normalizes_both_shapes():
+    from discovery_engine.phases.prediction_registry import expected_band_of
+    assert expected_band_of({"expected": {"low": 1.0, "high": 2.0}}) == {"low": 1.0, "high": 2.0}
+    assert expected_band_of({"low": 1.0, "high": 2.0}) == {"low": 1.0, "high": 2.0}
+    assert expected_band_of({"observable": "x"}) is None          # no band -> None (honest)
+    assert expected_band_of(None) is None
