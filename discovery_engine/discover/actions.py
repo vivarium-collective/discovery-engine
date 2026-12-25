@@ -324,7 +324,6 @@ def record_captures(inv_path: Path | str, captures) -> list[dict]:
     also needs a non-empty ``artifact`` and a ``filler``. ``error``/``empty``/``invalid``
     captures are accepted without them (failure records are the point). Validates all
     before writing. Returns the newly recorded captures."""
-    import hashlib
     import dataclasses
     rows: list[dict] = []
     for c in captures or []:

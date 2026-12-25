@@ -92,7 +92,6 @@ def _study_execution(study_dir: Path) -> StudyExecution | None:
 
     # grade each behavior_test from its computed_outcomes entry across runs
     passed = failed = by_code = by_agent = 0
-    test_names = {(t or {}).get("name") for t in _as_list(doc.get("behavior_tests"))}
     seen_results: dict = {}
     for r in runs:
         co = (r or {}).get("computed_outcomes") or {}

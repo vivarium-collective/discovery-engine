@@ -460,7 +460,6 @@ def _b(x) -> str:
 
 def _lead_prose(inv: dict, sci: dict, sdata: dict, roll: dict, amb: dict, base: dict) -> str:
     """A derived abstract paragraph — entirely from the recorded fields, no hand-written content."""
-    q = inv.get("question")
     claim = (sdata.get("narrative") or {}).get("main_claim") or inv.get("hypothesis")
     verdict = sci.get("verdict_status") or inv.get("status")
     ns, nr = roll.get("n_studies"), roll.get("n_runs")
@@ -639,7 +638,6 @@ def render_tracker_html(data: dict, *, refresh_seconds: int = 0) -> str:
 
     # --- overview (migrated dashboard features) ---
     ov = data.get("overview") or {}
-    ovt = ov.get("trial") or {}
     base = ov.get("baseline_evaluation") or {}
     amb = ov.get("ambition") or {}
     sci = ov.get("scientific_state") or {}
@@ -656,7 +654,6 @@ def render_tracker_html(data: dict, *, refresh_seconds: int = 0) -> str:
     arc_html = _arc(sdata)
     chart_svg = _svg_bars(sdata.get("chart") or [])
     chart_obs = sdata.get("chart_observable") or "observable"
-    prov_ok = ovt.get("provenance_ok")
 
     # --- study visualizations (embedded inline) ---
     viz_cards = ""
@@ -689,17 +686,13 @@ def render_tracker_html(data: dict, *, refresh_seconds: int = 0) -> str:
                          f"</summary><div class='tree'>{_field_tree(doc)}</div></details>")
 
     lead_prose = _lead_prose(data.get("investigation") or {}, sci, sdata, roll, amb, base)
-    chapters = _chapters(sdata, data.get("visualizations") or [])
     inv = data.get("investigation") or {}
     inv_title = inv.get("title") or inv.get("name") or "Investigation"
-    inv_question = inv.get("question") or ""
     stage = sci.get("lifecycle_stage") or inv.get("status") or ""
     decisions = (sdata.get("narrative") or {}).get("decisions") or []
     dec_html = "".join(f'<li>{_esc(x.get("question"))}'
                        + (f' <span class="dec-ctx">{_esc(x.get("context"))}</span>' if x.get("context") else "")
                        + '</li>' for x in decisions)
-    prov_word = "verified" if prov_ok else "see record"
-
     c = data["counts"]
     refresh = f'<meta http-equiv="refresh" content="{refresh_seconds}">' if refresh_seconds else ""
     return f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
