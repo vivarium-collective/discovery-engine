@@ -3,7 +3,9 @@
 The engine records *what it did* in three append-only trails but has no single "export the
 whole trajectory" command (confirmed gap). This module assembles one, read-only, from:
 
-- ``campaign_ledger.jsonl``  — the ordered ActionRecord spine (discover.campaign)
+- ``commit_ledger.jsonl``    — the ordered ActionRecord spine (discover.campaign); the run-effect
+                               receipt rows it also holds (no ``kind``) are skipped. Falls back to the
+                               pre-co-location ``campaign_ledger.jsonl``.
 - ``investigation.yaml``     — decision_log[] (why each action was allowed), agent_captures[],
                                and cycle_state (per-cycle projection + closure)
 
@@ -117,10 +119,12 @@ class Trajectory:
 
 
 def _read_ledger_ordered(path: Path) -> list[dict]:
-    """Read campaign_ledger.jsonl preserving append order (the engine's dict reader loses it).
+    """Read the action ledger preserving append order (the engine's dict reader loses it).
 
     Same torn-last-line tolerance as discover.campaign._load_ledger: a crash mid-append leaves
     at worst a partial final line, which is skipped. De-duplicates by id, keeping first order.
+    The one ledger (commit_ledger.jsonl) also holds advance_cycle's run-effect receipts (keyed
+    tx:…, no ``kind``); they are not actions, so rows without a ``kind`` are skipped here.
     """
     recs: list[dict] = []
     seen: set = set()
@@ -135,6 +139,8 @@ def _read_ledger_ordered(path: Path) -> list[dict]:
             rid = r["id"]
         except (ValueError, KeyError):
             continue
+        if "kind" not in r:
+            continue  # a run-effect receipt, not a campaign action — skip
         if rid in seen:
             continue
         seen.add(rid)
@@ -145,12 +151,15 @@ def _read_ledger_ordered(path: Path) -> list[dict]:
 def reconstruct_trajectory(investigation_dir: str | Path) -> Trajectory:
     """Assemble a Trajectory for one investigation from its recorded artifacts.
 
-    ``investigation_dir`` holds ``investigation.yaml`` and (if it has run) ``campaign_ledger.jsonl``.
-    Never raises on missing telemetry — absence is reported in ``coverage``.
+    ``investigation_dir`` holds ``investigation.yaml`` and (if it has run) the action ledger —
+    ``commit_ledger.jsonl`` (the one ledger), or ``campaign_ledger.jsonl`` for a pre-co-location
+    investigation. Never raises on missing telemetry — absence is reported in ``coverage``.
     """
     d = Path(investigation_dir)
     inv_yaml = d / "investigation.yaml"
-    ledger_path = d / "campaign_ledger.jsonl"
+    ledger_path = d / "commit_ledger.jsonl"
+    if not ledger_path.exists():
+        ledger_path = d / "campaign_ledger.jsonl"   # pre-co-location fallback
 
     missing: list[str] = []
     inv = _load_yaml(inv_yaml) if inv_yaml.exists() else None
@@ -163,7 +172,7 @@ def reconstruct_trajectory(investigation_dir: str | Path) -> Trajectory:
 
     raw = _read_ledger_ordered(ledger_path)
     if not ledger_path.exists():
-        missing.append("campaign_ledger.jsonl")
+        missing.append("action ledger (commit_ledger.jsonl)")
 
     # Causal order: (cycle_index, original append index). append index breaks ties stably.
     indexed = list(enumerate(raw))
