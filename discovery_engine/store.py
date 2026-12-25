@@ -87,6 +87,57 @@ class LocalStore:
         atomic_write(path, text)
 
 
+class CapturingStore:
+    """A :class:`Store` overlay that CAPTURES writes in memory instead of mutating the base store.
+
+    An apply can thus be run as a dry-run: the handler's writes land in :attr:`writes` (a logical
+    key → text map, in write order), its proposed diff is validated BEFORE any real mutation, and
+    then the change is materialized by replaying the captured writes to the base store. Reads see
+    captured writes first and fall through to the base, so a handler reads back what it just wrote.
+    (Blueprint Increment 5, Step 3 — validate-before-mutate + replayable materialize.)"""
+
+    def __init__(self, base: Store):
+        self.base = base
+        self.writes: dict[str, str] = {}
+
+    def atomic_write(self, path: Path | str, text: str) -> None:
+        self.writes[str(path)] = text                    # captured, NOT written to the base
+
+    def read_text(self, path: Path | str) -> str:
+        key = str(path)
+        return self.writes[key] if key in self.writes else self.base.read_text(path)
+
+    def exists(self, path: Path | str) -> bool:
+        return str(path) in self.writes or self.base.exists(path)
+
+    def read_yaml(self, path: Path | str) -> dict:
+        key = str(path)
+        if key in self.writes:
+            import yaml
+            return yaml.safe_load(self.writes[key]) or {}
+        return self.base.read_yaml(path)
+
+    def read_yaml_mapping(self, path: Path | str) -> dict:
+        key = str(path)
+        if key in self.writes:
+            return self.read_yaml(path)
+        return self.base.read_yaml_mapping(path)
+
+    def list_runs(self, db_path: Path | str) -> list:
+        return self.base.list_runs(db_path)
+
+    def runs_from_runlog(self, runlog_path: Path | str, slugs: set[str]) -> dict:
+        return self.base.runs_from_runlog(runlog_path, slugs)
+
+    def materialize(self, target: "Store | None" = None) -> list[str]:
+        """Replay the captured writes to ``target`` (the base store by default), in write order.
+        Returns the logical keys written. Idempotent given the same captured set."""
+        dest = target or self.base
+        for key, text in self.writes.items():
+            dest.atomic_write(key, text)
+        return list(self.writes)
+
+
 _DEFAULT_STORE = LocalStore()
 
 
