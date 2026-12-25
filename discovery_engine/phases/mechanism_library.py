@@ -15,16 +15,9 @@ import json
 from pathlib import Path
 
 from discovery_engine.phases.generation import GenerationResult
+from discovery_engine.phases.assessment_view import L_SUPPORTED
 from discovery_engine.phases.hypothesis_proposal import build_hypothesis_proposal
-
-#: The mechanism claims it reproduces the MEASURED value within this tolerance — a band around the
-#: real observation (never an invented number), matching the anomaly question's resolution criterion.
-_TOLERANCE = 0.2
-
-
-def _band(observed: float) -> dict:
-    lo, hi = sorted((observed * (1 - _TOLERANCE), observed * (1 + _TOLERANCE)))
-    return {"low": lo, "high": hi}
+from discovery_engine.phases.prediction_registry import relative_band as _band  # shared band + tolerance
 
 
 # --- the catalog: small, known mechanism rewrites ----------------------------------------------
@@ -184,7 +177,7 @@ def learn_supported_mechanisms(assessment_view: dict, hypotheses: list, *, kb_pa
              for h in (hypotheses or []) if isinstance(h, dict)}
     out, seen = [], set()
     for a in (assessment_view or {}).get("assessments") or []:
-        if not isinstance(a, dict) or a.get("legacy_verdict") != "supported":
+        if not isinstance(a, dict) or a.get("legacy_verdict") != L_SUPPORTED:
             continue
         hyp_id = str(a.get("hypothesis") or "")
         ev = str(a.get("id") or "")

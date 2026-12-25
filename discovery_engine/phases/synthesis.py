@@ -65,5 +65,8 @@ def synthesize(evaluation: dict, held_out_observation: dict, *, candidate_versio
         "improved_but_inadequate": bool(conclusions) and persists,
         "successor_question": successor,                      # q2 — derived, refs q1's assessment
         "second_step": (nxt or {}).get("next_operation"),     # the justified second step, under policy
-        "false_resolution_guarded": persists,                 # a persisting residual is never marked resolved
+        # a persisting residual is never silently resolved: it is either absent, or carried into a
+        # generated successor question (not the same as `residual_persists` — this also fails if a
+        # residual persisted but no successor was derived to carry it forward).
+        "false_resolution_guarded": (not persists) or (successor is not None),
     }

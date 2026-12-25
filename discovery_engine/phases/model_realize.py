@@ -17,6 +17,10 @@ from __future__ import annotations
 import copy
 import re
 
+from discovery_engine.phases.prediction_registry import (
+    DEFAULT_TOLERANCE, register_prediction, relative_band,
+)
+
 
 def _leaf(path) -> str:
     return str(path[-1]) if isinstance(path, (list, tuple)) and path else str(path)
@@ -26,7 +30,7 @@ def _producer_of(composite: dict, observable: str):
     """The ``(process_name, port)`` that outputs ``observable``, or ``(None, None)``."""
     for name, proc in (composite.get("processes") or {}).items():
         for port, path in (proc.get("outputs") or {}).items():
-            if _leaf(path) == observable or port == observable:
+            if _leaf(path) == observable:          # the wired target, not merely a port named like it
                 return name, port
     return None, None
 
@@ -124,7 +128,7 @@ def validate_realization(candidate: dict, baseline: dict, *, observable: str) ->
 
 
 def realize_candidate(proposal: dict, baseline: dict, *, smoke_run, model_version: str = "v1",
-                      tolerance: float = 0.2) -> dict:
+                      tolerance: float = DEFAULT_TOLERANCE) -> dict:
     """Bind a hypothesis ``proposal`` to a realized composite, validate it, smoke-run it, and register
     the predictions the candidate itself produces (Blueprint Increment 6, Step 3). ``smoke_run(candidate)
     -> {observable: value}`` is the injected executor — the candidate is RUN; no oracle is scored.
@@ -134,8 +138,6 @@ def realize_candidate(proposal: dict, baseline: dict, *, smoke_run, model_versio
     run), or ``smoke_failed`` (the candidate did not execute). ``predictions`` are immutable registry
     records whose ``expected`` band comes from the SMOKE-RUN output (the candidate's own forward
     prediction), never an invented number."""
-    from discovery_engine.phases.prediction_registry import register_prediction
-
     prov = (proposal or {}).get("provenance") or {}
     motif = str(prov.get("mechanism_motif") or "")
     preds = [p for p in ((proposal or {}).get("predictions") or []) if isinstance(p, dict)]
@@ -167,9 +169,8 @@ def realize_candidate(proposal: dict, baseline: dict, *, smoke_run, model_versio
     registered = []
     value = outputs[observable]
     if isinstance(value, (int, float)) and not isinstance(value, bool):
-        lo, hi = sorted((value * (1 - tolerance), value * (1 + tolerance)))
         registered.append(register_prediction(
-            hyp_id, {"observable": observable, "expected": {"low": lo, "high": hi},
+            hyp_id, {"observable": observable, "expected": relative_band(value, tolerance),
                      "precommitted": True}, model_version=candidate.get("version") or model_version))
     return {"status": "realized", "composite": candidate, "version": candidate.get("version"),
             "validation": validation, "predictions": registered}

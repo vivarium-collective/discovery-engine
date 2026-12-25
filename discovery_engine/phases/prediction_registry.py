@@ -20,6 +20,18 @@ import json
 _KNOWN_KEYS = frozenset({"observable", "expected", "when", "intervention", "condition",
                          "precommitted", "observed", "ref", "model_version"})
 
+#: A mechanism claims it reproduces a MEASURED value within this fraction — the symmetric band a
+#: realization or a library mechanism registers around the real observation (never an invented number),
+#: matching the anomaly question's resolution criterion. One definition, shared by every phase that
+#: bands a measured value.
+DEFAULT_TOLERANCE = 0.2
+
+
+def relative_band(value: float, tolerance: float = DEFAULT_TOLERANCE) -> dict:
+    """The ``{low, high}`` band of ±``tolerance`` around a measured ``value``. Pure."""
+    lo, hi = sorted((value * (1 - tolerance), value * (1 + tolerance)))
+    return {"low": lo, "high": hi}
+
 
 def _canon(payload) -> str:
     return json.dumps(payload, sort_keys=True, default=str)
