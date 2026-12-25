@@ -47,8 +47,27 @@ def _hash(*parts) -> str:
     return hashlib.sha256("|".join(str(p) for p in parts).encode()).hexdigest()[:16]
 
 
+def _action(kind: str, target, status: str, cycle_index: int, *, id_prefix: str | None = None,
+            hash_key=None, id_extra: tuple = (), policy: str = "autonomous", artifacts=None,
+            depends_on=None, detail: str | None = None) -> "ActionRecord":
+    """Build one :class:`ActionRecord` from the fields that actually vary, so the loop's seven record
+    sites stop repeating the eight-field constructor and hashing the same key twice. The durable id is
+    ``_hash(id_prefix or kind, hash_key or target, *id_extra)`` and the input hash is ``_hash(hash_key
+    or target)`` — the exact keys the sites used before (``id_prefix`` covers ``generate``/
+    ``needs_build`` whose id tag differs from ``kind``; ``id_extra`` covers the regenerate version tag)."""
+    key = target if hash_key is None else hash_key
+    return ActionRecord(
+        id=_hash(id_prefix or kind, key, *id_extra), kind=kind, target=target,
+        cycle_index=cycle_index, policy_decision=policy, execution_status=status,
+        input_hash=_hash(key), artifacts=list(artifacts or []), depends_on=list(depends_on or []),
+        detail=detail)
+
+
 #: Run execution states that mean the simulation actually executed (a real external effect).
 _RUN_SETTLED = ("completed", "refuted", "inconclusive")
+
+#: Sentinel for a per-iteration value not yet computed (distinct from any real closure readout).
+_UNCOMPUTED = object()
 
 
 def _run_regenerate_plan(regenerate_plan, ws_root, inv_slug, inv_spec, cyc, *, smoke_run, record,
@@ -81,32 +100,31 @@ def _run_regenerate_plan(regenerate_plan, ws_root, inv_slug, inv_spec, cyc, *, s
             kw.setdefault("smoke_run", smoke_run)
             out = regenerate_model(**kw)
         except Exception as e:  # noqa: BLE001 — a per-job failure is a typed record, not a crash
-            record(ActionRecord(
-                id=_hash("regenerate", cand_id, "error"), kind="regenerate", target=cand_id,
-                cycle_index=cycle_index, policy_decision="autonomous",
-                execution_status="failed_execution", input_hash=_hash(cand_id), artifacts=[],
-                depends_on=[], detail=str(e)))
+            record(_action("regenerate", cand_id, "failed_execution", cycle_index,
+                           id_extra=("error",), detail=str(e)))
             continue
         status = out.get("status")
         landed = [c.get("hypothesis") for c in ((out.get("synthesis") or {}).get("committed") or [])]
         # complete -> executed; otherwise the typed early stop (invalid / smoke_failed / no_experiment)
         es = "executed" if status == "complete" else (status or "skipped")
-        record(ActionRecord(
-            id=_hash("regenerate", cand_id, out.get("version") or ""), kind="regenerate",
-            target=cand_id, cycle_index=cycle_index, policy_decision="autonomous",
-            execution_status=es, input_hash=_hash(cand_id), artifacts=landed, depends_on=[],
-            detail=out.get("stage")))
+        record(_action("regenerate", cand_id, es, cycle_index, id_extra=(out.get("version") or "",),
+                       artifacts=landed, detail=out.get("stage")))
         if landed:
             committed += 1
     return committed
 
 
 def _unified_ledger_enabled() -> bool:
-    """Migration feature gate (Blueprint Increment 5, Step 4). When truthy, the campaign ALSO journals
-    each action through the one common transition ledger (a side-car ``commit_ledger.jsonl``), so
-    sim/eval runs route through the shared primitive — while the legacy ``campaign_ledger.jsonl`` is
-    still written unchanged, for parity. OFF by default: live behaviour stays byte-identical until the
-    mirror's operation trace + persistence are verified and the legacy mutator can be retired."""
+    """Migration feature gate (Blueprint Increment 5, Step 4). When truthy, the campaign ALSO mirrors
+    each action into the one common transition ledger (the side-car ``commit_ledger.jsonl``), keyed by
+    the ActionRecord id, while the legacy ``campaign_ledger.jsonl`` is still written unchanged.
+
+    Scope of "off by default": only this *campaign action mirror* is gated — the campaign's own ledger
+    and behaviour stay byte-identical when it is off. It does NOT gate the file: ``advance_cycle`` writes
+    run-effect receipts into the same ``commit_ledger.jsonl`` unconditionally (keyed by
+    ``run_action_id(target, model_version)``, a different scheme), so the side-car may already exist with
+    the gate off. Reconciling the two effect-key schemes into one writer is the sequenced follow-up
+    before the legacy mutator can be retired."""
     import os
     return os.environ.get("DISCOVERY_ENGINE_UNIFIED_LEDGER", "").strip().lower() in (
         "1", "true", "yes", "on")
@@ -291,6 +309,9 @@ def run_discovery_campaign(ws_root: Path | str, inv_slug: str, *, autonomous: bo
         inv_path, inv_spec, studies = load_cycle_inputs(ws_root, inv_slug)
         cyc = _cycle_with_evidence(ws_root, inv_slug, inv_spec, studies)
         progressed = False
+        # Closure readout is a disk-reading derive; the generation filter (1b) and the stop condition
+        # (3) both need it for this same cyc. Compute it at most once per iteration, lazily.
+        resolved_cache = _UNCOMPUTED
 
         # Increment 6: accumulate every mechanism the inference kernel CONFIRMED this cycle into the
         # workspace mechanism knowledge base, so the engine's future hypotheses improve as it
@@ -325,10 +346,7 @@ def run_discovery_campaign(ws_root: Path | str, inv_slug: str, *, autonomous: bo
             if prop is None or prop.get("status", "proposed") != "proposed":
                 continue  # idempotent: already approved/applied/evaluated — never re-apply
             if not (pol.is_autonomous and pol.allows(consequence="authoring", target=pid)):
-                _record(ActionRecord(
-                    id=_hash("revision_apply", pid), kind="revision_apply", target=pid,
-                    cycle_index=i, policy_decision="gated", execution_status="skipped",
-                    input_hash=_hash(pid), artifacts=[], depends_on=[]))
+                _record(_action("revision_apply", pid, "skipped", i, policy="gated"))
                 continue
             review_revision(inv_path, pid, "approved", by="engine",
                             rationale="engine-autonomous: apply to discriminate the model disagreement")
@@ -336,10 +354,8 @@ def run_discovery_campaign(ws_root: Path | str, inv_slug: str, *, autonomous: bo
             hist = (rep.get("history") or [{}])[-1]
             child, mv = hist.get("child_study"), hist.get("model_version")
             status = "applied" if rep.get("status") == "applied" else "blocked"
-            _record(ActionRecord(
-                id=_hash("revision_apply", pid), kind="revision_apply", target=pid,
-                cycle_index=i, policy_decision="autonomous", execution_status=status,
-                input_hash=_hash(pid), artifacts=[a for a in (child, mv) if a], depends_on=[]))
+            _record(_action("revision_apply", pid, status, i,
+                            artifacts=[a for a in (child, mv) if a]))
             if status == "applied":
                 applied_total += 1
                 progressed = True
@@ -352,7 +368,9 @@ def run_discovery_campaign(ws_root: Path | str, inv_slug: str, *, autonomous: bo
             # §7: on a genuinely-resolved investigation, author_tests is emitted as
             # `review` (queued) not `auto`, so the filter below drops it — no wasted
             # generation call to have the filler abstain on a resolved model.
-            resolved = resolved_now(ws_root, inv_slug, cyc, inv_spec, studies)
+            if resolved_cache is _UNCOMPUTED:
+                resolved_cache = resolved_now(ws_root, inv_slug, cyc, inv_spec, studies)
+            resolved = resolved_cache
             reqs = [r for r in generation_requests(
                         de.opportunities(cyc, inv_spec), gates=gates, inv_spec=inv_spec,
                         discrepancies=cyc.get("discrepancies"), studies=studies,
@@ -364,13 +382,10 @@ def run_discovery_campaign(ws_root: Path | str, inv_slug: str, *, autonomous: bo
                 oc = o.get("outcome")
                 es = {"applied": "applied", "stop": "blocked",
                       "queued": "skipped"}.get(oc, oc or "skipped")
-                _record(ActionRecord(
-                    id=_hash("generate", o.get("request_id")),
-                    kind=f"generate:{o.get('kind')}", target=o.get("request_id"),
-                    cycle_index=i, policy_decision="autonomous", execution_status=es,
-                    input_hash=_hash(o.get("request_id")),
-                    artifacts=o.get("applied_to") or [], depends_on=[],
-                    detail=o.get("reason")))   # the filler exception / apply rejection — self-diagnosing
+                # the filler exception / apply rejection rides in detail — self-diagnosing
+                _record(_action(f"generate:{o.get('kind')}", o.get("request_id"), es, i,
+                                id_prefix="generate", artifacts=o.get("applied_to") or [],
+                                detail=o.get("reason")))
                 if es == "applied":
                     progressed = True
                     applied_gen_ids.add(o.get("request_id"))   # converge: apply each target once
@@ -403,12 +418,10 @@ def run_discovery_campaign(ws_root: Path | str, inv_slug: str, *, autonomous: bo
             # Surface WHY a run failed/was gated (the runner's stderr tail or the gate detail) so a
             # failed_execution record is self-diagnosing instead of a dead end for the operator.
             detail = r.get("outcome") if es in ("failed_execution", "blocked", "gated") else None
-            _record(ActionRecord(
-                id=_hash(kind, r.get("target") or r.get("command")), kind=kind,
-                target=r.get("target"), cycle_index=i, policy_decision="autonomous",
-                execution_status=es, input_hash=_hash(r.get("target") or r.get("command")),
+            _record(_action(
+                kind, r.get("target"), es, i, hash_key=r.get("target") or r.get("command"),
                 artifacts=r.get("run_ids") or ([r["run_id"]] if r.get("run_id") else []),
-                depends_on=[], detail=detail))
+                detail=detail))
             ran = es in ("completed", "refuted", "inconclusive")   # the run actually executed
             if es == "failed_execution" and r.get("target"):
                 failed_run_targets.add(r["target"])   # don't re-attempt it in a later iteration
@@ -418,11 +431,7 @@ def run_discovery_campaign(ws_root: Path | str, inv_slug: str, *, autonomous: bo
                 progressed = True
                 runs_done += 1
         for nb in adv.get("needs_build", []):
-            _record(ActionRecord(
-                id=_hash("needs_build", nb.get("study")), kind="run",
-                target=nb.get("study"), cycle_index=i, policy_decision="autonomous",
-                execution_status="blocked", input_hash=_hash(nb.get("study")),
-                artifacts=[], depends_on=[]))
+            _record(_action("run", nb.get("study"), "blocked", i, id_prefix="needs_build"))
 
         # 3) Stop conditions (the next iteration's top persist, or the final persist below,
         #    captures this iteration's advance into cycle_state).
@@ -435,7 +444,9 @@ def run_discovery_campaign(ws_root: Path | str, inv_slug: str, *, autonomous: bo
             # provisional-only evidence — reporting that as `closed` would hide a live frontier.
             # Only a genuinely resolved investigation stops `closed`; otherwise the controller made
             # no informative move this iteration, which is an honest, non-closing halt.
-            truly_closed = resolved_now(ws_root, inv_slug, cyc, inv_spec, studies)
+            if resolved_cache is _UNCOMPUTED:
+                resolved_cache = resolved_now(ws_root, inv_slug, cyc, inv_spec, studies)
+            truly_closed = resolved_cache
             stop_reason = "closed" if truly_closed else "no_informative_experiment"
             break
 
