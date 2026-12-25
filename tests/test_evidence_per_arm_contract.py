@@ -29,13 +29,33 @@ def _study():
 def test_per_arm_observations_are_distinct_and_well_formed():
     by_arm = observations_for_study(_study())
     assert set(by_arm) == {"baseline", "high_carbon"}
-    base = by_arm["baseline"]["mean_biomass"]
+    base = by_arm["baseline"]["biomass"]            # keyed by TEST name
     assert base["status"] == OBS_OK and base["value"] == 1.79071
     assert base["arm"] == "baseline" and base["measure_ref"] == "mean_biomass@1"
     assert base["source"]["run_ref"] == "run-001" and base["source"]["model_version"] == "mv:base"
     assert base["source"]["grader"] == "g1" and base["authority"] == "verified_trace"
     # the two arms are different observations with different ids
-    assert base["id"] != by_arm["high_carbon"]["mean_biomass"]["id"]
+    assert base["id"] != by_arm["high_carbon"]["biomass"]["id"]
+
+
+def test_two_tests_on_the_same_observable_do_not_collide():
+    """Regression: keying per-arm observations by test (not observable) keeps two tests that resolve
+    to the SAME observable both present — neither is silently dropped (last-wins)."""
+    from discovery_engine.study.evaluator.evidence_record import (observation_evidence_parity,
+                                                                  observations_available_to_evaluation)
+    study = {"name": "s",
+             "behavior_tests": [{"name": "t1", "measure": {"observable": "growth"}},
+                                {"name": "t2", "measure": {"observable": "growth"}}],
+             "runs": [{"name": "arm1", "run_id": "r1", "model_version": "m@1",
+                       "computed_outcomes": {"_grader": {"version": "g1"},
+                                             "t1": {"measured_value": 1.0, "evaluated_by": "m@1"},
+                                             "t2": {"measured_value": 2.0, "evaluated_by": "m@1"}}}]}
+    by_arm = observations_for_study(study)
+    assert set(by_arm["arm1"]) == {"t1", "t2"}       # both tests present, not collapsed
+    # parity does not fire a spurious mismatch (each test compared like-for-like)
+    assert observation_evidence_parity(study) == []
+    # availability exposes a value for the observable (observable-keyed contract; no upstream drop)
+    assert observations_available_to_evaluation(study)["arm1"].get("growth") in (1.0, 2.0)
 
 
 def test_condition_ref_is_stable_and_separates_arms():

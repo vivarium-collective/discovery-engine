@@ -51,3 +51,20 @@ def test_reuse_not_sufficient_without_matching_observation():
     # an unverified observation never counts as sufficient reuse
     unver = [{"id": "o", "observable": "growth", "authority": "unverified", "conditions": {"carbon": "low"}}]
     assert observation_reuse_sufficient("growth", {"carbon": "low"}, unver)["sufficient"] is False
+
+
+def test_reuse_matches_numeric_equal_condition_values():
+    # 1 (int) and 1.0 (float) are the same condition — reuse must still match
+    obs = [{"id": "obs:1", "observable": "growth", "status": "ok", "authority": "verified_trace",
+            "conditions": {"glucose": 1.0}}]
+    assert observation_reuse_sufficient("growth", {"glucose": 1}, obs)["sufficient"] is True
+
+
+def test_unconditioned_candidate_not_covered_by_a_conditioned_observation():
+    # a baseline (no condition) candidate is NOT vacuously covered by a conditioned observation
+    obs = [{"id": "obs:1", "observable": "growth", "status": "ok", "authority": "verified_trace",
+            "conditions": {"glucose": 1.0}}]
+    assert observation_reuse_sufficient("growth", {}, obs)["sufficient"] is False
+    # but an unconditioned observation does cover it
+    base = [{"id": "o", "observable": "growth", "status": "ok", "authority": "verified_trace"}]
+    assert observation_reuse_sufficient("growth", {}, base)["sufficient"] is True

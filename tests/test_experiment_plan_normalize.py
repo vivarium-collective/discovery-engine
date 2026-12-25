@@ -46,6 +46,13 @@ def test_distinct_seeds_stay_distinct_replicates():
     assert {"seed": 1} in plan[0]["replicates"] and {"seed": 2} in plan[0]["replicates"]
 
 
+def test_replicate_order_is_canonical_regardless_of_input_order():
+    base = {"model": "m1", "when": {"c": "low"}, "observable": "g"}
+    fwd = plan_runs([{**base, "seed": 1}, {**base, "seed": 2}])[0]["replicates"]
+    rev = plan_runs([{**base, "seed": 2}, {**base, "seed": 1}])[0]["replicates"]
+    assert fwd == rev                                            # order-independent canonical spec
+
+
 def test_candidate_and_reference_roles_never_merge():
     cond = {"model": "m1", "when": {"c": "low"}, "observable": "g"}
     cand = canonical_run_spec(cond, role=CANDIDATE)

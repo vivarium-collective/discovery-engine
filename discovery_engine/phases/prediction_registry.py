@@ -18,7 +18,7 @@ import json
 
 #: Prediction keys the registry understands; anything else is an explicit unresolved mapping.
 _KNOWN_KEYS = frozenset({"observable", "expected", "when", "intervention", "condition",
-                         "precommitted", "ref", "model_version"})
+                         "precommitted", "observed", "ref", "model_version"})
 
 
 def _canon(payload) -> str:

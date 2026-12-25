@@ -202,19 +202,20 @@ def observation_record(study: dict, run: dict, test_name: str, entry: dict) -> d
 
 
 def observations_for_run(study: dict, run: dict) -> dict:
-    """``{observable: Observation}`` for one run/arm, over its graded tests. Pure."""
+    """``{test_name: Observation}`` for one run/arm, over its graded tests. Keyed by the TEST, not
+    the observable, so two tests that resolve to the SAME observable never collide (last-wins). Pure."""
     co = (run or {}).get("computed_outcomes") or {}
     out: dict = {}
     for tname, entry in co.items():
         if tname.startswith("_") or not isinstance(entry, dict):
             continue
-        rec = observation_record(study, run, tname, entry)
-        out[rec["observable"]] = rec
+        out[tname] = observation_record(study, run, tname, entry)
     return out
 
 
 def observations_for_study(study: dict) -> dict:
-    """``{arm_key: {observable: Observation}}`` across a study's graded runs. Pure."""
+    """``{arm_key: {test_name: Observation}}`` across a study's graded runs. Keyed by test (not
+    observable) so same-observable tests stay distinct. Pure."""
     out: dict = {}
     for run in (study or {}).get("runs") or []:
         if not isinstance(run, dict):
@@ -238,7 +239,8 @@ def required_arm_coverage(study: dict, required: list) -> list:
     by_arm = observations_for_study(study)
     out: list = []
     for arm, observable in required or []:
-        obs = (by_arm.get(arm) or {}).get(observable)
+        obs = next((o for o in (by_arm.get(arm) or {}).values()
+                    if o.get("observable") == observable), None)
         if obs is None:
             out.append({"status": OBS_MISSING_ARM, "arm": arm, "observable": observable,
                         "reason": "no graded run for this required arm/observable"})
@@ -258,14 +260,13 @@ def observation_evidence_parity(study: dict) -> list:
         if not isinstance(run, dict):
             continue
         key = run.get("name") or run.get("run_id") or run.get("id")
-        obs_by = observations_for_run(study, run)
-        for ev in evidence_records_for_run(study, run).values():
-            observable = ev.get("observable")
+        obs_by = observations_for_run(study, run)        # {test_name: Observation}
+        for tname, ev in evidence_records_for_run(study, run).items():
+            obs = obs_by.get(tname)                        # match per TEST, immune to observable collision
             ev_val = (ev.get("observed") or {}).get("value")
-            obs = obs_by.get(observable)
             obs_val = obs.get("value") if obs else None
             if obs is None or obs_val != ev_val:
-                out.append({"run": key, "observable": observable,
+                out.append({"run": key, "test": tname, "observable": ev.get("observable"),
                             "observation_value": obs_val, "evidence_value": ev_val})
     return out
 
@@ -276,9 +277,11 @@ def observations_available_to_evaluation(study: dict) -> dict:
     available to evaluation"). A graded run contributes its measurements even with NO finding
     skeleton, and a failed/missing measurement is simply absent — never a fabricated value. Pure."""
     out: dict = {}
-    for arm, by_obs in observations_for_study(study).items():
-        vals = {obs: rec.get("value") for obs, rec in by_obs.items()
-                if rec.get("status") == OBS_OK and rec.get("value") is not None}
+    for arm, by_test in observations_for_study(study).items():
+        vals: dict = {}
+        for rec in by_test.values():
+            if rec.get("status") == OBS_OK and rec.get("value") is not None:
+                vals[rec.get("observable")] = rec.get("value")
         if vals:
             out[arm] = vals
     return out
