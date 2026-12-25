@@ -139,7 +139,6 @@ def assess_ambition(investigation_dir: str | Path) -> AmbitionAssessment:
     single-scale.
     """
     d = Path(investigation_dir)
-    inv = _load_yaml(d / "investigation.yaml") or {}
     study = reconstruct_study_trajectory(d)
 
     tiers, origins, quantitative = set(), set(), 0

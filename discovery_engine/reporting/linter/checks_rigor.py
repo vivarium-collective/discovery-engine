@@ -4,19 +4,12 @@ and the campaign quality-bar checks.
 """
 from __future__ import annotations
 
-import datetime as _dt
-import hashlib
-import json
 import re
-from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from typing import Iterable, Iterator
 
 import yaml
 
 from discovery_engine.study.band_provenance import has_numeric_band as _is_numeric_band
-from discovery_engine.bibtex import bib_keys
-from discovery_engine.reporting.rigor import run_is_emitter_backed
 from discovery_engine.workspace_paths import WorkspacePaths
 from discovery_engine.study.observable_lint import reconcile_study_observables
 import re as _re
