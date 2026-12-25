@@ -558,6 +558,55 @@ def apply_result(request: GenerationRequest, result: GenerationResult, *,
     return apply_plan(plan, store=store)
 
 
+def commit_application(plan: "ApplicationPlan", *, ledger, store: "Store | None" = None,
+                       current_state_version: str = "", effect_key: str = "") -> dict:
+    """Apply a plan through the transition contract — write AND recover (Blueprint Increment 5,
+    Step 3). The effect runs first against a :class:`~discovery_engine.store.CapturingStore`, so the
+    authority guard re-check in :func:`apply_plan` **validates the proposed diff BEFORE any real
+    mutation** (a leak raises before a byte is written, where the old post-write guard detected it
+    only after corrupting). The validated writes are then materialized by replay and the transaction
+    is journaled through :func:`~discovery_engine.discover.transition.commit_transition`, which:
+    records the intent (``intent_id``) and reserves the budget estimate, reconciles a prior effect
+    by stable ``effect_key``, replays an already-committed action instead of re-materializing, and
+    refuses a request planned against a stale state version. Returns
+    ``{outcome, commit}`` — the apply outcome and the durable :class:`CommitRecord`. An inadmissible
+    plan is returned as ``{outcome, commit: None}`` with nothing journaled.
+
+    Materialization is replayable, not cross-file atomic: the commit is journaled only AFTER the
+    replay, so a crash mid-materialize leaves no commit and a resume re-runs — safe because the write
+    handlers are idempotent and the capturing replay is deterministic."""
+    from discovery_engine.store import CapturingStore, default_store
+    from discovery_engine.discover.transition import (
+        TransitionRequest, TransitionResult, commit_transition)
+
+    store = store or default_store()
+    if not plan.admissible:
+        return {"outcome": plan.blocked_outcome, "commit": None}
+
+    sandbox = CapturingStore(store)
+    outcome = apply_plan(plan, store=sandbox)            # validate-before-mutate: guard runs in the sandbox
+
+    req = TransitionRequest(
+        operation=plan.kind,
+        input_refs=[getattr(plan.request, "target", None) or plan.kind],
+        expected_state_version=current_state_version,
+        intent_id=getattr(plan.request, "id", "") or "",
+        effect_key=effect_key,
+        policy_context={"actor": "engine", "autonomous": True},
+        budget_estimate={"generation_calls": 1})
+
+    def _materialize(_req: TransitionRequest) -> TransitionResult:
+        applied = sandbox.materialize(store)             # replay the validated writes atomically per file
+        return TransitionResult(action_id=_req.action_id, status="executed",
+                                artifact_refs=list(applied),
+                                effect_receipts=([{"kind": "knowledge_edit", "ref": effect_key}]
+                                                 if effect_key else []),
+                                validation_findings=[], proposed_patch={"writes": applied})
+
+    commit = commit_transition(ledger, req, _materialize, current_state_version=current_state_version)
+    return {"outcome": outcome, "commit": commit}
+
+
 def run_requests(requests, *, fill, ws_root, inv_slug: str, budget=None,
                  apply_cli_verb=None, smoke_run=None, store: "Store | None" = None) -> list[dict]:
     """Dispatch typed GenerationRequests to a filler and apply the auto-gated ones.
