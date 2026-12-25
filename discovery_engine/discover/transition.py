@@ -25,6 +25,27 @@ This module is the shared primitive those paths will dispatch through:
 
 Pure except for the ledger's append-only file I/O. Behaviour is additive: nothing dispatches
 through it yet — the live ``execute_action`` / campaign wiring is the next increment.
+
+Authority placement and recovery protocol (Blueprint Increment 5, Step 1)
+------------------------------------------------------------------------
+A request carries two distinct identities. ``action_id`` (and ``intent``) name the LOGICAL
+intent — *this proposal, against this state* — and are what a retry of the same intent replays.
+``effect_identity`` (the explicit ``effect_key``) names the EXTERNAL effect — *this deterministic
+sim/lab run* — and is **state-independent**, so the same effect is recognised across differing
+intents, retries and state versions. Authority (the allow/deny/gated call, recorded as
+``policy_decision``/``authorization``) sits on the request, resolved before execution; the ledger
+is the sole writer of the durable record, so no path mutates scientific state without a commit.
+
+Recovery is ordered, and the external effect is the pivot a rollback cannot undo:
+  1. **Replay** — the action is already committed (or carries an effect receipt): return the prior
+     record, never re-run ``execute_fn``.
+  2. **Stale guard** — the request was planned against a superseded state version: refuse
+     (``status="stale"``) and record nothing, so the caller replans.
+  3. **Effect reconcile** — a declared ``effect_key`` was already performed under ANY intent:
+     replay that recorded effect rather than repeat it (local dedup by recorded effect identity).
+  4. Otherwise execute, journal the commit atomically, return it.
+External sources without an idempotency/reconciliation mechanism are the caller's to mark uncertain
+and reconcile explicitly — this module never auto-retries an unreconcilable external effect.
 """
 from __future__ import annotations
 
@@ -51,6 +72,9 @@ class TransitionRequest:
     policy_context: dict = dataclasses.field(default_factory=dict)   # {policy_version, actor, autonomous}
     budget_estimate: dict = dataclasses.field(default_factory=dict)  # {simulation_runs, …}
     rule_version: str = ""
+    intent_id: str = ""          # the LOGICAL intent (frontier item / proposal), stable across retries
+    effect_key: str = ""         # the external-effect idempotency identity — state-INDEPENDENT (opt-in)
+    policy_decision: str = ""    # the resolved authority decision: allow | deny | gated
 
     @property
     def action_id(self) -> str:
@@ -58,6 +82,20 @@ class TransitionRequest:
         proposal against the same state re-derives the same id, so a retry is recognisable."""
         return "tx:" + _hash(self.operation, tuple(self.input_refs or ()),
                              self.expected_state_version)
+
+    @property
+    def effect_identity(self) -> str:
+        """The idempotency key for this transition's EXTERNAL effect: the explicit ``effect_key``
+        when set — state-independent, so the same deterministic effect reconciles across differing
+        intents, retries and state versions — else the content-addressed ``action_id``. (For a sim
+        run, ``effect_key`` is :func:`run_action_id`; for a planned run it is the canonical
+        run-spec identity.)"""
+        return self.effect_key or self.action_id
+
+    @property
+    def intent(self) -> str:
+        """The logical intent id, falling back to ``action_id`` when none was supplied."""
+        return self.intent_id or self.action_id
 
 
 @dataclasses.dataclass
@@ -91,6 +129,8 @@ class CommitRecord:
     effect_receipts: list = dataclasses.field(default_factory=list)
     artifacts: list = dataclasses.field(default_factory=list)
     validation_findings: list = dataclasses.field(default_factory=list)
+    intent_id: str = ""                  # the logical intent this commit settles
+    effect_key: str = ""                 # the state-independent external-effect identity (if any)
     detail: str | None = None
 
     def to_row(self) -> dict:
@@ -146,6 +186,19 @@ class CommitLedger:
             return False
         return row.get("status") in TERMINAL_SUCCESS or bool(row.get("effect_receipts"))
 
+    def effect_performed(self, effect_key: str) -> dict | None:
+        """The prior committed record that already performed the external effect identified by
+        ``effect_key`` (state-independent), or ``None``. This is the general dedup-by-recorded-
+        effect-identity the blueprint's local run registry requires: a NEW intent (a different
+        ``action_id``) that would repeat a recorded effect reconciles to it instead of re-running.
+        Only a record carrying both that ``effect_key`` and an effect receipt counts."""
+        if not effect_key:
+            return None
+        for row in self._rows().values():
+            if row.get("effect_key") == effect_key and row.get("effect_receipts"):
+                return row
+        return None
+
     def record(self, commit: CommitRecord) -> CommitRecord:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with self.path.open("a", encoding="utf-8") as fh:
@@ -179,6 +232,15 @@ def commit_transition(ledger: CommitLedger, request: TransitionRequest, execute_
             rationale=f"planned against {request.expected_state_version}, "
                       f"state is now {current_state_version}")
 
+    # Reconcile by EFFECT identity: if a stable effect_key was declared and that external effect was
+    # already performed — under ANY intent/action_id — do not repeat it; replay the recorded effect.
+    # (Local deterministic dedup by recorded effect identity. External sources without an
+    # idempotency mechanism are the caller's to mark uncertain and reconcile explicitly, never here.)
+    if request.effect_key:
+        prior_effect = ledger.effect_performed(request.effect_key)
+        if prior_effect is not None:
+            return CommitRecord.from_row(prior_effect)
+
     result = execute_fn(request)
     pol = request.policy_context or {}
     commit = CommitRecord(
@@ -197,6 +259,8 @@ def commit_transition(ledger: CommitLedger, request: TransitionRequest, execute_
         effect_receipts=list(result.effect_receipts or []),
         artifacts=list(result.artifact_refs or []),
         validation_findings=list(result.validation_findings or []),
+        intent_id=request.intent,
+        effect_key=request.effect_key,
         detail=result.detail,
     )
     return ledger.record(commit)
