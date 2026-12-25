@@ -51,6 +51,56 @@ def _hash(*parts) -> str:
 _RUN_SETTLED = ("completed", "refuted", "inconclusive")
 
 
+def _run_regenerate_plan(regenerate_plan, ws_root, inv_slug, inv_spec, cyc, *, smoke_run, record,
+                         cycle_index) -> int:
+    """Increment 6 runtime, WIRED into the live loop. When a ``regenerate_plan`` seam is injected, it
+    yields regenerative-model-search jobs for this cycle — each a real ``{candidate_proposal, baseline,
+    competing, conditions, predict, observe, ...}`` built from the caller's composites and runner — and
+    this composes one :func:`regenerate_model` cycle (realize -> select -> evaluate -> synthesize) per
+    job, using the campaign's injected ``smoke_run`` where the job does not override it, and records each
+    as a typed ``regenerate`` ActionRecord. Returns the number of cycles that COMMITTED a scoped
+    conclusion (the drive's progress signal).
+
+    Gated by the seam itself: ``regenerate_plan is None`` -> no-op, byte-identical. Wrapped so model
+    search can never break the drive; a plan error yields no jobs, a per-job error is a typed
+    ``failed_execution`` record. The real composite-runner / observe seams live in the injected plan —
+    the engine stays pure, exactly as ``runner`` / ``fill`` / ``smoke_run`` are injected today."""
+    if regenerate_plan is None:
+        return 0
+    try:
+        jobs = regenerate_plan(ws_root, inv_slug, inv_spec, cyc) or []
+    except Exception:  # noqa: BLE001 — a broken plan must never break the loop
+        return 0
+    from discovery_engine.phases.regenerate import regenerate_model
+
+    committed = 0
+    for job in jobs:
+        cand_id = str(((job or {}).get("candidate_proposal") or {}).get("id") or "")
+        try:
+            kw = dict(job or {})
+            kw.setdefault("smoke_run", smoke_run)
+            out = regenerate_model(**kw)
+        except Exception as e:  # noqa: BLE001 — a per-job failure is a typed record, not a crash
+            record(ActionRecord(
+                id=_hash("regenerate", cand_id, "error"), kind="regenerate", target=cand_id,
+                cycle_index=cycle_index, policy_decision="autonomous",
+                execution_status="failed_execution", input_hash=_hash(cand_id), artifacts=[],
+                depends_on=[], detail=str(e)))
+            continue
+        status = out.get("status")
+        landed = [c.get("hypothesis") for c in ((out.get("synthesis") or {}).get("committed") or [])]
+        # complete -> executed; otherwise the typed early stop (invalid / smoke_failed / no_experiment)
+        es = "executed" if status == "complete" else (status or "skipped")
+        record(ActionRecord(
+            id=_hash("regenerate", cand_id, out.get("version") or ""), kind="regenerate",
+            target=cand_id, cycle_index=cycle_index, policy_decision="autonomous",
+            execution_status=es, input_hash=_hash(cand_id), artifacts=landed, depends_on=[],
+            detail=out.get("stage")))
+        if landed:
+            committed += 1
+    return committed
+
+
 def _unified_ledger_enabled() -> bool:
     """Migration feature gate (Blueprint Increment 5, Step 4). When truthy, the campaign ALSO journals
     each action through the one common transition ledger (a side-car ``commit_ledger.jsonl``), so
@@ -147,7 +197,7 @@ def _load_ledger(path: Path) -> dict:
 def run_discovery_campaign(ws_root: Path | str, inv_slug: str, *, autonomous: bool = False,
                            runner=None, budget=None, max_iterations: int = 8, policy=None,
                            gates=None, fill=None, apply_cli_verb=None, smoke_run=None,
-                           render_hook=None,
+                           render_hook=None, regenerate_plan=None,
                            build_hook=None, worktree=None, resources=None, transcript=None) -> dict:
     """Drive one investigation through a bounded sequence of
     project -> apply -> advance/grade -> persist cycles, under ``budget`` and the autonomy
@@ -181,6 +231,7 @@ def run_discovery_campaign(ws_root: Path | str, inv_slug: str, *, autonomous: bo
     actions: list[ActionRecord] = []
     applied_total = 0
     mechanisms_learned = 0       # Increment 6: confirmed mechanisms posted to the KB this run
+    models_regenerated = 0       # Increment 6: regenerative-model-search cycles that committed a change
     # Generation requests already APPLIED this run, by request id. A generation act (e.g.
     # interpret_finding) writes prose but does not RESOLVE the frontier item it answers (an open
     # challenge / divergence stays open for real adjudication — interpretation is never evidence),
@@ -252,6 +303,14 @@ def run_discovery_campaign(ws_root: Path | str, inv_slug: str, *, autonomous: bo
                 kb_path=default_kb_path(ws_root)))
         except Exception:  # noqa: BLE001 — knowledge capture must never break the loop
             pass
+
+        # Increment 6 runtime, wired: compose a regenerative-model-search cycle per job the injected
+        # plan yields (realize -> select -> evaluate -> synthesize), recording each. No seam -> no-op.
+        _regen = _run_regenerate_plan(regenerate_plan, ws_root, inv_slug, inv_spec, cyc,
+                                      smoke_run=smoke_run, record=_record, cycle_index=i)
+        if _regen:
+            models_regenerated += _regen
+            progressed = True
 
         # 1) Authorized apply of model-revision proposals — the autonomous equivalent of
         #    `revise --approve` then `revise --apply`. Adjudication of the resulting evidence
@@ -401,5 +460,6 @@ def run_discovery_campaign(ws_root: Path | str, inv_slug: str, *, autonomous: bo
             "ledger_path": str(ledger_file),
             "commit_ledger_path": str(commit_ledger.path) if commit_ledger else None,
             "mechanisms_learned": mechanisms_learned,     # confirmed mechanisms posted to the KB
+            "models_regenerated": models_regenerated,     # regenerative-search cycles that committed
             "transcript": str(transcript) if transcript else None,
             "resources": len(resources) if resources else 0}
