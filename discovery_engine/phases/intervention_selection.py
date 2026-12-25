@@ -12,7 +12,7 @@ Pure — composes the existing kernels; adds no new scoring path.
 from __future__ import annotations
 
 from discovery_engine.phases.assessment import compare_alternatives, assess
-from discovery_engine.phases.assessment_view import legacy_verdict
+from discovery_engine.phases.assessment_view import L_SUPPORTED, legacy_verdict
 from discovery_engine.phases.experiment_utility import best_experiment
 
 
@@ -80,7 +80,7 @@ def conclusions_and_residuals(evaluation: dict) -> dict:
     for a in evaluation.get("assessments") or []:
         entry = {"hypothesis": a.get("hypothesis"), "verdict": a.get("verdict"),
                  "residual": a.get("residual"), "assessment": a.get("id")}
-        (conclusions if a.get("legacy_verdict") == "supported" else residuals).append(entry)
+        (conclusions if a.get("legacy_verdict") == L_SUPPORTED else residuals).append(entry)
     return {"conclusions": conclusions, "residuals": residuals,
             "comparison": (evaluation.get("comparison") or {}).get("outcome"),
             "integrity_ok": bool(evaluation.get("integrity_ok"))}

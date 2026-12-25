@@ -65,7 +65,7 @@ def regenerate_model(*, candidate_proposal: dict, baseline: dict, competing: lis
     typed stop: ``invalid`` / ``smoke_failed`` (stage ``realize``) or ``no_experiment`` (stage
     ``select``). Pure given the three seams; deterministic under replay."""
     realization = realize_candidate(candidate_proposal, baseline, smoke_run=smoke_run,
-                                    model_version=candidate_version, )
+                                    model_version=candidate_version)
     if realization.get("status") != "realized":
         return {"status": realization.get("status"), "stage": "realize", "realization": realization,
                 "selection": None, "observation": None, "evaluation": None, "synthesis": None}
