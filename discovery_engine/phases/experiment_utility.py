@@ -100,6 +100,72 @@ def _expected_as_band(expected) -> dict | None:
     return {"low": lo, "high": hi}
 
 
+# --- Increment 4, Step 3: composite scientific utility (separation + cost + coverage) ----------
+
+SCIENTIFIC = "scientific"       # a run that discriminates competing hypotheses
+AUXILIARY = "auxiliary"         # a visualization/report-driven run — never outranks a scientific one
+
+
+def experiment_utility(candidate: dict) -> dict:
+    """Composite scientific utility for one admissible candidate experiment.
+
+    The ranking is scientific-first by TIER: a candidate that actually discriminates hypotheses
+    (``kind == "scientific"`` and ``separation > 0``) is tier 1 and is ALWAYS preferred over an
+    ``auxiliary`` (visualization/report-driven) candidate, whatever the latter's numbers — a viz or
+    report gap never outranks a scientific decision. Within a tier, utility is
+    ``separation * coverage / cost`` (auxiliary uses ``coverage / cost``, with no separation credit).
+    Returns the candidate annotated with ``tier``, ``utility``, a human ``reason`` and the
+    ``source_method``. Pure."""
+    c = candidate or {}
+    sep = float(c.get("separation") or 0.0)
+    cost = float(c.get("cost") or 1.0) or 1.0
+    coverage = float(c.get("coverage") if c.get("coverage") is not None else 1.0)
+    kind = c.get("kind") or SCIENTIFIC
+    scientific = kind == SCIENTIFIC and sep > 0.0
+    tier = 1 if scientific else 0
+    utility = (sep * coverage / cost) if scientific else (coverage / cost if kind == AUXILIARY else 0.0)
+    reason = (f"discriminates at separation {sep:.3f}, coverage {coverage:g}, cost {cost:g}"
+              if scientific else
+              (f"auxiliary ({kind}) — ranked below every scientific experiment"
+               if kind == AUXILIARY else
+               f"no discrimination (separation {sep:.3f}) — not a scientific experiment"))
+    return {**c, "tier": tier, "utility": utility, "reason": reason,
+            "source_method": c.get("source_method") or "separation_cost_coverage@1"}
+
+
+def rank_by_utility(candidates: list) -> list:
+    """Rank admissible candidate experiments by composite utility, scientific tier first (a
+    visualization/report candidate never outranks a scientific one), then utility, deterministically
+    (``id``/``spec_id`` breaks ties). Each row carries its ``reason`` + ``source_method``. Pure."""
+    scored = [experiment_utility(c) for c in candidates or [] if isinstance(c, dict)]
+    scored.sort(key=lambda r: (-r["tier"], -r["utility"], str(r.get("id") or r.get("spec_id") or "")))
+    for i, r in enumerate(scored):
+        r["rank"] = i
+    return scored
+
+
+def observation_reuse_sufficient(observable, condition, observations: list) -> dict:
+    """Whether an existing recorded Observation already covers a candidate (observable, condition),
+    so a new run is unnecessary. Returns ``{sufficient, reason, observation_ref}``. A reuse is
+    sufficient only when a VERIFIED observation of the same observable under the same condition
+    exists — the plan then records WHY the reused observation suffices instead of spending a run.
+    Pure."""
+    want_obs = str(observable or "").strip().lower()
+    want_cond = {str(k).lower(): str(v).lower() for k, v in (condition or {}).items()}
+    for o in observations or []:
+        if not isinstance(o, dict) or str(o.get("observable") or "").strip().lower() != want_obs:
+            continue
+        if o.get("authority") not in (None, "verified_trace") or o.get("status") not in (None, "ok"):
+            continue
+        oc = o.get("conditions") or {}
+        ocn = {str(k).lower(): str(v).lower() for k, v in oc.items()} if isinstance(oc, dict) else {}
+        if all(ocn.get(k) == v for k, v in want_cond.items()):
+            return {"sufficient": True, "observation_ref": o.get("id"),
+                    "reason": f"a verified observation of {observable!r} under this condition already exists"}
+    return {"sufficient": False, "observation_ref": None,
+            "reason": "no verified observation covers this observable+condition — a run is required"}
+
+
 def rank_study_experiments(inv_spec: dict, study_slug: str, *, min_score: float = 0.3) -> dict:
     """Rank a study's candidate experiments — each a (observable, intervention ``when``)
     regime — by how well it discriminates the study's live competing hypotheses, scoring
