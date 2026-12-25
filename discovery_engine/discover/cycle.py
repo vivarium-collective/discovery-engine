@@ -252,14 +252,14 @@ def run_cycle(inv_spec: dict, studies_by_slug: dict[str, dict], *,
     bundle["questions"] = all_regenerated_questions(bundle["discrepancies"], inv_spec)
     # The inference kernel's assessment view (Incr 3, Step 5): register the investigation's
     # predictions, join them to the studies' recorded Observations, and compare the competing
-    # hypotheses per observation. Additive + legacy-projected (`assessment_verdict_status`), so
-    # run_cycle/campaign and the revision predicates can read the typed assessments (with scope +
-    # refs) without any change to existing verdict/status consumers. Pure.
-    from discovery_engine.phases.assessment_view import build_assessment_view, view_verdict_status
+    # hypotheses per observation. Additive + pure — ONE typed representation (with scope + refs).
+    # A caller that wants the rolled-up verdict derives it on demand via view_verdict_status(view);
+    # the roll-up is not cached in the bundle (it had no consumer — the per-observation statuses
+    # already carry it).
+    from discovery_engine.phases.assessment_view import build_assessment_view
     _view = build_assessment_view((inv_spec or {}).get("hypotheses") or [],
                                   _investigation_observations(studies_by_slug))
     bundle["assessment_view"] = _view
-    bundle["assessment_verdict_status"] = view_verdict_status(_view)
     bundle["revision_proposals"] = propose_model_revisions(
         inv_spec, studies_by_slug, evaluation, evidence_state, mvs,
         catalog if catalog is not None else build_catalog(studies_by_slug))

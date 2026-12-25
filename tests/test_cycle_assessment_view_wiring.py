@@ -36,14 +36,13 @@ def _inv():
 
 def test_run_cycle_attaches_a_discriminating_assessment_view():
     bundle = discover.run_cycle(_inv(), {"s1": _study_with_graded_run()})
-    assert "assessment_view" in bundle and "assessment_verdict_status" in bundle
+    assert "assessment_view" in bundle
     view = bundle["assessment_view"]
     # the observation discriminates: H_closes favored over H_open
     (entry,) = view["by_observation"].values()
     assert entry["observable"] == "closure_gap"
     assert entry["comparison"]["outcome"] == "favored"
     assert entry["status"] == "supported"
-    assert bundle["assessment_verdict_status"] == "supported"
     # every assessment is traceable to a registered prediction + the observation
     assert all(a["prediction_ref"] and a["observation_ref"] for a in view["assessments"])
 
@@ -53,7 +52,7 @@ def test_run_cycle_view_is_empty_but_present_without_graded_runs():
     study = {"name": "s1", "investigation": "og", "claim": "x", "runs": []}  # no graded runs
     bundle = discover.run_cycle(inv, {"s1": study})
     assert bundle["assessment_view"]["by_observation"] == {}
-    assert bundle["assessment_verdict_status"] == "inconclusive"   # conservative: never claims support
+    # the roll-up (view_verdict_status) is derivable on demand; not cached in the bundle
 
 
 def test_wiring_is_additive_existing_keys_intact():
