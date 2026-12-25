@@ -11,9 +11,11 @@ Pure — composes the existing kernels; adds no new scoring path.
 """
 from __future__ import annotations
 
-from discovery_engine.phases.assessment import compare_alternatives, assess
-from discovery_engine.phases.assessment_view import L_SUPPORTED, legacy_verdict
+from discovery_engine.phases.assessment_view import (
+    L_SUPPORTED, assess_against_observation,
+)
 from discovery_engine.phases.experiment_utility import best_experiment
+from discovery_engine.phases.prediction_registry import primary_observable
 
 
 def _control_arm(control) -> dict:
@@ -24,10 +26,7 @@ def _control_arm(control) -> dict:
 
 
 def _held_out_observable(best: dict) -> "str | None":
-    for p in best.get("predictions") or []:
-        if isinstance(p, dict) and p.get("observable"):
-            return str(p["observable"])
-    return None
+    return primary_observable(best.get("predictions")) or None
 
 
 def select_intervention(hypotheses: list, conditions: list, *, predict, min_score: float = 0.5,
@@ -61,14 +60,8 @@ def evaluate_held_out(registered_predictions: list, observation: dict, *,
         return {"integrity_ok": False, "assessments": [], "comparison": None,
                 "reason": "predictions are not all precommitted — refusing to score a held-out test "
                           "on predictions that could have been altered after the observation"}
-    assessments = []
-    for p in preds:
-        a = assess(p, observation)
-        a["legacy_verdict"] = legacy_verdict(a)
-        a["hypothesis"] = p.get("hypothesis")
-        assessments.append(a)
-    return {"integrity_ok": True, "assessments": assessments,
-            "comparison": compare_alternatives(assessments, min_separation=min_separation)}
+    scored = assess_against_observation(preds, observation, min_separation=min_separation)
+    return {"integrity_ok": True, **scored}
 
 
 def conclusions_and_residuals(evaluation: dict) -> dict:

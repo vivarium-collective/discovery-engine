@@ -53,6 +53,22 @@ def legacy_status(comparison: dict) -> str:
     return _OUTCOME_TO_LEGACY.get((comparison or {}).get("outcome"), L_INCONCLUSIVE)
 
 
+def assess_against_observation(predictions: list, observation: dict, *,
+                               min_separation: float = 0.0) -> dict:
+    """Join each prediction to one ``observation``, attach its legacy ``verdict`` + ``hypothesis``, and
+    compare the alternatives. Returns ``{assessments, comparison}``. This is the single place the
+    assess -> legacy-verdict -> compare loop lives — ``build_assessment_view`` (per observation) and the
+    held-out ``evaluate_held_out`` both call it, so the attach-convention has one definition. Pure."""
+    a_list = []
+    for p in predictions or []:
+        a = assess(p, observation)
+        a["legacy_verdict"] = legacy_verdict(a)
+        a["hypothesis"] = (p or {}).get("hypothesis")
+        a_list.append(a)
+    return {"assessments": a_list,
+            "comparison": compare_alternatives(a_list, min_separation=min_separation)}
+
+
 def build_assessment_view(hypotheses: list, observations: list, *,
                           model_version=None, min_separation: float = 0.0) -> dict:
     """Compose the inference kernel over ``hypotheses`` and a study's ``observations``.
@@ -73,11 +89,8 @@ def build_assessment_view(hypotheses: list, observations: list, *,
         preds = [p for p in predictions if _norm(p.get("observable")) == _norm(o.get("observable"))]
         if not preds:
             continue
-        a_list = [assess(p, o) for p in preds]
-        for a, p in zip(a_list, preds):
-            a["legacy_verdict"] = legacy_verdict(a)
-            a["hypothesis"] = p.get("hypothesis")
-        cmp = compare_alternatives(a_list, min_separation=min_separation)
+        scored = assess_against_observation(preds, o, min_separation=min_separation)
+        a_list, cmp = scored["assessments"], scored["comparison"]
         by_observation[o.get("id")] = {
             "observable": o.get("observable"),
             "comparison": cmp,

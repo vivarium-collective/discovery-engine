@@ -33,6 +33,16 @@ def relative_band(value: float, tolerance: float = DEFAULT_TOLERANCE) -> dict:
     return {"low": lo, "high": hi}
 
 
+def primary_observable(predictions, fallback: str = "") -> str:
+    """The first prediction's observable — skipping entries without one — else ``fallback``. The single
+    definition of "which observable does this prediction set concern", shared by the phases that read
+    the leading prediction (realization, the mechanism library, the held-out selector). Pure."""
+    for p in predictions or []:
+        if isinstance(p, dict) and p.get("observable"):
+            return str(p["observable"])
+    return fallback
+
+
 def _canon(payload) -> str:
     return json.dumps(payload, sort_keys=True, default=str)
 
