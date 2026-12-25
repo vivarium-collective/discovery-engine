@@ -8,23 +8,12 @@ imports the logic from the sibling submodules and renders their results.
 from __future__ import annotations
 
 import argparse
-import copy
-import datetime as _dt
-import hashlib
-import re
-from io import StringIO
 from pathlib import Path
 
-from ruamel.yaml import YAML
 
-from discovery_engine.projection.argument import derive_argument, merge_argument
-from discovery_engine.investigation.import_ import investigation_members, investigations_dir, studies_dir
-from discovery_engine.projection.knowledge import canonical_verdict, derive_knowledge, merge_knowledge
-from discovery_engine.projection.narrative import audit, narrate
-from discovery_engine.study.run_command import render_command, run_command
-from discovery_engine.study.io import atomic_write, load_yaml, load_yaml_mapping, save_yaml_atomic
-from discovery_engine.projection.synthesis import open_calls, synthesize_gates
-from discovery_engine.reporting.validation import ValidationContext, run_validators
+from discovery_engine.investigation.import_ import investigations_dir, studies_dir
+from discovery_engine.study.run_command import run_command
+from discovery_engine.study.io import load_yaml, load_yaml_mapping
 
 from discovery_engine.discover._common import (
     EPISTEMIC_RELATIONS,

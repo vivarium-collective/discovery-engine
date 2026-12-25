@@ -33,8 +33,6 @@ through a lazy in-function import, so the package stays acyclic.
 """
 from __future__ import annotations
 
-import argparse
-import copy
 import datetime as _dt
 import hashlib
 import re
@@ -42,7 +40,6 @@ from io import StringIO
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from ruamel.yaml import YAML
 
 if TYPE_CHECKING:
     from discovery_engine.store import Store
