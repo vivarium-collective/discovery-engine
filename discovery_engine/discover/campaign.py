@@ -180,6 +180,7 @@ def run_discovery_campaign(ws_root: Path | str, inv_slug: str, *, autonomous: bo
 
     actions: list[ActionRecord] = []
     applied_total = 0
+    mechanisms_learned = 0       # Increment 6: confirmed mechanisms posted to the KB this run
     # Generation requests already APPLIED this run, by request id. A generation act (e.g.
     # interpret_finding) writes prose but does not RESOLVE the frontier item it answers (an open
     # challenge / divergence stays open for real adjudication — interpretation is never evidence),
@@ -239,6 +240,18 @@ def run_discovery_campaign(ws_root: Path | str, inv_slug: str, *, autonomous: bo
         inv_path, inv_spec, studies = load_cycle_inputs(ws_root, inv_slug)
         cyc = _cycle_with_evidence(ws_root, inv_slug, inv_spec, studies)
         progressed = False
+
+        # Increment 6: accumulate every mechanism the inference kernel CONFIRMED this cycle into the
+        # workspace mechanism knowledge base, so the engine's future hypotheses improve as it
+        # discovers. Idempotent + evidence-gated; wrapped so knowledge capture can never break a drive.
+        try:
+            from discovery_engine.phases.mechanism_library import (
+                default_kb_path, learn_supported_mechanisms)
+            mechanisms_learned += len(learn_supported_mechanisms(
+                cyc.get("assessment_view"), (inv_spec or {}).get("hypotheses") or [],
+                kb_path=default_kb_path(ws_root)))
+        except Exception:  # noqa: BLE001 — knowledge capture must never break the loop
+            pass
 
         # 1) Authorized apply of model-revision proposals — the autonomous equivalent of
         #    `revise --approve` then `revise --apply`. Adjudication of the resulting evidence
@@ -387,5 +400,6 @@ def run_discovery_campaign(ws_root: Path | str, inv_slug: str, *, autonomous: bo
             "inv_path": str(inv_path) if inv_path else None,
             "ledger_path": str(ledger_file),
             "commit_ledger_path": str(commit_ledger.path) if commit_ledger else None,
+            "mechanisms_learned": mechanisms_learned,     # confirmed mechanisms posted to the KB
             "transcript": str(transcript) if transcript else None,
             "resources": len(resources) if resources else 0}
