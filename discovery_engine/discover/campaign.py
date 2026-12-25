@@ -122,9 +122,10 @@ def _unified_ledger_enabled() -> bool:
     Scope of "off by default": only this *campaign action mirror* is gated — the campaign's own ledger
     and behaviour stay byte-identical when it is off. It does NOT gate the file: ``advance_cycle`` writes
     run-effect receipts into the same ``commit_ledger.jsonl`` unconditionally (keyed by
-    ``run_action_id(target, model_version)``, a different scheme), so the side-car may already exist with
-    the gate off. Reconciling the two effect-key schemes into one writer is the sequenced follow-up
-    before the legacy mutator can be retired."""
+    ``run_action_id(target, model_version)``). The two share the file as complementary row species — the
+    mirror's operation TRACE (action-id keyed, no receipt) and advance's run-effect RECEIPT — so they do
+    not collide and need no reconciliation. Retiring the legacy ``campaign_ledger.jsonl`` mutator in
+    favour of the trace rows is the remaining sequenced step."""
     import os
     return os.environ.get("DISCOVERY_ENGINE_UNIFIED_LEDGER", "").strip().lower() in (
         "1", "true", "yes", "on")
@@ -133,22 +134,21 @@ def _unified_ledger_enabled() -> bool:
 def _action_to_commit(rec: "ActionRecord"):
     """Parity map from a campaign :class:`ActionRecord` to the common
     :class:`~discovery_engine.discover.transition.CommitRecord` (Increment 5, Step 4) — the migration
-    wrapper. Preserves the action id and the operation trace; a SETTLED run carries a simulation
-    effect receipt (and a stable ``effect_key``), so the common ledger's effect-identity dedup
-    recognises the run the way :func:`~discovery_engine.discover.transition.record_run_effect` does."""
+    wrapper. It records the campaign's operation TRACE (id, status, target, authorization, artifacts)
+    and carries NO effect receipt.
+
+    One run, one effect receipt: :func:`~discovery_engine.discover.cycle.advance_cycle`'s
+    ``record_run_effect`` is the SOLE run-effect writer — it journals the keyed receipt
+    (``run_action_id(target, model_version)``) into this same ``commit_ledger.jsonl`` unconditionally.
+    The mirror therefore never writes a second, differently-keyed receipt for the run; the two writers
+    share one file as complementary row species (the action trace keyed by action id, the effect
+    receipt keyed by run identity) that do not collide and need no reconciliation."""
     from discovery_engine.discover.transition import CommitRecord
-    settled_run = rec.kind == "run" and rec.execution_status in _RUN_SETTLED
     return CommitRecord(
         action_id=rec.id, operation=rec.kind, status=rec.execution_status, target=rec.target,
         input_hash=rec.input_hash, authorization=rec.policy_decision or "",
         artifacts=list(rec.artifacts or []),
-        # a settled run is a real external effect even when no run_ids surfaced — fall back to the
-        # target as the receipt ref so the run is always recognised as an effect on record.
-        effect_receipts=(([{"kind": "simulation", "ref": a} for a in (rec.artifacts or [])]
-                          or [{"kind": "simulation", "ref": rec.target}])
-                         if settled_run else []),
-        intent_id=rec.id, effect_key=(rec.id if settled_run else ""),
-        rationale=rec.kind, detail=rec.detail)
+        intent_id=rec.id, rationale=rec.kind, detail=rec.detail)
 
 
 # The §1 execution-state taxonomy. Execution is separated from verdict ("Progress ⊥ verdict":
