@@ -114,41 +114,7 @@ def _run_regenerate_plan(regenerate_plan, ws_root, inv_slug, inv_spec, cyc, *, s
     return committed
 
 
-def _unified_ledger_enabled() -> bool:
-    """Migration feature gate (Blueprint Increment 5, Step 4). When truthy, the campaign ALSO mirrors
-    each action into the one common transition ledger (the side-car ``commit_ledger.jsonl``), keyed by
-    the ActionRecord id, while the legacy ``campaign_ledger.jsonl`` is still written unchanged.
-
-    Scope of "off by default": only this *campaign action mirror* is gated — the campaign's own ledger
-    and behaviour stay byte-identical when it is off. It does NOT gate the file: ``advance_cycle`` writes
-    run-effect receipts into the same ``commit_ledger.jsonl`` unconditionally (keyed by
-    ``run_action_id(target, model_version)``). The two share the file as complementary row species — the
-    mirror's operation TRACE (action-id keyed, no receipt) and advance's run-effect RECEIPT — so they do
-    not collide and need no reconciliation. Retiring the legacy ``campaign_ledger.jsonl`` mutator in
-    favour of the trace rows is the remaining sequenced step."""
-    import os
-    return os.environ.get("DISCOVERY_ENGINE_UNIFIED_LEDGER", "").strip().lower() in (
-        "1", "true", "yes", "on")
-
-
-def _action_to_commit(rec: "ActionRecord"):
-    """Parity map from a campaign :class:`ActionRecord` to the common
-    :class:`~discovery_engine.discover.transition.CommitRecord` (Increment 5, Step 4) — the migration
-    wrapper. It records the campaign's operation TRACE (id, status, target, authorization, artifacts)
-    and carries NO effect receipt.
-
-    One run, one effect receipt: :func:`~discovery_engine.discover.cycle.advance_cycle`'s
-    ``record_run_effect`` is the SOLE run-effect writer — it journals the keyed receipt
-    (``run_action_id(target, model_version)``) into this same ``commit_ledger.jsonl`` unconditionally.
-    The mirror therefore never writes a second, differently-keyed receipt for the run; the two writers
-    share one file as complementary row species (the action trace keyed by action id, the effect
-    receipt keyed by run identity) that do not collide and need no reconciliation."""
-    from discovery_engine.discover.transition import CommitRecord
-    return CommitRecord(
-        action_id=rec.id, operation=rec.kind, status=rec.execution_status, target=rec.target,
-        input_hash=rec.input_hash, authorization=rec.policy_decision or "",
-        artifacts=list(rec.artifacts or []),
-        intent_id=rec.id, rationale=rec.kind, detail=rec.detail)
+_COMMIT_LEDGER = "commit_ledger.jsonl"   # the one ledger: campaign action rows + advance effect receipts
 
 
 # The §1 execution-state taxonomy. Execution is separated from verdict ("Progress ⊥ verdict":
@@ -269,29 +235,27 @@ def run_discovery_campaign(ws_root: Path | str, inv_slug: str, *, autonomous: bo
     # charge is replayed from prior executed runs, and each action is appended at most once.
     inv_path, _inv0, _st0 = load_cycle_inputs(ws_root, inv_slug)
     ledger_file = _ledger_path(inv_path)
-    ledger = _load_ledger(ledger_file)
+    # The one ledger: the campaign's native ActionRecord rows are co-located in commit_ledger.jsonl
+    # next to advance_cycle's run-effect receipts (keyed tx:…). Its action rows carry "kind"; the
+    # receipt rows do not, so the run-count and resume reads below naturally skip the receipts.
+    # Legacy: campaign_ledger.jsonl is still written as a removable parity net, and still read on a
+    # resume of an investigation whose commit_ledger.jsonl predates co-location.
+    commit_file = ledger_file.parent / _COMMIT_LEDGER
+    ledger = _load_ledger(commit_file) or _load_ledger(ledger_file)
     recorded_ids = set(ledger)
     runs_done = sum(1 for r in ledger.values()
                     if r.get("kind") == "run"
                     and r.get("execution_status") in _RUN_SETTLED)
 
-    # Step 4 migration: when the feature gate is on, also journal each action through the one common
-    # transition ledger (side-car), so sim/eval runs route through the shared primitive. Default off
-    # -> commit_ledger is None and the legacy path below is byte-identical.
-    commit_ledger = None
-    if _unified_ledger_enabled():
-        from discovery_engine.discover.transition import CommitLedger
-        commit_ledger = CommitLedger(ledger_file.parent / "commit_ledger.jsonl")
-
     def _record(rec: ActionRecord) -> ActionRecord:
         actions.append(rec)
         if rec.id not in recorded_ids:          # durable, append-only, de-duplicated by id
             recorded_ids.add(rec.id)
-            ledger_file.parent.mkdir(parents=True, exist_ok=True)
-            with ledger_file.open("a", encoding="utf-8") as fh:
-                fh.write(json.dumps(rec.to_dict()) + "\n")
-            if commit_ledger is not None:        # parity mirror through the common primitive
-                commit_ledger.record(_action_to_commit(rec))
+            row = json.dumps(rec.to_dict()) + "\n"
+            for f in (commit_file, ledger_file):   # the one ledger + the legacy parity net
+                f.parent.mkdir(parents=True, exist_ok=True)
+                with f.open("a", encoding="utf-8") as fh:
+                    fh.write(row)
         return rec
 
     def _persist(ip, spec, sts):
@@ -491,7 +455,7 @@ def run_discovery_campaign(ws_root: Path | str, inv_slug: str, *, autonomous: bo
             "runs": runs_done, "actions": [a.to_dict() for a in actions],
             "inv_path": str(inv_path) if inv_path else None,
             "ledger_path": str(ledger_file),
-            "commit_ledger_path": str(commit_ledger.path) if commit_ledger else None,
+            "commit_ledger_path": str(commit_file),
             "mechanisms_learned": mechanisms_learned,     # confirmed mechanisms posted to the KB
             "models_regenerated": models_regenerated,     # regenerative-search cycles that committed
             "transcript": str(transcript) if transcript else None,
