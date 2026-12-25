@@ -47,6 +47,42 @@ def _hash(*parts) -> str:
     return hashlib.sha256("|".join(str(p) for p in parts).encode()).hexdigest()[:16]
 
 
+#: Run execution states that mean the simulation actually executed (a real external effect).
+_RUN_SETTLED = ("completed", "refuted", "inconclusive")
+
+
+def _unified_ledger_enabled() -> bool:
+    """Migration feature gate (Blueprint Increment 5, Step 4). When truthy, the campaign ALSO journals
+    each action through the one common transition ledger (a side-car ``commit_ledger.jsonl``), so
+    sim/eval runs route through the shared primitive — while the legacy ``campaign_ledger.jsonl`` is
+    still written unchanged, for parity. OFF by default: live behaviour stays byte-identical until the
+    mirror's operation trace + persistence are verified and the legacy mutator can be retired."""
+    import os
+    return os.environ.get("DISCOVERY_ENGINE_UNIFIED_LEDGER", "").strip().lower() in (
+        "1", "true", "yes", "on")
+
+
+def _action_to_commit(rec: "ActionRecord"):
+    """Parity map from a campaign :class:`ActionRecord` to the common
+    :class:`~discovery_engine.discover.transition.CommitRecord` (Increment 5, Step 4) — the migration
+    wrapper. Preserves the action id and the operation trace; a SETTLED run carries a simulation
+    effect receipt (and a stable ``effect_key``), so the common ledger's effect-identity dedup
+    recognises the run the way :func:`~discovery_engine.discover.transition.record_run_effect` does."""
+    from discovery_engine.discover.transition import CommitRecord
+    settled_run = rec.kind == "run" and rec.execution_status in _RUN_SETTLED
+    return CommitRecord(
+        action_id=rec.id, operation=rec.kind, status=rec.execution_status, target=rec.target,
+        input_hash=rec.input_hash, authorization=rec.policy_decision or "",
+        artifacts=list(rec.artifacts or []),
+        # a settled run is a real external effect even when no run_ids surfaced — fall back to the
+        # target as the receipt ref so the run is always recognised as an effect on record.
+        effect_receipts=(([{"kind": "simulation", "ref": a} for a in (rec.artifacts or [])]
+                          or [{"kind": "simulation", "ref": rec.target}])
+                         if settled_run else []),
+        intent_id=rec.id, effect_key=(rec.id if settled_run else ""),
+        rationale=rec.kind, detail=rec.detail)
+
+
 # The §1 execution-state taxonomy. Execution is separated from verdict ("Progress ⊥ verdict":
 # a failed execution is not a refuted hypothesis): a run that executed and whose prediction was
 # wrong is `refuted` (the science spoke), distinct from `failed_execution` (the run itself did
@@ -167,7 +203,15 @@ def run_discovery_campaign(ws_root: Path | str, inv_slug: str, *, autonomous: bo
     recorded_ids = set(ledger)
     runs_done = sum(1 for r in ledger.values()
                     if r.get("kind") == "run"
-                    and r.get("execution_status") in ("completed", "refuted", "inconclusive"))
+                    and r.get("execution_status") in _RUN_SETTLED)
+
+    # Step 4 migration: when the feature gate is on, also journal each action through the one common
+    # transition ledger (side-car), so sim/eval runs route through the shared primitive. Default off
+    # -> commit_ledger is None and the legacy path below is byte-identical.
+    commit_ledger = None
+    if _unified_ledger_enabled():
+        from discovery_engine.discover.transition import CommitLedger
+        commit_ledger = CommitLedger(ledger_file.parent / "commit_ledger.jsonl")
 
     def _record(rec: ActionRecord) -> ActionRecord:
         actions.append(rec)
@@ -176,6 +220,8 @@ def run_discovery_campaign(ws_root: Path | str, inv_slug: str, *, autonomous: bo
             ledger_file.parent.mkdir(parents=True, exist_ok=True)
             with ledger_file.open("a", encoding="utf-8") as fh:
                 fh.write(json.dumps(rec.to_dict()) + "\n")
+            if commit_ledger is not None:        # parity mirror through the common primitive
+                commit_ledger.record(_action_to_commit(rec))
         return rec
 
     def _persist(ip, spec, sts):
@@ -340,5 +386,6 @@ def run_discovery_campaign(ws_root: Path | str, inv_slug: str, *, autonomous: bo
             "runs": runs_done, "actions": [a.to_dict() for a in actions],
             "inv_path": str(inv_path) if inv_path else None,
             "ledger_path": str(ledger_file),
+            "commit_ledger_path": str(commit_ledger.path) if commit_ledger else None,
             "transcript": str(transcript) if transcript else None,
             "resources": len(resources) if resources else 0}
