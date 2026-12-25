@@ -17,6 +17,7 @@ from pathlib import Path
 from discovery_engine.phases.generation import GenerationResult
 from discovery_engine.phases.assessment_view import L_SUPPORTED
 from discovery_engine.phases.hypothesis_proposal import build_hypothesis_proposal
+from discovery_engine.phases.prediction_registry import primary_observable
 from discovery_engine.phases.prediction_registry import relative_band as _band  # shared band + tolerance
 
 
@@ -114,8 +115,7 @@ def mechanism_from_supported_hypothesis(hypothesis: dict, *, evidence_ref: str) 
     support, it records a mechanism already judged supported. Raises if the hypothesis has no
     mechanism. Pure."""
     h = hypothesis or {}
-    preds = [p for p in (h.get("predictions") or []) if isinstance(p, dict) and p.get("observable")]
-    observable = str(preds[0]["observable"]) if preds else str(h.get("observable") or "")
+    observable = primary_observable(h.get("predictions"), fallback=str(h.get("observable") or ""))
     motif = str((h.get("provenance") or {}).get("mechanism_motif") or "")
     return mechanism_record(observable=observable, statement=str(h.get("statement") or ""),
                             mechanism=str(h.get("mechanism") or ""), motif=motif,

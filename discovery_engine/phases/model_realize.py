@@ -18,7 +18,7 @@ import copy
 import re
 
 from discovery_engine.phases.prediction_registry import (
-    DEFAULT_TOLERANCE, register_prediction, relative_band,
+    DEFAULT_TOLERANCE, primary_observable, register_prediction, relative_band,
 )
 
 
@@ -140,8 +140,7 @@ def realize_candidate(proposal: dict, baseline: dict, *, smoke_run, model_versio
     prediction), never an invented number."""
     prov = (proposal or {}).get("provenance") or {}
     motif = str(prov.get("mechanism_motif") or "")
-    preds = [p for p in ((proposal or {}).get("predictions") or []) if isinstance(p, dict)]
-    observable = str(preds[0].get("observable")) if preds else ""
+    observable = primary_observable((proposal or {}).get("predictions"))
     hyp_id = str((proposal or {}).get("id") or "")
 
     try:
