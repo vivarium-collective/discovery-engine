@@ -2232,6 +2232,10 @@ def advance_cycle(ws_root: Path | str, inv_slug: str, *, autonomous: bool = Fals
     # run advance performs is recorded here, keyed (target, model_version), so a completed
     # external effect is distinguishable from un-run work. Recording only — it changes no run
     # or skip decision (the enforcement/orphan-reconciliation guard is a scoped follow-up).
+    # NOTE: this writer is UNGATED (independent of DISCOVERY_ENGINE_UNIFIED_LEDGER) and uses the
+    # (target, model_version) effect-key; the campaign's action mirror writes the SAME file under the
+    # ActionRecord-id scheme. The two schemes do not yet reconcile — unifying them is the sequenced
+    # step before either ledger can be retired.
     from discovery_engine.discover.transition import CommitLedger, record_run_effect
     _commit_ledger = CommitLedger(Path(inv_path0).parent / "commit_ledger.jsonl")
     before = de.closure(_cycle_with_evidence(ws_root, inv_slug, inv0, st0), inv0)["open_items"]

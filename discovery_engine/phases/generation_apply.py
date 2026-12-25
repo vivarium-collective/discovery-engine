@@ -170,7 +170,7 @@ def _apply_design_arms(sdir: Path, art: dict, *, store) -> list[str]:
     applied: list[str] = []
     for a in arms:
         params = dict(a["params"])
-        name = a.get("name") or (f"control" if a.get("control")
+        name = a.get("name") or ("control" if a.get("control")
                                  else f"arm-{a.get('hypothesis') or len(variants) + 1}")
         v = by_name.get(name)
         if v is None:
