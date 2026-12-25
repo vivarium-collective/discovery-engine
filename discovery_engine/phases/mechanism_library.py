@@ -173,6 +173,32 @@ def learn_from_supported_hypothesis(kb_path, hypothesis: dict, *, evidence_ref: 
         hypothesis, evidence_ref=evidence_ref))
 
 
+def learn_supported_mechanisms(assessment_view: dict, hypotheses: list, *, kb_path) -> list:
+    """Harvest every mechanism the inference kernel just CONFIRMED into the KB — the live accumulation
+    step (Blueprint Increment 6). For each assessment in ``assessment_view`` whose legacy verdict is
+    ``supported``, the backing hypothesis's mechanism is learned with that assessment's id as the
+    supporting ``evidence_ref``. Idempotent (the record dedups) and evidence-gated (only a supported
+    assessment learns), so driving the engine repeatedly accumulates confirmed mechanisms without
+    duplication or speculation. Returns the records newly offered to the KB."""
+    by_id = {str(h.get("id") or h.get("name") or ""): h
+             for h in (hypotheses or []) if isinstance(h, dict)}
+    out, seen = [], set()
+    for a in (assessment_view or {}).get("assessments") or []:
+        if not isinstance(a, dict) or a.get("legacy_verdict") != "supported":
+            continue
+        hyp_id = str(a.get("hypothesis") or "")
+        ev = str(a.get("id") or "")
+        h = by_id.get(hyp_id)
+        if not h or not ev or (hyp_id, ev) in seen or not str(h.get("mechanism") or "").strip():
+            continue
+        seen.add((hyp_id, ev))
+        try:
+            out.append(learn_from_supported_hypothesis(kb_path, h, evidence_ref=ev))
+        except ValueError:
+            continue                          # no mechanism / no evidence -> simply not learned
+    return out
+
+
 def _match_learned(learned: list | None, trigger: dict) -> list:
     """Learned records that bear on the trigger — exact observable first, then capability-token
     overlap — most-recently learned first. Pure."""
