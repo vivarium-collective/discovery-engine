@@ -15,6 +15,7 @@ raising, so a runner can drain the wired work and leave the rest for review.
 """
 from __future__ import annotations
 
+import dataclasses
 from io import StringIO
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -474,15 +475,75 @@ def _target_study(ws_root, inv_slug: str, art: dict, *, store):
     return sdir, (store.read_yaml(sdir / "study.yaml") or {})
 
 
+@dataclasses.dataclass(frozen=True)
+class ApplicationPlan:
+    """The PROPOSAL + GUARD stage of applying a GenerationResult, held apart from the EFFECT
+    (Blueprint Increment 5, Step 2). A plan names the canonical write op for ``kind`` and the
+    authority pre-image the guard will re-check — OR, when the kind has no auto-apply handler, it is
+    **inadmissible** and carries the operational outcome to return WITHOUT writing. Building a plan
+    (:func:`plan_application`) is pure (reads only); only :func:`apply_plan` writes, and an
+    inadmissible plan can never reach a write — "on guard failure, do not execute" is structural."""
+    request: "GenerationRequest"
+    result: "GenerationResult"
+    kind: str
+    ws_root: object
+    inv_slug: str
+    admissible: bool                       # False -> the effect stage must NOT execute
+    art: dict | None = None
+    guard: tuple | None = None             # (study_dir, pre-image) for a study-writing kind
+    blocked_outcome: dict | None = None    # the operational outcome to return when inadmissible
+
+
+def plan_application(request: GenerationRequest, result: GenerationResult, *,
+                     ws_root, inv_slug: str, store: "Store | None" = None) -> ApplicationPlan:
+    """PROPOSAL + GUARD: resolve the write op for ``request.kind`` and snapshot the authority
+    pre-image, WITHOUT writing. A kind with no auto-apply handler yields an INADMISSIBLE plan whose
+    ``blocked_outcome`` the effect stage returns unexecuted, so an admissibility/guard failure can
+    never fall through to a write. Pure (reads only). (Pre-mutation diff validation of the proposed
+    authority change is Step 3; here the guard pre-image is captured for the post-write re-check.)"""
+    from discovery_engine.store import default_store
+    store = store or default_store()
+    if _handler_for(request.kind) is None:
+        return ApplicationPlan(request=request, result=result, kind=request.kind, ws_root=ws_root,
+                               inv_slug=inv_slug, admissible=False,
+                               blocked_outcome=_no_handler_outcome(request.kind))
+    art = result.artifact or {}
+    guard = (_target_study(ws_root, inv_slug, art, store=store)
+             if request.kind in _STUDY_WRITING_KINDS else None)
+    return ApplicationPlan(request=request, result=result, kind=request.kind, ws_root=ws_root,
+                           inv_slug=inv_slug, admissible=True, art=art, guard=guard)
+
+
+def apply_plan(plan: ApplicationPlan, *, store: "Store | None" = None) -> dict:
+    """EFFECT + PATCH: execute an admissible plan's write op, then re-check the authority guard. An
+    INADMISSIBLE plan (an admissibility/guard failure) is NOT executed — its operational outcome is
+    returned as-is. This separates the operational status (admissible? applied / queued) from the
+    scientific write the handler performs. Writes route through ``store``."""
+    if not plan.admissible:
+        return plan.blocked_outcome
+    from discovery_engine.store import default_store
+    store = store or default_store()
+    handler = _handler_for(plan.kind)
+    out = handler(plan.art, ws_root=plan.ws_root, inv_slug=plan.inv_slug,
+                  request=plan.request, result=plan.result, store=store)
+    if plan.guard is not None:
+        from discovery_engine.phases.evidence_authority import assert_no_authority_leak
+        sdir, before = plan.guard
+        after = store.read_yaml(sdir / "study.yaml") or {}
+        assert_no_authority_leak(before, after)
+    return out
+
+
 def apply_result(request: GenerationRequest, result: GenerationResult, *,
                  ws_root, inv_slug: str, store: "Store | None" = None) -> dict:
     """Route ``(request, result)`` to the canonical write op for ``request.kind``.
 
-    One dispatch over :data:`_NATIVE_HANDLERS` + the SkillRegistry (via
-    :func:`_handler_for`): every applicable kind resolves to one uniform handler.
-    Returns ``{status, applied_to, ...}`` — ``status`` is ``applied`` when a wired
-    op ran, else ``queued_for_review``. Raises ``ValueError`` on a malformed
-    artifact for a wired kind. Pure routing over existing writers; no generation.
+    The two-stage composition of :func:`plan_application` (propose + guard, pure) and
+    :func:`apply_plan` (effect, writes). One dispatch over :data:`_NATIVE_HANDLERS` + the
+    SkillRegistry (via :func:`_handler_for`): every applicable kind resolves to one uniform handler.
+    Returns ``{status, applied_to, ...}`` — ``status`` is ``applied`` when a wired op ran, else
+    ``queued_for_review``. Raises ``ValueError`` on a malformed artifact for a wired kind. Pure
+    routing over existing writers; no generation.
 
     A study-writing kind is wrapped by the evidence-authority guard: the target study's
     measured/derived fields are snapshotted before the write and re-checked after, so an
@@ -493,19 +554,8 @@ def apply_result(request: GenerationRequest, result: GenerationResult, *,
     :class:`~discovery_engine.store.LocalStore` by default)."""
     from discovery_engine.store import default_store
     store = store or default_store()
-    handler = _handler_for(request.kind)
-    if handler is None:
-        return _no_handler_outcome(request.kind)
-    art = result.artifact or {}
-    guard = (_target_study(ws_root, inv_slug, art, store=store)
-             if request.kind in _STUDY_WRITING_KINDS else None)
-    out = handler(art, ws_root=ws_root, inv_slug=inv_slug, request=request, result=result, store=store)
-    if guard is not None:
-        from discovery_engine.phases.evidence_authority import assert_no_authority_leak
-        sdir, before = guard
-        after = store.read_yaml(sdir / "study.yaml") or {}
-        assert_no_authority_leak(before, after)
-    return out
+    plan = plan_application(request, result, ws_root=ws_root, inv_slug=inv_slug, store=store)
+    return apply_plan(plan, store=store)
 
 
 def run_requests(requests, *, fill, ws_root, inv_slug: str, budget=None,
