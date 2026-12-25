@@ -46,7 +46,7 @@ def _steer_fill(fill, goal: str | None):
 # campaign and any other driver share them; load_resources is re-exported here for back-compat.
 from discovery_engine.discover.fill_isolation import (  # noqa: E402
     isolate_fill,
-    load_resources,
+    load_resources,  # noqa: F401 — re-exported here for back-compat (cli, tests)
 )
 
 

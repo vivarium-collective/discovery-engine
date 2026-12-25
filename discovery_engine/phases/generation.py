@@ -20,7 +20,6 @@ from discovery_engine._resources import schemas_dir as _schemas_dir
 import hashlib
 import json
 from dataclasses import asdict, dataclass, field
-from pathlib import Path
 
 # The nine generative acts every GenerationRequest is one of (the KINDS below).
 # They project from the engine's frontier ops via the mapping in

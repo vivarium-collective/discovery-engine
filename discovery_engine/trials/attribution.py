@@ -12,7 +12,6 @@ itself the instrumentation finding that drives the engine A1.* handoffs, not a d
 from __future__ import annotations
 
 import re
-from typing import Any
 
 # --- the six field groups (06 / instrumentation) -------------------------------------------------
 ATTRIBUTION_SCHEMA: dict[str, list[str]] = {

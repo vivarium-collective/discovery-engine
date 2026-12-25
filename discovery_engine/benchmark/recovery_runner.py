@@ -14,7 +14,7 @@ import yaml
 from discovery_engine import discover
 from discovery_engine.benchmark import recovery_build, recovery_run
 from discovery_engine.benchmark.recovery_scenario import RecoveryScenario
-from discovery_engine.investigation.import_ import investigations_dir, studies_dir
+from discovery_engine.investigation.import_ import studies_dir
 
 
 @dataclass(frozen=True)
