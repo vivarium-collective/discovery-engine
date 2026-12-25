@@ -36,13 +36,13 @@ def test_parity_map_preserves_id_and_operation_trace():
     assert c.to_row()["id"] == "a1"                       # id-keyed, campaign_ledger-compatible row
 
 
-def test_settled_run_carries_an_effect_receipt_and_key():
-    c = _action_to_commit(_rec(execution_status="completed", artifacts=["run:r1"]))
-    assert c.effect_receipts == [{"kind": "simulation", "ref": "run:r1"}]
-    assert c.effect_key == "a1"                           # dedup-able as an external effect
-
-
-def test_non_run_and_unsettled_run_carry_no_effect_receipt():
-    assert _action_to_commit(_rec(kind="revision_apply", execution_status="applied")).effect_receipts == []
-    assert _action_to_commit(_rec(kind="run", execution_status="blocked")).effect_receipts == []
-    assert _action_to_commit(_rec(kind="run", execution_status="blocked")).effect_key == ""
+def test_mirror_is_operation_trace_only_advance_owns_run_effects():
+    # The mirror records the operation TRACE and never an effect receipt — not even for a SETTLED run.
+    # advance_cycle.record_run_effect is the sole run-effect writer (keyed run_action_id), so one run
+    # has exactly one effect receipt on record and the two writers never double-write a run effect
+    # under incompatible keys. See test_advance_effect_receipts for advance's receipt.
+    settled = _action_to_commit(_rec(execution_status="completed", artifacts=["run:r1"]))
+    assert settled.effect_receipts == [] and settled.effect_key == ""
+    for kind, status in [("run", "blocked"), ("revision_apply", "applied"), ("run", "refuted")]:
+        c = _action_to_commit(_rec(kind=kind, execution_status=status))
+        assert c.effect_receipts == [] and c.effect_key == ""

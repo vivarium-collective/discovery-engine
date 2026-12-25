@@ -332,11 +332,16 @@ def test_unified_ledger_gate_on_mirrors_every_action_by_id(tmp_path, monkeypatch
     legacy = {r["id"] for r in _ledger(ip)}                          # campaign_ledger.jsonl, unchanged
     mirror_lines = [json.loads(ln) for ln in
                     Path(res["commit_ledger_path"]).read_text().splitlines() if ln.strip()]
-    mirror = {r["id"] for r in mirror_lines}
-    assert legacy and mirror == legacy                              # same operation trace, by id
-    # the sim run is journaled through the primitive with a real effect receipt
+    # Two complementary row species share the one file: the action TRACE (action-id keyed, from the
+    # campaign mirror) and, when advance runs a sim, the run-effect RECEIPT (run_action_id "tx:" keyed,
+    # from advance_cycle). The trace rows are the parity mirror of the legacy ledger, by id.
+    trace = {r["id"] for r in mirror_lines if not r["id"].startswith("tx:")}
+    assert legacy and trace == legacy                              # same operation trace, by id
+    # the mirror is TRACE-ONLY: it never double-writes a run-effect receipt (advance_cycle is the sole
+    # effect writer — see test_advance_effect_receipts). So no action-id row carries an effect receipt.
     run_rows = [r for r in mirror_lines if r["operation"] == "run" and r["status"] == "completed"]
-    assert run_rows and all(r["effect_receipts"] for r in run_rows)
+    assert run_rows and not any(r.get("effect_receipts") for r in mirror_lines
+                                if not r["id"].startswith("tx:"))
     # legacy ledger still carries every §1 field (parity, not replacement)
     fields = {"id", "kind", "target", "cycle_index", "policy_decision",
               "execution_status", "input_hash", "artifacts", "depends_on"}
