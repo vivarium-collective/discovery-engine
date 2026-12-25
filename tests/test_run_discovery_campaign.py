@@ -314,6 +314,35 @@ def test_campaign_writes_a_durable_action_ledger(tmp_path):
     assert any(r["kind"] == "run" and r["execution_status"] == "completed" for r in recs)
 
 
+# --- Increment 5, Step 4: migrate the campaign ledger onto the common primitive -----
+
+def test_unified_ledger_gate_off_writes_no_mirror(tmp_path, monkeypatch):
+    monkeypatch.delenv("DISCOVERY_ENGINE_UNIFIED_LEDGER", raising=False)
+    ip, sp = _ws(tmp_path)
+    runner, res = _run_campaign(tmp_path)
+    assert res["commit_ledger_path"] is None                        # default: no mirror
+    assert not (Path(ip).parent / "commit_ledger.jsonl").exists()
+
+
+def test_unified_ledger_gate_on_mirrors_every_action_by_id(tmp_path, monkeypatch):
+    monkeypatch.setenv("DISCOVERY_ENGINE_UNIFIED_LEDGER", "1")
+    ip, sp = _ws(tmp_path)
+    runner, res = _run_campaign(tmp_path)
+
+    legacy = {r["id"] for r in _ledger(ip)}                          # campaign_ledger.jsonl, unchanged
+    mirror_lines = [json.loads(ln) for ln in
+                    Path(res["commit_ledger_path"]).read_text().splitlines() if ln.strip()]
+    mirror = {r["id"] for r in mirror_lines}
+    assert legacy and mirror == legacy                              # same operation trace, by id
+    # the sim run is journaled through the primitive with a real effect receipt
+    run_rows = [r for r in mirror_lines if r["operation"] == "run" and r["status"] == "completed"]
+    assert run_rows and all(r["effect_receipts"] for r in run_rows)
+    # legacy ledger still carries every §1 field (parity, not replacement)
+    fields = {"id", "kind", "target", "cycle_index", "policy_decision",
+              "execution_status", "input_hash", "artifacts", "depends_on"}
+    assert all(fields <= set(r) for r in _ledger(ip))
+
+
 def test_campaign_ledger_is_append_only_and_deduped_on_resume(tmp_path):
     """A resume (a fresh campaign call, as after a crash) reconstructs the budget charge from
     the ledger and appends no duplicate action — each logical action id appears exactly once."""
