@@ -284,3 +284,110 @@ def formulate_questions(gaps: list, *, existing_questions: list | None = None) -
         seen_ids.add(q["id"])
         seen_text.add(_norm(q["question"]))
     return out
+
+
+# --- Increment 6, Step 1: joint problem formation + next-operation classification ---------------
+
+#: The six-operation cycle's four generative operations a formed question can route to next.
+HYPOTHESIZE, MODEL, EXPERIMENT, EVALUATE = "Hypothesize", "Model", "Experiment", "Evaluate"
+
+
+def _hypothesis_observables(h) -> set:
+    """The observables a hypothesis bears on — its own ``observable`` plus each prediction's."""
+    out: set = set()
+    if not isinstance(h, dict):
+        return out
+    if h.get("observable"):
+        out.add(str(h["observable"]))
+    for p in h.get("predictions") or []:
+        if isinstance(p, dict) and p.get("observable"):
+            out.add(str(p["observable"]))
+    return out
+
+
+def bearing_hypotheses(hypotheses: list | None, observables) -> list:
+    """The ids of existing hypotheses that bear on any of ``observables`` — the question's existing
+    hypotheses (Blueprint Increment 6, Step 1). Pure; references, never fabricates."""
+    want = {str(o) for o in (observables or [])}
+    refs: list[str] = []
+    for h in hypotheses or []:
+        if _hypothesis_observables(h) & want:
+            hid = str((h.get("id") or h.get("name") or "")) if isinstance(h, dict) else ""
+            if hid and hid not in refs:
+                refs.append(hid)
+    return refs
+
+
+def classify_next_operation(question: dict, *, hypotheses: list | None = None,
+                            predictions: list | None = None,
+                            observations: list | None = None) -> dict:
+    """Classify the next of the six operations a formed question needs, from the state of the
+    scientific artifacts that bear on it (Blueprint Increment 6, Step 1). Pure — derives the class,
+    invents nothing:
+
+    * no hypothesis bears on it -> **Hypothesize**;
+    * a hypothesis bears, but none is realized into an executable model with predictions -> **Model**;
+    * predictions exist, but no observation distinguishes them yet -> **Experiment**;
+    * predictions AND an applicable observation exist, not yet assessed -> **Evaluate**.
+
+    Returns ``{"next_operation", "reason"}``."""
+    hyps = [h for h in (hypotheses or []) if h]
+    preds = [p for p in (predictions or []) if p]
+    obs = [o for o in (observations or []) if o]
+    if not hyps:
+        return {"next_operation": HYPOTHESIZE,
+                "reason": "no live hypothesis bears on the question"}
+    if not preds:
+        return {"next_operation": MODEL,
+                "reason": "a hypothesis bears but none is realized into an executable model with predictions"}
+    if not obs:
+        return {"next_operation": EXPERIMENT,
+                "reason": "predictions exist but no observation distinguishes them yet"}
+    return {"next_operation": EVALUATE,
+            "reason": "predictions and an applicable observation exist, not yet assessed"}
+
+
+def formulate_joint_question(anomalies: list, *, existing_questions: list | None = None,
+                             hypotheses: list | None = None, predictions: list | None = None,
+                             observations: list | None = None) -> dict | None:
+    """Joint problem formation (Blueprint Increment 6, Step 1): form ONE multi-observable scoped
+    question from a CLUSTER of measured anomalies, carrying a resolution criterion, the existing
+    hypotheses that bear on it, and the classified next operation.
+
+    DERIVED, not prewritten: the base scoping reuses :func:`formulate_question`'s per-gap rule on the
+    primary (highest-priority) anomaly; the cluster's other observables and each anomaly's measured
+    evidence are folded in by reference. ``None`` when the cluster is empty or its primary gap is
+    unrecognised / already open."""
+    gaps = [a for a in (anomalies or []) if isinstance(a, dict)]
+    if not gaps:
+        return None
+    primary = max(gaps, key=lambda g: int(g.get("priority") or _PRIORITY.get(_gap_type(g) or "", 0)))
+    base = formulate_question(primary, existing_questions=existing_questions)
+    if base is None:
+        return None
+
+    observables: list[str] = []
+    refs: list[str] = list(base.get("motivating_evidence_refs") or [])
+    for g in gaps:
+        o = str(g.get("observable") or "").strip()
+        if o and o not in observables:
+            observables.append(o)
+        r = g.get("source_evidence_ref")
+        if r and str(r) not in refs:
+            refs.append(str(r))
+
+    hyp_refs = bearing_hypotheses(hypotheses, observables)
+    bearing = [h for h in (hypotheses or [])
+               if isinstance(h, dict) and _hypothesis_observables(h) & set(observables)]
+    nxt = classify_next_operation(base, hypotheses=bearing, predictions=predictions,
+                                  observations=observations)
+    return {
+        **base,
+        "id": _question_id(base["gap_type"], base["target_system"],
+                           base["estimand"] + "|" + "|".join(observables)),
+        "observables": observables,                      # multi-observable scope
+        "motivating_evidence_refs": refs,                # refs to each anomaly's measured evidence
+        "hypothesis_refs": hyp_refs,                     # existing hypotheses that bear on it
+        "next_operation": nxt["next_operation"],
+        "next_operation_reason": nxt["reason"],
+    }
