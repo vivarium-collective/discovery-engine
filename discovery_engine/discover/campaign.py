@@ -154,9 +154,15 @@ def _run_execution_state(status, ws_root, inv_slug, target) -> str:
 
 
 def _ledger_path(inv_path: Path | str) -> Path:
-    """The durable, append-only ActionRecord ledger for one investigation. Per-investigation
-    (next to investigation.yaml) so parallel campaigns on sibling investigations never share
-    one."""
+    """The durable, append-only action ledger for one investigation — commit_ledger.jsonl, the one
+    ledger (the campaign's native ActionRecord rows + advance_cycle's run-effect receipts). Per-
+    investigation (next to investigation.yaml) so sibling campaigns never share one."""
+    return Path(inv_path).parent / _COMMIT_LEDGER
+
+
+def _legacy_ledger_path(inv_path: Path | str) -> Path:
+    """The retired campaign_ledger.jsonl. No longer written; read only to resume or reconstruct an
+    investigation whose ledger predates co-location into commit_ledger.jsonl."""
     return Path(inv_path).parent / "campaign_ledger.jsonl"
 
 
@@ -234,14 +240,12 @@ def run_discovery_campaign(ws_root: Path | str, inv_slug: str, *, autonomous: bo
     # (a fresh process after a crash) reconstructs what already happened: the simulation-budget
     # charge is replayed from prior executed runs, and each action is appended at most once.
     inv_path, _inv0, _st0 = load_cycle_inputs(ws_root, inv_slug)
+    # The one ledger: the campaign's native ActionRecord rows live in commit_ledger.jsonl next to
+    # advance_cycle's run-effect receipts (keyed tx:…). Action rows carry "kind"; receipt rows do not,
+    # so the run-count and resume reads below naturally skip the receipts. A pre-co-location
+    # investigation (only campaign_ledger.jsonl on disk) is still resumed via the legacy read.
     ledger_file = _ledger_path(inv_path)
-    # The one ledger: the campaign's native ActionRecord rows are co-located in commit_ledger.jsonl
-    # next to advance_cycle's run-effect receipts (keyed tx:…). Its action rows carry "kind"; the
-    # receipt rows do not, so the run-count and resume reads below naturally skip the receipts.
-    # Legacy: campaign_ledger.jsonl is still written as a removable parity net, and still read on a
-    # resume of an investigation whose commit_ledger.jsonl predates co-location.
-    commit_file = ledger_file.parent / _COMMIT_LEDGER
-    ledger = _load_ledger(commit_file) or _load_ledger(ledger_file)
+    ledger = _load_ledger(ledger_file) or _load_ledger(_legacy_ledger_path(inv_path))
     recorded_ids = set(ledger)
     runs_done = sum(1 for r in ledger.values()
                     if r.get("kind") == "run"
@@ -251,11 +255,9 @@ def run_discovery_campaign(ws_root: Path | str, inv_slug: str, *, autonomous: bo
         actions.append(rec)
         if rec.id not in recorded_ids:          # durable, append-only, de-duplicated by id
             recorded_ids.add(rec.id)
-            row = json.dumps(rec.to_dict()) + "\n"
-            for f in (commit_file, ledger_file):   # the one ledger + the legacy parity net
-                f.parent.mkdir(parents=True, exist_ok=True)
-                with f.open("a", encoding="utf-8") as fh:
-                    fh.write(row)
+            ledger_file.parent.mkdir(parents=True, exist_ok=True)
+            with ledger_file.open("a", encoding="utf-8") as fh:
+                fh.write(json.dumps(rec.to_dict()) + "\n")
         return rec
 
     def _persist(ip, spec, sts):
@@ -455,7 +457,7 @@ def run_discovery_campaign(ws_root: Path | str, inv_slug: str, *, autonomous: bo
             "runs": runs_done, "actions": [a.to_dict() for a in actions],
             "inv_path": str(inv_path) if inv_path else None,
             "ledger_path": str(ledger_file),
-            "commit_ledger_path": str(commit_file),
+            "commit_ledger_path": str(ledger_file),   # one ledger: the two keys name the same file
             "mechanisms_learned": mechanisms_learned,     # confirmed mechanisms posted to the KB
             "models_regenerated": models_regenerated,     # regenerative-search cycles that committed
             "transcript": str(transcript) if transcript else None,

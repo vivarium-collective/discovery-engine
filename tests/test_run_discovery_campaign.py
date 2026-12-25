@@ -296,15 +296,17 @@ def test_campaign_without_filler_skips_generation(tmp_path):
 # --- the durable ActionRecord ledger: resume-after-crash survives a process restart ---
 
 def _ledger(ip):
-    lf = Path(ip).parent / "campaign_ledger.jsonl"
-    return [json.loads(line) for line in lf.read_text().splitlines() if line.strip()]
+    # the one ledger's ACTION rows (skip advance's tx: run-effect receipts, which carry no "kind")
+    lf = Path(ip).parent / "commit_ledger.jsonl"
+    rows = [json.loads(line) for line in lf.read_text().splitlines() if line.strip()]
+    return [r for r in rows if "kind" in r]
 
 
 def test_campaign_writes_a_durable_action_ledger(tmp_path):
     ip, sp = _ws(tmp_path)
     runner, res = _run_campaign(tmp_path)
     lf = Path(res["ledger_path"])
-    assert lf.exists() and lf.name == "campaign_ledger.jsonl"
+    assert lf.exists() and lf.name == "commit_ledger.jsonl"
     recs = _ledger(ip)
     # every record carries the plan's §1 fields, durably on disk
     fields = {"id", "kind", "target", "cycle_index", "policy_decision",
@@ -314,22 +316,21 @@ def test_campaign_writes_a_durable_action_ledger(tmp_path):
     assert any(r["kind"] == "run" and r["execution_status"] == "completed" for r in recs)
 
 
-# --- Increment 5, Step 4: migrate the campaign ledger onto the common primitive -----
+# --- Increment 5, Step 4: the one ledger (campaign_ledger.jsonl retired) -----
 
-def test_one_ledger_colocates_native_action_rows(tmp_path):
-    # commit_ledger.jsonl is the one ledger: the campaign's NATIVE ActionRecord rows (which carry
-    # "kind" + every §1 field — nothing is projected away) co-located with advance_cycle's run-effect
-    # receipts (keyed tx:…, no "kind"). campaign_ledger.jsonl is written too, as a removable parity net.
+def test_one_ledger_is_the_only_ledger_written(tmp_path):
+    # commit_ledger.jsonl is the ONE ledger: the campaign's NATIVE ActionRecord rows (carry "kind" +
+    # every §1 field — nothing projected away) co-located with advance_cycle's run-effect receipts
+    # (keyed tx:…, no "kind"). The retired campaign_ledger.jsonl is no longer written.
     ip, sp = _ws(tmp_path)
     runner, res = _run_campaign(tmp_path)
+    assert not (Path(ip).parent / "campaign_ledger.jsonl").exists()      # legacy mutator retired
     commit_rows = [json.loads(ln) for ln in
                    Path(res["commit_ledger_path"]).read_text().splitlines() if ln.strip()]
     action_rows = [r for r in commit_rows if "kind" in r]
     fields = {"id", "kind", "target", "cycle_index", "policy_decision",
               "execution_status", "input_hash", "artifacts", "depends_on"}
     assert action_rows and all(fields <= set(r) for r in action_rows)   # full §1 schema, nothing dropped
-    legacy = {r["id"] for r in _ledger(ip)}                             # the parity net, by id
-    assert legacy and {r["id"] for r in action_rows} == legacy
     # advance's run-effect receipts (if a sim ran) ride in the same file, keyed tx:, carrying a receipt
     assert all(r.get("effect_receipts") for r in commit_rows if r["id"].startswith("tx:"))
 
