@@ -194,3 +194,41 @@ def validate_plan(specs: list, study_spec: dict | None = None, *,
 
     return {"complete": not blocking, "blocking": blocking,
             "controls": arms["controls"], "interventions": arms["interventions"]}
+
+
+# --- Step 5: the composed planner + runtime invariants -----------------------------------------
+
+def plan_experiments(requests: list, *, study_spec: dict | None = None, budget: float | None = None,
+                     completed_spec_ids=None, observations: list | None = None,
+                     required_controls: list | None = None, cost_of=None) -> dict:
+    """Compose the experiment-planning pipeline into one call: normalize + dedup (Step 1) →
+    required-arm validation (Step 2) → reuse detection (Step 3) → budget reservation (Step 4) → the
+    typed stop (Step 4). Returns ``{specs, validation, reuse_spec_ids, allocation, stop}``.
+
+    The runtime invariants hold by construction: identical deterministic conditions across competing
+    predictions become ONE spec (never rerun by hypothesis label); an arm in ``completed_spec_ids``
+    is not re-reserved (crash-resume never duplicates completed work); an observation that already
+    covers a condition is charged 0; and the ``stop`` names why the plan halts (or ``None`` to
+    proceed). Pure; composes the existing stage functions — no new scoring path."""
+    from discovery_engine.phases.experiment_budget import allocate_budget, plan_stop
+    from discovery_engine.phases.experiment_utility import observation_reuse_sufficient
+
+    specs = plan_runs(requests)
+    reuse_spec_ids = set()
+    if observations:
+        for s in specs:
+            if observation_reuse_sufficient(s.get("measure"), s.get("intervention") or {},
+                                            observations).get("sufficient"):
+                reuse_spec_ids.add(s.get("spec_id"))
+
+    validation = validate_plan(specs, study_spec, required_controls=required_controls)
+    allocation = allocate_budget(specs, budget=budget, completed_spec_ids=completed_spec_ids,
+                                 reuse_spec_ids=reuse_spec_ids, cost_of=cost_of)
+    runnable = bool(allocation["reserved"] or allocation["reused"] or allocation["already_complete"])
+    stop = plan_stop(
+        any_admissible=runnable,
+        awaiting_author=any(b.get("issue") == "needs_author" for b in validation["blocking"]),
+        within_budget=not allocation["partial"],
+    )
+    return {"specs": specs, "validation": validation, "reuse_spec_ids": sorted(reuse_spec_ids),
+            "allocation": allocation, "stop": stop}
