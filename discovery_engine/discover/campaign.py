@@ -300,6 +300,105 @@ def run_discovery_campaign(ws_root: Path | str, inv_slug: str, *, autonomous: bo
         persist_cycle(ip, spec, run_cycle(spec, sts, evidence_state=evs),
                       studies=sts, evidence_state=evs)
 
+    # The three consequential work blocks of one iteration, each returning whether it progressed the
+    # drive. Nested (not module-level) so they share the loop's seams, policy and accumulators without
+    # threading a dozen parameters; they take the per-iteration cycle state as arguments (never closing
+    # over the loop variable), so each reads exactly the iteration that called it.
+    def _apply_revisions(cyc, inv_spec, inv_path, i) -> bool:
+        """Step 1 — authorized apply of model-revision proposals (the autonomous equivalent of
+        ``revise --approve`` then ``--apply``). Adjudication of the resulting evidence stays
+        human-gated; the controller only lands the child + model version."""
+        from discovery_engine.discover.cycle_proposals import cycle_proposals_view, by_kind
+        nonlocal applied_total
+        progressed = False
+        for item in de.frontier(cyc, inv_spec):
+            if item.get("kind") != "revision_proposed":
+                continue
+            pid = item.get("target")
+            prop = next((p for p in by_kind(cycle_proposals_view(inv_spec), "revision")
+                         if p.get("id") == pid), None)
+            if prop is None or prop.get("status", "proposed") != "proposed":
+                continue  # idempotent: already approved/applied/evaluated — never re-apply
+            if not (pol.is_autonomous and pol.allows(consequence="authoring", target=pid)):
+                _record(_action("revision_apply", pid, "skipped", i, policy="gated"))
+                continue
+            review_revision(inv_path, pid, "approved", by="engine",
+                            rationale="engine-autonomous: apply to discriminate the model disagreement")
+            rep = apply_revision(ws_root, inv_slug, pid)
+            hist = (rep.get("history") or [{}])[-1]
+            child, mv = hist.get("child_study"), hist.get("model_version")
+            status = "applied" if rep.get("status") == "applied" else "blocked"
+            _record(_action("revision_apply", pid, status, i,
+                            artifacts=[a for a in (child, mv) if a]))
+            if status == "applied":
+                applied_total += 1
+                progressed = True
+        return progressed
+
+    def _apply_generation(cyc, inv_spec, studies, i):
+        """Step 1b — emit the auto-gated GenerationRequests, fill them through the injected filler seam,
+        and apply (the generative half of the loop; the engine itself never runs an LLM). Returns
+        ``(progressed, resolved)`` so the stop condition reuses the one closure readout computed here."""
+        progressed = False
+        # §7: on a genuinely-resolved investigation, author_tests is emitted as `review` (queued) not
+        # `auto`, so the filter below drops it — no wasted generation call on a resolved model.
+        resolved = resolved_now(ws_root, inv_slug, cyc, inv_spec, studies)
+        reqs = [r for r in generation_requests(
+                    de.opportunities(cyc, inv_spec), gates=gates, inv_spec=inv_spec,
+                    discrepancies=cyc.get("discrepancies"), studies=studies, resolved=resolved)
+                if r.gate == "auto" and r.id not in applied_gen_ids]   # don't re-apply what landed
+        for o in run_requests(reqs, fill=fill, ws_root=ws_root, inv_slug=inv_slug, budget=budget,
+                              apply_cli_verb=apply_cli_verb, smoke_run=smoke_run) if reqs else []:
+            oc = o.get("outcome")
+            es = {"applied": "applied", "stop": "blocked", "queued": "skipped"}.get(oc, oc or "skipped")
+            # the filler exception / apply rejection rides in detail — self-diagnosing
+            _record(_action(f"generate:{o.get('kind')}", o.get("request_id"), es, i,
+                            id_prefix="generate", artifacts=o.get("applied_to") or [],
+                            detail=o.get("reason")))
+            if es == "applied":
+                progressed = True
+                applied_gen_ids.add(o.get("request_id"))   # converge: apply each target once
+        return progressed, resolved
+
+    def _advance_and_record(remaining, i) -> bool:
+        """Step 2 — build-if-needed, run the ready studies, and grade them. Never counts a run as
+        measured before runs.db confirms it (advance's job). Records each run/reopen/needs-build."""
+        nonlocal runs_done
+        progressed = False
+        adv = ({} if remaining == 0 else
+               advance_cycle(ws_root, inv_slug, policy=pol, runner=runner, render_hook=render_hook,
+                             build_hook=build_hook, worktree=worktree, skip_targets=failed_run_targets,
+                             **({"max_runs": remaining} if remaining is not None else {})))
+        for r in adv.get("runs", []):
+            st = r.get("status")
+            # advance also dispatches the `reopen` op (staged feedback); record it as a typed reopen,
+            # not a run, and do not charge it against the simulation budget. The summarized rec carries
+            # no command, so key off advance's reopen outcome marker.
+            is_reopen = "reopened the investigation" in (r.get("outcome") or "")
+            if is_reopen:
+                kind = "reopen"
+                es = "executed" if st == "executed" else (st or "skipped")
+            else:
+                kind = "run"
+                es = _run_execution_state(st, ws_root, inv_slug, r.get("target"))
+            # Surface WHY a run failed/was gated (the runner's stderr tail or the gate detail) so a
+            # failed_execution record is self-diagnosing instead of a dead end for the operator.
+            detail = r.get("outcome") if es in ("failed_execution", "blocked", "gated") else None
+            _record(_action(
+                kind, r.get("target"), es, i, hash_key=r.get("target") or r.get("command"),
+                artifacts=r.get("run_ids") or ([r["run_id"]] if r.get("run_id") else []), detail=detail))
+            ran = es in ("completed", "refuted", "inconclusive")   # the run actually executed
+            if es == "failed_execution" and r.get("target"):
+                failed_run_targets.add(r["target"])   # don't re-attempt it in a later iteration
+            if is_reopen and st == "executed":
+                progressed = True
+            elif ran:
+                progressed = True
+                runs_done += 1
+        for nb in adv.get("needs_build", []):
+            _record(_action("run", nb.get("study"), "blocked", i, id_prefix="needs_build"))
+        return progressed
+
     for i in range(1, max_iterations + 1):
         # Persist FIRST: materializes the frontier's model-revision proposals into
         # ``revision_proposals`` (so they can be approved/applied by id) and writes the slim
@@ -309,9 +408,10 @@ def run_discovery_campaign(ws_root: Path | str, inv_slug: str, *, autonomous: bo
         inv_path, inv_spec, studies = load_cycle_inputs(ws_root, inv_slug)
         cyc = _cycle_with_evidence(ws_root, inv_slug, inv_spec, studies)
         progressed = False
-        # Closure readout is a disk-reading derive; the generation filter (1b) and the stop condition
-        # (3) both need it for this same cyc. Compute it at most once per iteration, lazily.
-        resolved_cache = _UNCOMPUTED
+        # The closure readout (resolved_now, a disk-reading derive) is needed by generation (1b) and
+        # the stop condition (3). Computed at most once per iteration: generation returns it, else the
+        # stop condition computes it lazily.
+        resolved = _UNCOMPUTED
 
         # Increment 6: accumulate every mechanism the inference kernel CONFIRMED this cycle into the
         # workspace mechanism knowledge base, so the engine's future hypotheses improve as it
@@ -333,62 +433,16 @@ def run_discovery_campaign(ws_root: Path | str, inv_slug: str, *, autonomous: bo
             models_regenerated += _regen
             progressed = True
 
-        # 1) Authorized apply of model-revision proposals — the autonomous equivalent of
-        #    `revise --approve` then `revise --apply`. Adjudication of the resulting evidence
-        #    stays human-gated; the controller only lands the child + model version.
-        for item in de.frontier(cyc, inv_spec):
-            if item.get("kind") != "revision_proposed":
-                continue
-            pid = item.get("target")
-            from discovery_engine.discover.cycle_proposals import cycle_proposals_view, by_kind
-            prop = next((p for p in by_kind(cycle_proposals_view(inv_spec), "revision")
-                         if p.get("id") == pid), None)
-            if prop is None or prop.get("status", "proposed") != "proposed":
-                continue  # idempotent: already approved/applied/evaluated — never re-apply
-            if not (pol.is_autonomous and pol.allows(consequence="authoring", target=pid)):
-                _record(_action("revision_apply", pid, "skipped", i, policy="gated"))
-                continue
-            review_revision(inv_path, pid, "approved", by="engine",
-                            rationale="engine-autonomous: apply to discriminate the model disagreement")
-            rep = apply_revision(ws_root, inv_slug, pid)
-            hist = (rep.get("history") or [{}])[-1]
-            child, mv = hist.get("child_study"), hist.get("model_version")
-            status = "applied" if rep.get("status") == "applied" else "blocked"
-            _record(_action("revision_apply", pid, status, i,
-                            artifacts=[a for a in (child, mv) if a]))
-            if status == "applied":
-                applied_total += 1
-                progressed = True
+        # 1) Authorized apply of model-revision proposals.
+        if _apply_revisions(cyc, inv_spec, inv_path, i):
+            progressed = True
 
-        # 1b) Generation: emit the auto-gated GenerationRequests, fill them through the
-        #     injected filler seam, and apply — the generative half of the loop. With no
-        #     `fill` the campaign is a safe projection that applies no generated content;
-        #     the engine itself never runs an LLM (generation lives only behind `fill`).
+        # 1b) Generation — the generative half of the loop. With no `fill` the campaign is a safe
+        #     projection that applies no generated content (generation lives only behind `fill`).
         if fill is not None:
-            # §7: on a genuinely-resolved investigation, author_tests is emitted as
-            # `review` (queued) not `auto`, so the filter below drops it — no wasted
-            # generation call to have the filler abstain on a resolved model.
-            if resolved_cache is _UNCOMPUTED:
-                resolved_cache = resolved_now(ws_root, inv_slug, cyc, inv_spec, studies)
-            resolved = resolved_cache
-            reqs = [r for r in generation_requests(
-                        de.opportunities(cyc, inv_spec), gates=gates, inv_spec=inv_spec,
-                        discrepancies=cyc.get("discrepancies"), studies=studies,
-                        resolved=resolved)
-                    if r.gate == "auto" and r.id not in applied_gen_ids]   # don't re-apply what landed
-            for o in run_requests(reqs, fill=fill, ws_root=ws_root, inv_slug=inv_slug,
-                                  budget=budget, apply_cli_verb=apply_cli_verb,
-                                  smoke_run=smoke_run) if reqs else []:
-                oc = o.get("outcome")
-                es = {"applied": "applied", "stop": "blocked",
-                      "queued": "skipped"}.get(oc, oc or "skipped")
-                # the filler exception / apply rejection rides in detail — self-diagnosing
-                _record(_action(f"generate:{o.get('kind')}", o.get("request_id"), es, i,
-                                id_prefix="generate", artifacts=o.get("applied_to") or [],
-                                detail=o.get("reason")))
-                if es == "applied":
-                    progressed = True
-                    applied_gen_ids.add(o.get("request_id"))   # converge: apply each target once
+            gen_progressed, resolved = _apply_generation(cyc, inv_spec, studies, i)
+            if gen_progressed:
+                progressed = True
 
         # 2) Advance: build-if-needed, run the ready studies, and grade them (compute_outcomes).
         #    Never counts a run as measured before runs.db confirms it — that is advance's job.
@@ -399,39 +453,8 @@ def run_discovery_campaign(ws_root: Path | str, inv_slug: str, *, autonomous: bo
         if remaining == 0 and runs_done > 0:
             stop_reason = "budget_exhausted"
             break
-        adv = ({} if remaining == 0 else
-               advance_cycle(ws_root, inv_slug, policy=pol, runner=runner, render_hook=render_hook,
-                             build_hook=build_hook, worktree=worktree, skip_targets=failed_run_targets,
-                             **({"max_runs": remaining} if remaining is not None else {})))
-        for r in adv.get("runs", []):
-            st = r.get("status")
-            # advance also dispatches the `reopen` op (staged feedback); record it as a typed
-            # reopen, not a run, and do not charge it against the simulation budget. The
-            # summarized rec carries no command, so key off advance's reopen outcome marker.
-            is_reopen = "reopened the investigation" in (r.get("outcome") or "")
-            if is_reopen:
-                kind = "reopen"
-                es = "executed" if st == "executed" else (st or "skipped")
-            else:
-                kind = "run"
-                es = _run_execution_state(st, ws_root, inv_slug, r.get("target"))
-            # Surface WHY a run failed/was gated (the runner's stderr tail or the gate detail) so a
-            # failed_execution record is self-diagnosing instead of a dead end for the operator.
-            detail = r.get("outcome") if es in ("failed_execution", "blocked", "gated") else None
-            _record(_action(
-                kind, r.get("target"), es, i, hash_key=r.get("target") or r.get("command"),
-                artifacts=r.get("run_ids") or ([r["run_id"]] if r.get("run_id") else []),
-                detail=detail))
-            ran = es in ("completed", "refuted", "inconclusive")   # the run actually executed
-            if es == "failed_execution" and r.get("target"):
-                failed_run_targets.add(r["target"])   # don't re-attempt it in a later iteration
-            if is_reopen and st == "executed":
-                progressed = True
-            elif ran:
-                progressed = True
-                runs_done += 1
-        for nb in adv.get("needs_build", []):
-            _record(_action("run", nb.get("study"), "blocked", i, id_prefix="needs_build"))
+        if _advance_and_record(remaining, i):
+            progressed = True
 
         # 3) Stop conditions (the next iteration's top persist, or the final persist below,
         #    captures this iteration's advance into cycle_state).
@@ -444,10 +467,9 @@ def run_discovery_campaign(ws_root: Path | str, inv_slug: str, *, autonomous: bo
             # provisional-only evidence — reporting that as `closed` would hide a live frontier.
             # Only a genuinely resolved investigation stops `closed`; otherwise the controller made
             # no informative move this iteration, which is an honest, non-closing halt.
-            if resolved_cache is _UNCOMPUTED:
-                resolved_cache = resolved_now(ws_root, inv_slug, cyc, inv_spec, studies)
-            truly_closed = resolved_cache
-            stop_reason = "closed" if truly_closed else "no_informative_experiment"
+            if resolved is _UNCOMPUTED:
+                resolved = resolved_now(ws_root, inv_slug, cyc, inv_spec, studies)
+            stop_reason = "closed" if resolved else "no_informative_experiment"
             break
 
     if stop_reason is None:
