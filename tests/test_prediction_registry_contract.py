@@ -48,6 +48,8 @@ def test_precommitment_status_is_false_for_post_hoc_prediction():
     # a prediction carrying an already-inlined observed value is post-hoc, not pre-committed
     rec = register_prediction("H1", {"observable": "x", "expected": {"value": 1.0}, "observed": 0.9})
     assert rec["precommitted"] is False
+    # ...and `observed` is a KNOWN key — it must not also be flagged as an unresolved lost field
+    assert "unresolved" not in rec
     # an explicit flag wins
     assert register_prediction("H1", {"observable": "x", "expected": {"value": 1.0},
                                       "precommitted": False})["precommitted"] is False

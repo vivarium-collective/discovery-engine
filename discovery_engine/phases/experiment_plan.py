@@ -30,6 +30,12 @@ def _canon(payload) -> str:
     return json.dumps(payload, sort_keys=True, default=str)
 
 
+def _norm_token(v) -> str:
+    """Normalize a control/intervention token for EXACT matching (lowercase, strip, drop ``-``/``_``
+    so ``passive-force`` ≡ ``passive_force``). Never used as a substring test."""
+    return str(v).strip().lower().replace("-", "").replace("_", "")
+
+
 def _norm_request(request: dict, *, role: str | None = None) -> dict:
     """The normalized deterministic fields of a requested condition, tolerant of legacy key names
     (``when``→intervention, ``source``/``composite``→model, ``observable``→measure)."""
@@ -104,6 +110,7 @@ def plan_runs(requests: list, *, role: str | None = None) -> list:
                 cur["replicates"].append(rep)
     for spec in by_spec.values():
         spec["prediction_refs"].sort()
+        spec["replicates"].sort(key=_canon)      # order-independent canonical spec
     return [by_spec[k] for k in sorted(by_spec)]
 
 
@@ -174,9 +181,15 @@ def validate_plan(specs: list, study_spec: dict | None = None, *,
             blocking.append({"issue": "measurement_capability", "spec_id": s.get("spec_id"),
                              "measure": m, "detail": "the model cannot emit this measure"})
 
-    labels = " ".join(str((s.get("intervention") or {})) for s in specs).lower()
+    # Exact token match (never a substring: a required 'o2' must not be satisfied by a 'co2' key).
+    present: set = set()
+    for s in specs:
+        for k, v in (s.get("intervention") or {}).items():
+            present.add(_norm_token(k))
+            present.add(_norm_token(v))
+            present.add(_norm_token(f"{k}={v}"))
     for req in required_controls or []:
-        if str(req).lower().replace("-", "").replace("_", "") not in labels.replace("-", "").replace("_", ""):
+        if _norm_token(req) not in present:
             blocking.append({"issue": "missing_required_control", "control": req})
 
     return {"complete": not blocking, "blocking": blocking,

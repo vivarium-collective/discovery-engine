@@ -106,6 +106,15 @@ SCIENTIFIC = "scientific"       # a run that discriminates competing hypotheses
 AUXILIARY = "auxiliary"         # a visualization/report-driven run — never outranks a scientific one
 
 
+def _val_eq(a, b) -> bool:
+    """Condition-value equality that treats numeric-equal values the same (``1`` ≡ ``1.0``), falling
+    back to a case-insensitive string compare for non-numerics. Pure."""
+    try:
+        return float(a) == float(b)
+    except (TypeError, ValueError):
+        return str(a).strip().lower() == str(b).strip().lower()
+
+
 def experiment_utility(candidate: dict) -> dict:
     """Composite scientific utility for one admissible candidate experiment.
 
@@ -119,7 +128,8 @@ def experiment_utility(candidate: dict) -> dict:
     c = candidate or {}
     sep = float(c.get("separation") or 0.0)
     cost = float(c.get("cost") or 1.0) or 1.0
-    coverage = float(c.get("coverage") if c.get("coverage") is not None else 1.0)
+    cov = c.get("coverage")
+    coverage = float(cov if cov is not None else 1.0)
     kind = c.get("kind") or SCIENTIFIC
     scientific = kind == SCIENTIFIC and sep > 0.0
     tier = 1 if scientific else 0
@@ -151,17 +161,23 @@ def observation_reuse_sufficient(observable, condition, observations: list) -> d
     exists — the plan then records WHY the reused observation suffices instead of spending a run.
     Pure."""
     want_obs = str(observable or "").strip().lower()
-    want_cond = {str(k).lower(): str(v).lower() for k, v in (condition or {}).items()}
+    want_cond = {str(k).strip().lower(): v for k, v in (condition or {}).items()}
     for o in observations or []:
         if not isinstance(o, dict) or str(o.get("observable") or "").strip().lower() != want_obs:
             continue
         if o.get("authority") not in (None, "verified_trace") or o.get("status") not in (None, "ok"):
             continue
         oc = o.get("conditions") or {}
-        ocn = {str(k).lower(): str(v).lower() for k, v in oc.items()} if isinstance(oc, dict) else {}
-        if all(ocn.get(k) == v for k, v in want_cond.items()):
-            return {"sufficient": True, "observation_ref": o.get("id"),
-                    "reason": f"a verified observation of {observable!r} under this condition already exists"}
+        ocn = {str(k).strip().lower(): v for k, v in oc.items()} if isinstance(oc, dict) else {}
+        if not want_cond:
+            # an UNCONDITIONED candidate (baseline) is covered only by an unconditioned observation,
+            # never vacuously by one recorded under a specific condition.
+            if ocn:
+                continue
+        elif not all(k in ocn and _val_eq(ocn[k], v) for k, v in want_cond.items()):
+            continue
+        return {"sufficient": True, "observation_ref": o.get("id"),
+                "reason": f"a verified observation of {observable!r} under this condition already exists"}
     return {"sufficient": False, "observation_ref": None,
             "reason": "no verified observation covers this observable+condition — a run is required"}
 

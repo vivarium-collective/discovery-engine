@@ -72,6 +72,20 @@ def test_required_control_by_name_must_appear():
     assert any(b["issue"] == "missing_required_control" for b in r["blocking"])
 
 
+def test_required_control_is_not_satisfied_by_a_substring():
+    # a required 'o2' control must NOT be matched by a 'co2' intervention key (substring bug)
+    specs = plan_runs([{"model": "m1", "observable": "growth"},
+                       {"model": "m1", "intervention": {"co2": 1}, "observable": "growth"}])
+    r = validate_plan(specs, STUDY, required_controls=["o2"])
+    assert any(b["issue"] == "missing_required_control" and b["control"] == "o2"
+               for b in r["blocking"])
+    # but the exact key (normalized) IS accepted
+    specs_ok = plan_runs([{"model": "m1", "observable": "growth"},
+                          {"model": "m1", "intervention": {"passive_force": 1}, "observable": "growth"}])
+    r2 = validate_plan(specs_ok, STUDY, required_controls=["passive-force"])
+    assert not any(b["issue"] == "missing_required_control" for b in r2["blocking"])
+
+
 def test_required_arms_partitions_control_and_interventions():
     arms = required_arms(_specs())
     assert len(arms["controls"]) == 1 and len(arms["interventions"]) == 1
