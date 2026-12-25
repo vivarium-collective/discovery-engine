@@ -316,36 +316,22 @@ def test_campaign_writes_a_durable_action_ledger(tmp_path):
 
 # --- Increment 5, Step 4: migrate the campaign ledger onto the common primitive -----
 
-def test_unified_ledger_gate_off_writes_no_mirror(tmp_path, monkeypatch):
-    monkeypatch.delenv("DISCOVERY_ENGINE_UNIFIED_LEDGER", raising=False)
+def test_one_ledger_colocates_native_action_rows(tmp_path):
+    # commit_ledger.jsonl is the one ledger: the campaign's NATIVE ActionRecord rows (which carry
+    # "kind" + every §1 field — nothing is projected away) co-located with advance_cycle's run-effect
+    # receipts (keyed tx:…, no "kind"). campaign_ledger.jsonl is written too, as a removable parity net.
     ip, sp = _ws(tmp_path)
     runner, res = _run_campaign(tmp_path)
-    assert res["commit_ledger_path"] is None                        # default: no mirror
-    assert not (Path(ip).parent / "commit_ledger.jsonl").exists()
-
-
-def test_unified_ledger_gate_on_mirrors_every_action_by_id(tmp_path, monkeypatch):
-    monkeypatch.setenv("DISCOVERY_ENGINE_UNIFIED_LEDGER", "1")
-    ip, sp = _ws(tmp_path)
-    runner, res = _run_campaign(tmp_path)
-
-    legacy = {r["id"] for r in _ledger(ip)}                          # campaign_ledger.jsonl, unchanged
-    mirror_lines = [json.loads(ln) for ln in
-                    Path(res["commit_ledger_path"]).read_text().splitlines() if ln.strip()]
-    # Two complementary row species share the one file: the action TRACE (action-id keyed, from the
-    # campaign mirror) and, when advance runs a sim, the run-effect RECEIPT (run_action_id "tx:" keyed,
-    # from advance_cycle). The trace rows are the parity mirror of the legacy ledger, by id.
-    trace = {r["id"] for r in mirror_lines if not r["id"].startswith("tx:")}
-    assert legacy and trace == legacy                              # same operation trace, by id
-    # the mirror is TRACE-ONLY: it never double-writes a run-effect receipt (advance_cycle is the sole
-    # effect writer — see test_advance_effect_receipts). So no action-id row carries an effect receipt.
-    run_rows = [r for r in mirror_lines if r["operation"] == "run" and r["status"] == "completed"]
-    assert run_rows and not any(r.get("effect_receipts") for r in mirror_lines
-                                if not r["id"].startswith("tx:"))
-    # legacy ledger still carries every §1 field (parity, not replacement)
+    commit_rows = [json.loads(ln) for ln in
+                   Path(res["commit_ledger_path"]).read_text().splitlines() if ln.strip()]
+    action_rows = [r for r in commit_rows if "kind" in r]
     fields = {"id", "kind", "target", "cycle_index", "policy_decision",
               "execution_status", "input_hash", "artifacts", "depends_on"}
-    assert all(fields <= set(r) for r in _ledger(ip))
+    assert action_rows and all(fields <= set(r) for r in action_rows)   # full §1 schema, nothing dropped
+    legacy = {r["id"] for r in _ledger(ip)}                             # the parity net, by id
+    assert legacy and {r["id"] for r in action_rows} == legacy
+    # advance's run-effect receipts (if a sim ran) ride in the same file, keyed tx:, carrying a receipt
+    assert all(r.get("effect_receipts") for r in commit_rows if r["id"].startswith("tx:"))
 
 
 def test_campaign_ledger_is_append_only_and_deduped_on_resume(tmp_path):
