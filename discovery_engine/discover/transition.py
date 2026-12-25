@@ -39,11 +39,13 @@ is the sole writer of the durable record, so no path mutates scientific state wi
 Recovery is ordered, and the external effect is the pivot a rollback cannot undo:
   1. **Replay** — the action is already committed (or carries an effect receipt): return the prior
      record, never re-run ``execute_fn``.
-  2. **Stale guard** — the request was planned against a superseded state version: refuse
+  2. **Policy denial** — the authority refused the request (``policy_decision == "deny"``): refuse
+     (``status="denied"``), record nothing, never execute — regardless of state or a prior effect.
+  3. **Stale guard** — the request was planned against a superseded state version: refuse
      (``status="stale"``) and record nothing, so the caller replans.
-  3. **Effect reconcile** — a declared ``effect_key`` was already performed under ANY intent:
+  4. **Effect reconcile** — a declared ``effect_key`` was already performed under ANY intent:
      replay that recorded effect rather than repeat it (local dedup by recorded effect identity).
-  4. Otherwise execute, journal the commit atomically, return it.
+  5. Otherwise execute, journal the commit atomically, return it.
 External sources without an idempotency/reconciliation mechanism are the caller's to mark uncertain
 and reconcile explicitly — this module never auto-retries an unreconcilable external effect.
 """
@@ -224,6 +226,16 @@ def commit_transition(ledger: CommitLedger, request: TransitionRequest, execute_
     prior = ledger.get(request.action_id)
     if prior is not None and ledger.already_committed(request.action_id):
         return CommitRecord.from_row(prior)
+
+    # Policy denial — a request the authority refused never runs its effect (status="denied",
+    # recorded, not executed). Checked before the stale guard and the effect, so a denied proposal
+    # is refused regardless of state or a prior effect under another intent.
+    if request.policy_decision == "deny":
+        return CommitRecord(
+            action_id=request.action_id, operation=request.operation, status="denied",
+            expected_state_version=request.expected_state_version,
+            intent_id=request.intent, effect_key=request.effect_key,
+            rationale="policy denied")
 
     if request.expected_state_version and request.expected_state_version != current_state_version:
         return CommitRecord(
