@@ -79,11 +79,26 @@ def test_lineage_gap_detected(tmp_path):
     assert traj.coverage.lineage_gaps == ["ghost"]
 
 
+def test_reads_commit_ledger_and_skips_effect_receipts(tmp_path):
+    # The one ledger (commit_ledger.jsonl) holds the campaign's action rows AND advance's run-effect
+    # receipts (keyed tx:…, no "kind"). The trajectory is the ACTION spine, so receipt rows are skipped.
+    d = _investigation(tmp_path)
+    with (d / "commit_ledger.jsonl").open("w", encoding="utf-8") as fh:
+        fh.write(json.dumps(_rec("a1", "run", 0, "completed", target="study:mono")) + "\n")
+        fh.write(json.dumps({"id": "tx:deadbeef", "operation": "run", "status": "completed",
+                             "target": "study:mono", "effect_receipts": [{"kind": "simulation",
+                             "ref": "run-1"}]}) + "\n")   # advance's effect receipt — not an action
+        fh.write(json.dumps(_rec("a2", "revision_apply", 0, "applied")) + "\n")
+    traj = reconstruct_trajectory(d)
+    assert [t.action_id for t in traj.transitions] == ["a1", "a2"]   # the tx: receipt is not a transition
+    assert traj.coverage.has_ledger
+
+
 def test_missing_ledger_is_reported_not_raised(tmp_path):
     d = _investigation(tmp_path)  # no ledger written
     traj = reconstruct_trajectory(d)
     assert traj.transitions == []
-    assert "campaign_ledger.jsonl" in traj.coverage.missing
+    assert "action ledger (commit_ledger.jsonl)" in traj.coverage.missing
     assert traj.coverage.has_investigation_yaml
     # still exports clean JSON
     json.loads(traj.to_json())
@@ -94,7 +109,7 @@ def test_missing_investigation_yaml_reported(tmp_path):
     d.mkdir()
     traj = reconstruct_trajectory(d)
     assert "investigation.yaml" in traj.coverage.missing
-    assert "campaign_ledger.jsonl" in traj.coverage.missing
+    assert "action ledger (commit_ledger.jsonl)" in traj.coverage.missing
     assert traj.transitions == []
 
 
