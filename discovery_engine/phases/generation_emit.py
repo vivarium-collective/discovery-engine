@@ -211,6 +211,50 @@ def _uninterpreted_skeleton(study_spec) -> dict | None:
     return None
 
 
+def _behavior_test_band(study_spec, test_name) -> dict | None:
+    """The declared ``pass_if`` band of a study's named behavior test — surfaced alongside a
+    recorded ``observed`` value so an interpretation can name the threshold it cleared or missed."""
+    for t in (study_spec or {}).get("behavior_tests") or []:
+        if isinstance(t, dict) and t.get("name") == test_name and isinstance(t.get("pass_if"), dict):
+            return t["pass_if"]
+    return None
+
+
+def _graded_run_evidence(study_spec) -> dict | None:
+    """For an interpret_finding target that has NO finding skeleton: the recorded value + verdict
+    of the first code-graded test no finding interprets, read from ``runs[].computed_outcomes``.
+
+    This is the ``graded_run_without_finding`` twin of :func:`_uninterpreted_skeleton`: that path
+    already carries ``observed`` when a numbers-only finding exists, but the no-finding case carried
+    only the observable NAMES (the model contract), leaving the request non-self-contained — the
+    filler had to re-fetch the recorded number from the workspace. Surfacing the recorded
+    ``measured_value`` + ``detail`` here makes BOTH interpret_finding paths carry the evidence they
+    concern, so the filler cites the number from the request rather than re-deriving it (and a filler
+    that cannot read the workspace is not pushed toward guessing). Reuses
+    :func:`graded_runs_without_finding`'s detection (one study) so the uninterpreted-test rule is
+    never re-implemented. Returns ``{from_test, observed, graded_result, detail?, band?}``
+    (``observed`` matching :func:`_uninterpreted_skeleton`'s key), or ``None``."""
+    if not isinstance(study_spec, dict):
+        return None
+    from discovery_engine.projection.missing_structure import graded_runs_without_finding
+    hits = graded_runs_without_finding({"_": study_spec})
+    if not hits:
+        return None
+    test = hits[0].get("test")
+    for r in study_spec.get("runs") or []:
+        ent = (r.get("computed_outcomes") or {}).get(test) if isinstance(r, dict) else None
+        if isinstance(ent, dict) and ent.get("measured_value") is not None:
+            out = {"from_test": str(test), "observed": ent.get("measured_value"),
+                   "graded_result": ent.get("result")}
+            if ent.get("detail"):
+                out["detail"] = ent["detail"]
+            band = _behavior_test_band(study_spec, test)
+            if band is not None:
+                out["band"] = band
+            return {k: v for k, v in out.items() if v is not None}
+    return None
+
+
 def generation_requests(opportunities, *, gates: GateConfig | None = None,
                         inv_spec: dict | None = None,
                         discrepancies: list | None = None,
@@ -268,6 +312,14 @@ def generation_requests(opportunities, *, gates: GateConfig | None = None,
             sk = _uninterpreted_skeleton((studies or {}).get(str(target)))
             if sk is not None:
                 context.update(sk)
+            else:
+                # No finding skeleton, but the target may carry a code-graded run no finding
+                # interprets (graded_run_without_finding). Surface its RECORDED value + verdict so
+                # the request is self-contained — the filler cites the number from the request
+                # rather than re-fetching it from the workspace (matching the skeleton path above).
+                ge = _graded_run_evidence((studies or {}).get(str(target)))
+                if ge is not None:
+                    context.update(ge)
         # Surface the target study's DECLARED model contract (ports/observables the model
         # actually declares) so the filler reasons from the real interface, not a guess.
         if studies:
