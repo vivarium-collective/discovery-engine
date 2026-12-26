@@ -32,6 +32,8 @@ import hashlib
 import json
 from typing import Any
 
+from discovery_engine._util import _now
+
 FRESH, EXPIRED, UNSTAMPED = "fresh", "expired", "unstamped"
 
 
@@ -128,11 +130,6 @@ def investigation_freshness(inv_spec: dict, studies: dict | None, *,
         "narrative": classify_narrative(inv_spec, studies),
     }
     return {**tabs, "any_expired": any(c["state"] == EXPIRED for c in tabs.values())}
-
-
-def _now() -> str:
-    import datetime as _dt
-    return _dt.datetime.now(_dt.timezone.utc).isoformat(timespec="seconds")
 
 
 def stamp_narrative(inv_spec: dict, studies: dict | None, *, rationale: str | None,

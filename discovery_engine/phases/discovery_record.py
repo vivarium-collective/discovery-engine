@@ -16,9 +16,9 @@ directly from a flip.
 """
 from __future__ import annotations
 
-import datetime as _dt
 import hashlib
 
+from discovery_engine._util import _now
 from discovery_engine.phases.evaluation import CONTESTED, SUPPORTED
 from discovery_engine.phases.evidence_integrity import VERIFIED
 
@@ -27,10 +27,6 @@ from discovery_engine.phases.evidence_integrity import VERIFIED
 _DISCOVERY_VERDICTS = (SUPPORTED, CONTESTED)
 
 _REFUTING = {"contradicts", "refutes", "refuted", "contradicted"}
-
-
-def _now() -> str:
-    return _dt.datetime.now(_dt.timezone.utc).isoformat(timespec="seconds")
 
 
 def _novelty_text(to_verdict: str) -> str:

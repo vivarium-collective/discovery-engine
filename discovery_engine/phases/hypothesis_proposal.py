@@ -31,19 +31,15 @@ All functions here are pure and AI-free.
 """
 from __future__ import annotations
 
-import datetime as _dt
 import hashlib
 
+from discovery_engine._util import _now
 from discovery_engine.phases.hypotheses import anomalies
 
 PROPOSED = "proposed"
 ACCEPTED = "accepted"
 DECLINED = "declined"
 _STATUSES = (PROPOSED, ACCEPTED, DECLINED)
-
-
-def _now() -> str:
-    return _dt.datetime.now(_dt.timezone.utc).isoformat(timespec="seconds")
 
 
 def _proposal_id(statement: str, trigger: str | None) -> str:

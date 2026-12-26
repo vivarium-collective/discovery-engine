@@ -17,6 +17,7 @@ import hashlib
 from io import StringIO
 from pathlib import Path
 
+from discovery_engine._util import _now
 from discovery_engine.investigation.import_ import investigations_dir, studies_dir
 from discovery_engine.study.io import (
     atomic_write, load_yaml_mapping, update_yaml_atomic)
@@ -512,9 +513,6 @@ def _viz_prop(spec: dict, vp: str) -> dict:
         raise ValueError(f"viz proposal {vp!r} is already {prop.get('status')!r}; only a 'proposed' "
                          "proposal can be accepted or rejected")
     return prop
-
-def _now() -> str:
-    return _dt.datetime.now(_dt.timezone.utc).isoformat(timespec="seconds")
 
 def accept_viz_proposal(ws_root: Path | str, inv_slug: str, vp: str, *, address: str | None = None,
                         rationale: str, by: str = "human") -> dict:
