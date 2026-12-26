@@ -30,9 +30,9 @@ verdict in ``lifecycle_history`` (never silently dropped) and staying idempotent
 """
 from __future__ import annotations
 from discovery_engine._resources import schemas_dir as _schemas_dir
+from discovery_engine._util import _hash8
 
 import copy
-import hashlib
 import json
 import math
 import re
@@ -128,10 +128,6 @@ def _to_expected(band: dict) -> dict:
 
 
 # ── action builders ──────────────────────────────────────────────────────────
-def _hash8(payload: Any) -> str:
-    return hashlib.sha256(json.dumps(payload, sort_keys=True, default=str).encode()).hexdigest()[:8]
-
-
 def _parent_composite(studies: dict, reuse: list) -> str | None:
     """First-fidelity arm: the baseline composite path of a named reused parent study."""
     for slug in reuse or []:

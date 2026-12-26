@@ -31,12 +31,11 @@ gap_id}``), the model-building analog of the viz-loop's ``render_hook``.
 """
 from __future__ import annotations
 
-import hashlib
-import json
 import re
 from datetime import datetime, timezone
 from typing import Any, Callable
 
+from discovery_engine._util import _hash8
 from discovery_engine.phases.model_architect import BUILD, ModelBuildRequest, choose_acquisition_route
 from discovery_engine.phases.model_architect import provides  # noqa: F401  (public routing predicate, re-exported)
 from discovery_engine.projection.resolution import DEVELOP_METHOD
@@ -49,10 +48,6 @@ OP = "build_process"
 
 def _now() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-
-
-def _hash8(payload: dict) -> str:
-    return hashlib.sha256(json.dumps(payload, sort_keys=True, default=str).encode()).hexdigest()[:8]
 
 
 def _slug(text: Any) -> str:
