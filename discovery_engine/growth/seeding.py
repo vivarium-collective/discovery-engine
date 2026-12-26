@@ -20,7 +20,6 @@ the file I/O (write the study.yaml, register it in the investigation).
 """
 from __future__ import annotations
 
-import re
 from typing import Any
 
 from discovery_engine.discover._policy import AUTONOMOUS, HUMAN_IN_THE_LOOP, AutonomyPolicy
@@ -28,11 +27,6 @@ from discovery_engine.growth.seed_from_followup import build_child_seed_from_fin
 
 __all__ = ["AUTONOMOUS", "HUMAN_IN_THE_LOOP", "select_for_launch",
            "build_seeded_study", "is_run_ready"]
-
-
-def _slugify(text: str, fallback: str) -> str:
-    s = re.sub(r"[^a-z0-9]+", "-", str(text or "").lower()).strip("-")
-    return s or fallback
 
 
 def select_for_launch(suggestions: list[dict], *, autonomy: str = HUMAN_IN_THE_LOOP,

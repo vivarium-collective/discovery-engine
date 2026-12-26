@@ -12,11 +12,10 @@ finding is an evidence problem (REPAIR), so it yields NO proposal.
 from __future__ import annotations
 
 import copy
-import hashlib
-import json
 from datetime import datetime, timezone
 from typing import Any
 
+from discovery_engine._util import _hash8
 from discovery_engine.phases.evaluation import _arm_values, _keyed_specs, model_disagreement_map
 from discovery_engine.phases.hypotheses import _fidelity_rank, _finding_measure_observed, anomalies
 from discovery_engine.growth.refinement import _default_sweep
@@ -136,10 +135,6 @@ def _test_for(spec: dict, finding: dict | None, observable: str | None) -> dict 
     t = next((t for t in _as_list(spec.get("behavior_tests"))
               if isinstance(t, dict) and t.get("name") == name), None)
     return {"behavior_test": name, "pass_if": copy.deepcopy((t or {}).get("pass_if"))}
-
-
-def _hash8(payload: dict) -> str:
-    return hashlib.sha256(json.dumps(payload, sort_keys=True, default=str).encode()).hexdigest()[:8]
 
 
 def _build(kind, study, finding, observable, mv, inadequacy, values, score, candidates,

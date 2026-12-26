@@ -10,7 +10,7 @@ name = "viva-discovery-engine"
 version = "0.9.11"
 description = "A derive-first scientific-investigation discovery cycle engine for the Vivarium ecosystem."
 readme = "README.md"
-requires-python = ">=3.11"
+requires-python = ">=3.12"
 license = { text = "MIT" }
 authors = [{ name = "Vivarium Collective" }]
 keywords = ["scientific-investigation", "discovery", "process-bigraph", "vivarium"]

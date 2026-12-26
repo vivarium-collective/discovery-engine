@@ -495,36 +495,6 @@ def _lead_prose(inv: dict, sci: dict, sdata: dict, roll: dict, amb: dict, base: 
     return " ".join(bits)
 
 
-def _chapters(sdata: dict, visualizations: list) -> str:
-    """The studies as a narrative sequence, each with its visualization set inline as a figure."""
-    viz_by = {}
-    for v in visualizations or []:
-        viz_by.setdefault(v["study"], v)
-    out = ""
-    for i, a in enumerate(sdata.get("arc") or [], 1):
-        slug = a.get("slug")
-        verdict = a.get("verdict")
-        vcls = "pass" if verdict == "passed" else "hold"
-        claim = a.get("claim") or a.get("question") or ""
-        remaining = a.get("remaining")
-        v = viz_by.get(slug)
-        if v and v.get("html"):
-            fig = (f'<figure class="chap-fig"><iframe class="vizframe" loading="lazy" '
-                   f'srcdoc="{html.escape(v["html"], quote=True)}"></iframe>'
-                   f'<figcaption><a href="file://{_esc(v["path"])}" target="_blank">{_esc(v["name"])} ↗</a></figcaption></figure>')
-        elif v:
-            fig = f'<figure class="chap-fig"><a class="vizlink" href="file://{_esc(v["path"])}" target="_blank">open {_esc(v["name"])} ↗</a></figure>'
-        else:
-            fig = ""
-        openq = f'<p class="chap-open"><span>opened</span> {_esc(remaining)}</p>' if remaining else ""
-        out += (f'<section class="chapter"><div class="chap-mark"><span class="chap-n">{i:02d}</span>'
-                f'<span class="chap-rule"></span></div>'
-                f'<div class="chap-body"><div class="chap-head"><span class="chap-slug">{_esc(slug)}</span>'
-                f'<span class="verd {vcls}">{_esc(verdict or "—")}</span></div>'
-                f'<p class="chap-claim">{_esc(claim)}</p>{openq}</div>{fig}</section>')
-    return out
-
-
 def _timeline_viz(events: list, sources: list) -> tuple[str, str]:
     """A horizontal swimlane timeline: time left→right, events as clickable markers per source.
     Returns (viz_html, detail_store_html) — clicking a marker reveals that event's detail."""

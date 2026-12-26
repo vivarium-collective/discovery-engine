@@ -9,7 +9,6 @@ resort scans disk SCOPED by each study's `investigation:` back-ref — never the
 """
 from __future__ import annotations
 
-import textwrap
 from pathlib import Path
 
 import yaml

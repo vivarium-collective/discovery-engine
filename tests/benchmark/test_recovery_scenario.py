@@ -1,8 +1,6 @@
 from discovery_engine import discover
 from discovery_engine.benchmark.recovery_scenario import build_recovery_scenario
 from discovery_engine.discover.cycle import run_readiness
-from discovery_engine.feedback.capability_gaps import propose_capability_gaps
-from discovery_engine.study.io import load_yaml
 
 
 def _gaps(sc):

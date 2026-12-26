@@ -10,7 +10,6 @@ from __future__ import annotations
 
 from pathlib import Path
 
-import pytest
 
 from discovery_engine.study import io as study_io
 from discovery_engine.investigation.status import (

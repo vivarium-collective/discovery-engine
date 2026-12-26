@@ -28,15 +28,9 @@ would be falsely certified. The verdict accept is ``discover.accept_verdict``.
 """
 from __future__ import annotations
 
-import hashlib
-import json
-from typing import Any
+from discovery_engine._util import _hash8, _now
 
 FRESH, EXPIRED, UNSTAMPED = "fresh", "expired", "unstamped"
-
-
-def _hash8(payload: Any) -> str:
-    return hashlib.sha256(json.dumps(payload, sort_keys=True, default=str).encode()).hexdigest()[:8]
 
 
 def _studies_map(studies: dict | None) -> dict:
@@ -128,11 +122,6 @@ def investigation_freshness(inv_spec: dict, studies: dict | None, *,
         "narrative": classify_narrative(inv_spec, studies),
     }
     return {**tabs, "any_expired": any(c["state"] == EXPIRED for c in tabs.values())}
-
-
-def _now() -> str:
-    import datetime as _dt
-    return _dt.datetime.now(_dt.timezone.utc).isoformat(timespec="seconds")
 
 
 def stamp_narrative(inv_spec: dict, studies: dict | None, *, rationale: str | None,

@@ -2,7 +2,6 @@
 existing scattered vocabularies reconciled under it."""
 import itertools
 
-import pytest
 
 from discovery_engine.projection import relation_registry as rr
 

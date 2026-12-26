@@ -8,7 +8,6 @@ remains the default when a finding names no run.
 """
 from __future__ import annotations
 
-from pathlib import Path
 
 from discovery_engine.study.finding_observations import populate_finding_observations
 from discovery_engine.study.io import load_yaml_mapping

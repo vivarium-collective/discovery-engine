@@ -28,9 +28,9 @@ All functions here are pure and AI-free.
 """
 from __future__ import annotations
 
-import datetime as _dt
 import hashlib
 
+from discovery_engine._util import _now
 from discovery_engine.study.verdict import (
     _authored_claims_settled_verdict,
     confidence_diverges_from_derived,
@@ -43,10 +43,6 @@ ADDRESSED = "addressed"
 DISMISSED = "dismissed"
 _STATUSES = (OPEN, ADDRESSED, DISMISSED)
 _SECTIONS = ("alternative_diagnoses", "unsupported_claims", "suggested_discriminations")
-
-
-def _now() -> str:
-    return _dt.datetime.now(_dt.timezone.utc).isoformat(timespec="seconds")
 
 
 def _critique_id(target: str, trigger: str | None) -> str:

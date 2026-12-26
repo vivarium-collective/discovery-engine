@@ -2,7 +2,6 @@
 (provenance.run_ids) by invoking populate_finding_observations — the write-back
 that turns an executed run into a defensible finding the evidence ledger can
 classify, instead of leaving it 'provisional — no resolvable registered run'."""
-from pathlib import Path
 
 from discovery_engine import discover as D
 from discovery_engine.study import finding_observations, outcomes as study_outcomes

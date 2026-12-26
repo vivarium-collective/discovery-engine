@@ -1,5 +1,4 @@
 import pytest
-import yaml
 from discovery_engine.workspace_yaml import (
     load_workspace, save_workspace, validate_workspace,
     WorkspaceValidationError,

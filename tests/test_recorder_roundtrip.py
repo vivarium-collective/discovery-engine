@@ -7,7 +7,7 @@ rewrote ~1600 lines of investigation.yaml (every long scalar re-wrapped, comment
 dropped), making the diff unreviewable and colliding with concurrent edits.
 """
 from discovery_engine.discover.actions import (
-    record_critique_report, record_decision, record_hypothesis_proposal, record_resolution)
+    record_critique_report, record_decision, record_resolution)
 from discovery_engine.study.io import dump_yaml, load_yaml, update_yaml_atomic
 
 

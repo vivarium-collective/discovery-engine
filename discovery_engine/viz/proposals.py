@@ -15,11 +15,11 @@ Triggers (kind-ordered, then by id; cap ``CAP`` per study per cycle):
 """
 from __future__ import annotations
 
-import hashlib
-import json
 import re
 from datetime import datetime, timezone
 from typing import Any
+
+from discovery_engine._util import _hash8
 
 CAP = 2
 TERMINAL = ("rejected", "built")
@@ -44,10 +44,6 @@ def _ev(f: dict) -> dict:
     """
     ev = f.get("evidence")
     return ev if isinstance(ev, dict) else {}
-
-
-def _hash8(payload: dict) -> str:
-    return hashlib.sha256(json.dumps(payload, sort_keys=True, default=str).encode()).hexdigest()[:8]
 
 
 def slugify(text: str) -> str:
