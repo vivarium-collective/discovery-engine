@@ -8,7 +8,6 @@ Do NOT modify those files; tests use literal dicts here.
 """
 from __future__ import annotations
 
-import pytest
 
 from discovery_engine.study.readout_resolver import (
     ResolvedReadout,

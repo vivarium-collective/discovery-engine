@@ -12,11 +12,9 @@ applied).
 """
 from __future__ import annotations
 
-import pytest
 
 from discovery_engine.discover.transition import (
     CommitLedger,
-    CommitRecord,
     TransitionRequest,
     TransitionResult,
     commit_transition,

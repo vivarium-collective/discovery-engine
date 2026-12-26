@@ -8,7 +8,6 @@ from pathlib import Path
 from unittest.mock import patch
 
 import polars as pl
-import yaml
 
 from discovery_engine import discover
 from discovery_engine.study import run_registry as rr

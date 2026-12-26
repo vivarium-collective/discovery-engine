@@ -1,7 +1,6 @@
 """Task 12: apply_revision — approved proposal -> child study + model version + hypotheses."""
 from __future__ import annotations
 
-import copy
 
 import pytest
 

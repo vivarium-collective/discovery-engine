@@ -8,7 +8,6 @@ first-class Discovery only via a reviewed promotion (`discover review-findings`)
 """
 from __future__ import annotations
 
-from pathlib import Path
 
 import yaml
 

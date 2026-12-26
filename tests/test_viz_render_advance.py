@@ -1,5 +1,4 @@
 """Task 5: render executor (injected hook), advance eligibility/no-loop, --declare."""
-import json
 import time
 
 import pytest

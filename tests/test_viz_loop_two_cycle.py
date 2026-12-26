@@ -1,5 +1,4 @@
 """Task 10: the two-cycle viz-loop acceptance test (decision §4) -- Wave 2 exit gate."""
-import os
 import time
 
 import yaml

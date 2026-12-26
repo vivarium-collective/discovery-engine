@@ -8,7 +8,7 @@ separately via `per_arm_support`, not pooled into the hypothesis tally.
 """
 from __future__ import annotations
 
-from discovery_engine.phases.hypotheses import score_support, per_arm_support, SUPPORTS, WEAKENS
+from discovery_engine.phases.hypotheses import score_support, per_arm_support, SUPPORTS
 
 
 def _study(findings, variants=None):

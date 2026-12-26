@@ -4,7 +4,6 @@ cycle can run a just-built composite without a workspace-wide reinstall). Comman
 (preserves compound branch commands + render); worktree=None is today's behavior exactly."""
 from __future__ import annotations
 
-import types
 
 from discovery_engine import discover as d
 

@@ -10,7 +10,7 @@ observation as a simulation run. runs.db stays authoritative for *simulation* pr
 from __future__ import annotations
 
 from discovery_engine.phases.evidence_integrity import (
-    classify_finding_evidence, PROVISIONAL, UNSUPPORTED, VERIFIED,
+    classify_finding_evidence, PROVISIONAL, UNSUPPORTED,
 )
 
 
@@ -91,7 +91,7 @@ def test_register_only_is_descriptive():
 def test_register_only_study_skips_simulation_scaffolding_lint(tmp_path):
     import yaml
     from pathlib import Path
-    from discovery_engine.reporting.linter.engine import lint_workspace_report, _SIM_SCAFFOLDING_CHECKS
+    from discovery_engine.reporting.linter.engine import lint_workspace_report
     (tmp_path / "workspace.yaml").write_text("name: ws\n")
     sd = tmp_path / "investigations" / "inv" / "studies" / "lit"
     sd.mkdir(parents=True)

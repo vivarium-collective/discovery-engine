@@ -5,7 +5,7 @@ from __future__ import annotations
 from discovery_engine import discover
 from discovery_engine.study.io import load_yaml, save_yaml_atomic
 from tests import _legacy_compat as _compat
-from tests.test_closed_loop_two_cycle import C2D, C3D, _ws
+from tests.test_closed_loop_two_cycle import C3D, _ws
 
 
 def _ws_with_alt(tmp_path):

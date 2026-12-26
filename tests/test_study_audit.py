@@ -7,7 +7,6 @@ import discovery_engine.study.audit as study_audit
 from discovery_engine.study.audit import (
     CheckResult,
     StudyAudit,
-    AuditReport,
     audit_workspace,
     render_report,
     main,

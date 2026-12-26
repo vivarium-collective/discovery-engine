@@ -1,4 +1,3 @@
-from pathlib import Path
 import yaml
 from discovery_engine.investigation.inputs import investigation_inputs
 

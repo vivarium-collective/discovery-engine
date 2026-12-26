@@ -6,7 +6,6 @@ validation and closure-history preservation.
 """
 from __future__ import annotations
 
-import copy
 
 import pytest
 

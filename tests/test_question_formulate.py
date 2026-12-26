@@ -9,7 +9,6 @@ a non-redundancy guard stops it re-raising a question already open.
 """
 from __future__ import annotations
 
-import pytest
 
 from discovery_engine.phases.discrepancy import build_discrepancy
 from discovery_engine.phases.question import (
