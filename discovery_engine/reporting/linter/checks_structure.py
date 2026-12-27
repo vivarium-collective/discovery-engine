@@ -970,8 +970,8 @@ def _check_run_provenance(ctx: _LintContext) -> None:
                 check="run_provenance",
                 message=(f"run {rid!r}: run_identity.json has an empty model_config "
                          "(model version / mechanism-toggle profile) — the run is not "
-                         "reversible from provenance. Populate it (e.g. v2ecoli "
-                         "run_provenance.model_config_from_configs)."),
+                         "reversible from provenance. Populate it (e.g. from the "
+                         "simulator's run_provenance.model_config_from_configs)."),
             )
         if accepted and code.get("dirty"):
             ctx.add(
