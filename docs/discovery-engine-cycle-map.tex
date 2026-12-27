@@ -58,9 +58,9 @@ the stages, the functions, the skills, and the flow into investigations, studies
 \vspace{1.1em}
 {\large\color{ink}\textbf{Question \,$\rightarrow$\, Hypothesize \,$\rightarrow$\, Model \,$\rightarrow$\, Experiment \,$\rightarrow$\, Evaluate \,$\rightarrow$\, Synthesize}\par}
 \vspace{2.4cm}
-{\large discovery-engine \textbf{0.9.10} \; (\code{main})\par}
+{\large discovery-engine \textbf{0.9.11} \; (\code{main})\par}
 \vspace{0.4em}
-{\color{muted} 2026-12-23\par}
+{\color{muted} 2026-12-27\par}
 \vspace{2cm}
 {\color{muted}\small
 \begin{tabular}{@{}r@{\;\;}l@{}}
@@ -383,7 +383,7 @@ read ``met'' through a gate.
 \section{Field-level information flow --- what each stage reads and writes}
 
 The substrate above names the artifact classes; this table names the \emph{specific
-fields} each stage touches, verified against the 0.9.10 source. Reads/writes are split by
+fields} each stage touches, verified against the 0.9.11 source. Reads/writes are split by
 artifact: \textbf{inv} = \code{investigation.yaml}, \textbf{st} = \code{study.yaml},
 \textbf{db} = \code{runs.db}. A dash is ``nothing direct --- it arrives through the
 in-memory cycle bundle.'' Every write is atomic and comment-preserving; a derive-first
@@ -615,6 +615,59 @@ broken, with typed proposals for uncovered gates, discriminations, and disagreem
 build-or-decline gap); and \textbf{narrative / viz-appropriateness freshness} (is a stamp stale,
 is a figure shown where it belongs). They are advisory --- they inform the frontier, they do not
 gate closure.
+
+% ===========================================================================
+\section{The regeneration operators --- Increments 3--6}
+
+The stages above are the cycle's spine; Increments 3--6 built the dedicated operators that realize the
+six public operations and, above all, \textbf{close the Question $\rightarrow$ Synthesize loop} --- so
+the engine now \emph{constructs} its successor question rather than only inheriting an authored one.
+Every function below is referenced by \code{docs/cycle-spec.json} and checked against the live engine
+by \code{tests/test\_cycle\_spec\_drift.py}.
+
+\stage{Question --- formulate\_question}{Formulate; pure}
+\code{formulate\_question} and \code{classify\_next\_operation} (\code{phases/question.py}) turn a
+frontier gap into a first-class \code{Question} and classify which operation it needs;
+\code{successor\_questions\_from\_discoveries} sends regenerated questions back to the frontier as
+proposable studies. This is the hop the earlier map graded \real{} through generic load / project /
+gate functions that did not in fact formulate anything.
+
+\stage{Hypothesize --- the mechanism library}{deterministic provider + learning KB}
+\code{propose\_from\_library} (\code{phases/mechanism\_library.py}) seeds hypotheses from a
+deterministic mechanism catalog, and \code{learn\_supported\_mechanisms} accumulates confirmed
+mechanisms into a knowledge base so a supported hypothesis improves the next cycle's proposals. Each
+hypothesis's predictions are registered with immutable reference ids
+(\code{register\_hypothesis\_predictions}, \code{phases/prediction\_registry.py}) for the later join.
+
+\stage{Model --- realize\_mechanism}{bind to a real composite; pure spec + smoke-run}
+\code{realize\_mechanism} (\code{phases/model\_realize.py}) binds an accepted mechanism to an
+\emph{actual} process-bigraph composite edit, smoke-runs it, and registers its predictions --- the
+Model operation producing a runnable artifact, not a description.
+
+\stage{Experiment --- the planning spine}{canonical specs + budget + held-out}
+\code{plan\_experiments} / \code{canonical\_run\_spec} (\code{phases/experiment\_plan.py}) normalize
+each arm so identical runs collapse and block incomplete plans rather than fabricating a control;
+\code{allocate\_budget} (\code{phases/experiment\_budget.py}) charges each effect once under typed
+stops; \code{select\_intervention} / \code{evaluate\_held\_out}
+(\code{phases/intervention\_selection.py}) pick a discriminating intervention and grade it on a
+held-out condition. \code{execute\_native\_batch} (\code{integration/native\_execution.py}) is an
+optional backend that runs these canonical specs on native process bigraphs with bit-identical outputs.
+
+\stage{Evaluate --- the inference kernel}{exact join; abstains on ties}
+\code{assess} / \code{compare\_alternatives} (\code{phases/assessment.py}) perform the exact
+prediction-to-observation join and \emph{abstain} on ties or weak separation rather than forcing a
+call; \code{build\_assessment\_view} (\code{phases/assessment\_view.py}) composes the kernel over a
+study, legacy-compatible.
+
+\stage{Synthesize --- synthesis + regenerate}{close one cycle, justify the next}
+\code{synthesize} (\code{phases/synthesis.py}) closes one discovery cycle and justifies the next from
+its residual; \code{regenerate\_model} (\code{phases/regenerate.py}) composes realize, select, and
+synthesize into one end-to-end regenerative pass wired into the live drive loop.
+
+\stage{One transition contract}{Propose / Guard / Authorize / Execute / Check / Commit}
+Every mutating effect now commits through a single idempotent lifecycle (\code{commit\_transition},
+\code{discover/transition.py}), keyed by \code{action\_id} with effect receipts, so an external
+simulation or lab run is never re-executed on a retry.
 
 % ===========================================================================
 \section{The generation seam --- the AI-drivable half}\label{sec:seam}
@@ -1002,6 +1055,14 @@ Viz loop & \real & engine + full panel wiring (propose / build / declare / accep
 \code{propose\_study} / \code{visualize} apply & \cond & queued at the seam; handled by the Growth seed op / viz accept path\\
 capability-gap bridge & \cond & engine-complete; no dedicated workbench endpoint yet\\
 viz-appropriateness & thin & items only; the relocate op routes to review\\
+\addlinespace
+Formulate (\code{question.py}) & \real & gap $\rightarrow$ first-class Question; classifies the next operation; regenerated questions reach the frontier\\
+Inference kernel (\code{assess} / \code{compare\_alternatives}) & \real & exact prediction / observation join; abstains on ties or weak separation\\
+Experiment planning (\code{plan} / \code{budget} / \code{intervention}) & \real & canonical run-spec dedup + budgeted stops + held-out intervention\\
+Realize (\code{model\_realize}) & \real & binds an accepted mechanism to a real composite edit + smoke-run\\
+Synthesis + regenerate & \real & closes one cycle, justifies / regenerates the next; wired into the drive loop\\
+Transition contract (\code{commit\_transition}) & \real & idempotent Propose / Guard / Commit lifecycle; effect receipts prevent re-execution\\
+Native execution backend & \cond & optional; present only when the native kernel is installed\\
 \bottomrule
 \end{tabularx}
 \end{center}
@@ -1020,7 +1081,7 @@ reopen.
 
 \vfill
 \begin{center}\footnotesize\color{muted}
-discovery-engine 0.9.10 \;$\cdot$\; derive-first \;$\cdot$\; one measured input \;$\cdot$\; one LLM seam \;$\cdot$\; the loop closes
+discovery-engine 0.9.11 \;$\cdot$\; derive-first \;$\cdot$\; one measured input \;$\cdot$\; one LLM seam \;$\cdot$\; the loop closes
 \end{center}
 
 \end{document}
