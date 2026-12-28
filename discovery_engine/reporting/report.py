@@ -13,6 +13,7 @@ from collections import defaultdict
 from datetime import date
 from pathlib import Path
 
+from discovery_engine.study.finding_observations import finding_slot_label_counts
 from discovery_engine.text_utils import first_sentence
 from discovery_engine.workspace_paths import WorkspacePaths
 
@@ -344,6 +345,11 @@ def _harvest_findings(ws_root: Path) -> list[dict]:
                 "statement_oneliner": _first_sentence(statement),
                 "cites": cites,
                 "expert_doc": expert_doc,
+                # Issue #89: honest per-slot provenance badge. Only a run-derived
+                # finding expects a measurement, so only it can show [needs-filler].
+                "slot_counts": finding_slot_label_counts(
+                    f, expects_measurement=(evidence_class == "run_derived")
+                ),
             })
     return out
 

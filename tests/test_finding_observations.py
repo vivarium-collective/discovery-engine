@@ -1117,3 +1117,81 @@ def test_backing_plugin_symbols_still_importable():
     from discovery_engine.study.finding_observations import populate_finding_observations  # noqa: F401
 
 
+
+
+# ---------------------------------------------------------------------------
+# Slot provenance classification (issue #89)
+# ---------------------------------------------------------------------------
+def test_classify_slots_labels_authored_prose_as_agent():
+    from discovery_engine.study.finding_observations import classify_finding_slots
+    f = {"id": "F1", "statement": "DnaA-ATP holds near 30%.",
+         "explanation": "Because intrinsic hydrolysis dominates.", "status": "confirms",
+         "kind": "biological"}
+    c = classify_finding_slots(f, expects_measurement=False)
+    # prose fields present → [agent]; none are [auto] (no quantitative slots filled)
+    assert set(c["agent"]) == {"statement", "explanation", "status", "kind"}
+    assert c["auto"] == []
+    # expects_measurement=False (registered/planned) → never [needs-filler]
+    assert c["needs-filler"] == []
+
+
+def test_classify_slots_labels_filled_quantitative_as_auto():
+    from discovery_engine.study.finding_observations import classify_finding_slots
+    f = {"id": "F2", "statement": "x", "status": "confirms", "kind": "biological",
+         "evidence": {"observed": 0.31, "units": "fraction", "divergence_factor": 0.0},
+         "expected": {"range": [0.2, 0.5]},
+         "provenance": {"run_ids": ["wild-type-baseline"]}}
+    c = classify_finding_slots(f, expects_measurement=True)
+    assert "evidence.observed" in c["auto"] and "evidence.units" in c["auto"]
+    assert "expected.range" in c["auto"] and "provenance.run_ids" in c["auto"]
+    # both core measurement slots are present → nothing awaiting a run
+    assert c["needs-filler"] == []
+    assert "statement" in c["agent"]
+
+
+def test_classify_slots_flags_absent_core_measurement_as_needs_filler():
+    from discovery_engine.study.finding_observations import classify_finding_slots
+    # run-derived finding whose quantitative slots were never filled (no resolvable run)
+    f = {"id": "F3", "statement": "prose only so far", "status": "confirms",
+         "kind": "computational"}
+    c = classify_finding_slots(f, expects_measurement=True)
+    assert set(c["needs-filler"]) == {"evidence.observed", "provenance.run_ids"}
+    assert c["auto"] == []
+    assert "statement" in c["agent"]
+
+
+def test_classify_slots_registered_finding_has_no_needs_filler():
+    from discovery_engine.study.finding_observations import classify_finding_slots
+    # a registered/literature finding does not expect a run → no needs-filler
+    f = {"id": "F4", "summary": "Toya 2010 reports flux X.", "kind": "observation"}
+    c = classify_finding_slots(f, expects_measurement=False)
+    assert c["needs-filler"] == []
+    assert "summary" in c["agent"]
+
+
+def test_classify_slots_empty_values_do_not_count():
+    from discovery_engine.study.finding_observations import classify_finding_slots
+    f = {"id": "F5", "statement": "   ", "evidence": {"observed": None, "units": ""},
+         "provenance": {"run_ids": []}}
+    c = classify_finding_slots(f, expects_measurement=True)
+    assert c["agent"] == []            # whitespace-only prose is absent
+    assert c["auto"] == []             # None / "" / [] are not "present"
+    assert set(c["needs-filler"]) == {"evidence.observed", "provenance.run_ids"}
+
+
+def test_label_counts_matches_classification():
+    from discovery_engine.study.finding_observations import (
+        classify_finding_slots, finding_slot_label_counts,
+    )
+    f = {"id": "F6", "statement": "x", "status": "partial", "kind": "biological",
+         "evidence": {"observed": 1.0}, "provenance": {"run_ids": ["r0"]}}
+    counts = finding_slot_label_counts(f, expects_measurement=True)
+    c = classify_finding_slots(f, expects_measurement=True)
+    assert counts == {k: len(v) for k, v in c.items()}
+    assert counts["agent"] == 3 and counts["auto"] == 2 and counts["needs-filler"] == 0
+
+
+def test_classify_slots_tolerates_non_dict():
+    from discovery_engine.study.finding_observations import classify_finding_slots
+    assert classify_finding_slots(None, expects_measurement=True) == {
+        "agent": [], "auto": [], "needs-filler": []}

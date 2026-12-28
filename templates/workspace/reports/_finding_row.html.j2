@@ -20,4 +20,13 @@
     {% if f.expert_doc %}<span class="chip inline doc">📄 {{ f.expert_doc }}</span>{% endif %}
   </div>
   {% endif %}
+  {# Issue #89: per-slot provenance — [agent] authored prose · [auto] run-filled
+     quantitative slot · [needs-filler] a core measurement slot not yet run-backed. #}
+  {% if f.slot_counts %}
+  <div class="row-extras slot-provenance">
+    {% if f.slot_counts['agent'] %}<span class="chip inline slot-agent" title="authored narrative prose">{{ f.slot_counts['agent'] }} agent</span>{% endif %}
+    {% if f.slot_counts['auto'] %}<span class="chip inline slot-auto" title="quantitative slot filled from a resolved run">{{ f.slot_counts['auto'] }} auto</span>{% endif %}
+    {% if f.slot_counts['needs-filler'] %}<span class="chip inline slot-needs-filler" title="core measurement slot not yet run-backed">{{ f.slot_counts['needs-filler'] }} needs-filler</span>{% endif %}
+  </div>
+  {% endif %}
 </div>
