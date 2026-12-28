@@ -135,6 +135,42 @@ def _check_missing_provenance(ctx: _LintContext) -> None:
             )
 
 
+def _check_adopted_run_integrity(ctx: _LintContext) -> None:
+    """Validate every ``adopted-remote-run`` provenance stamp (issue #90).
+
+    An adopted run records a remote measurement by pointing at a *committed*
+    artifact instead of a local (gitignored) store. The linter recognizes the
+    shape so it is not mistaken for an unregistered run, and enforces its
+    honesty guards: all fields present, the committed artifact exists and its
+    sha256 matches, ``registered_run_of_record`` is false, and — the hard guard —
+    a bare end-scalar is never adopted (``series_reconstructable: true`` requires
+    a real series in the artifact).
+    """
+    from discovery_engine.study.adopted_runs import (
+        is_adopted_remote_run,
+        validate_adopted_run,
+    )
+    from discovery_engine.workspace_paths import WorkspacePaths
+
+    runs = ctx.spec.get("runs") or []
+    if not isinstance(runs, list):
+        return
+    study_dir = None
+    for idx, run in enumerate(runs):
+        if not isinstance(run, dict) or not is_adopted_remote_run(run):
+            continue
+        if study_dir is None:
+            study_dir = WorkspacePaths.load(ctx.ws_root).study_dir(ctx.slug)
+        for issue in validate_adopted_run(run, study_dir):
+            name = run.get("name", f"<index-{idx}>")
+            ctx.add(
+                level="error",
+                field_path=f"runs[{idx}].provenance",
+                message=f"adopted-remote-run {name!r}: {issue}",
+                check="adopted_run_integrity",
+            )
+
+
 def _check_stale_computed_grades(ctx: _LintContext) -> None:
     """Warn when a run's persisted ``computed_outcomes`` was graded by a grader behind the current
     one (graded-test ontology Phase 2). The stored grade — and any roll-up summarising it — is stale
@@ -384,6 +420,7 @@ __all__ = [
     '_check_incomplete_summaries',
     '_check_status_contradictions',
     '_check_missing_provenance',
+    '_check_adopted_run_integrity',
     '_check_stale_computed_grades',
     '_check_verdict_divergence',
     '_PLACEHOLDER_PATTERNS',
