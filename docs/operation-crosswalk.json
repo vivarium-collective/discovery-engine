@@ -31,6 +31,7 @@
 
     "design":                {"class": "operation", "operation": "Experiment", "status": "partial", "note": "Phase C discriminating study; scientific content is authored (conditional)"},
     "populate-observations": {"class": "operation", "operation": "Experiment", "status": "implemented", "note": "fill finding evidence slots from computed_outcomes"},
+    "adopt-remote-run": {"class": "operation", "operation": "Experiment", "status": "implemented", "note": "record a committed remote measurement as a run-of-record evidence entry"},
     "fix-readiness":         {"class": "operation", "operation": "Experiment", "status": "implemented", "note": "pre-fill missing observable declarations"},
 
     "reconcile-evidence":    {"class": "operation", "operation": "Evaluate", "status": "implemented", "note": "Phase A: classify each finding by provenance"},

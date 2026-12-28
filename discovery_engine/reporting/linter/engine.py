@@ -40,6 +40,10 @@ CHECKS = (
     "incomplete_summaries",
     "status_contradictions",
     "missing_provenance",
+    # Issue #90: a committed adopted-remote-run stamp failed an honesty guard
+    # (missing field, sha256 mismatch, dangling artifact, or a bare scalar
+    # claiming series_reconstructable). Error: the record is not trustworthy.
+    "adopted_run_integrity",
     # Computed verdict contradicts the authored one (H4): blocks publication,
     # overridable by an author who intends the divergence.
     "verdict_divergence",
@@ -235,6 +239,7 @@ _CHECK_FUNCTIONS = (
     _check_incomplete_summaries,
     _check_status_contradictions,
     _check_missing_provenance,
+    _check_adopted_run_integrity,
     _check_verdict_divergence,
     _check_unresolved_placeholders,
     _check_duplicate_modal_phrases,

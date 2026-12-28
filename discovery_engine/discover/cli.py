@@ -931,6 +931,21 @@ def main(argv: list[str] | None = None) -> int:
     g_pop.add_argument("--study", help="study slug")
     g_pop.add_argument("--all", action="store_true", help="every study in the workspace")
 
+    p_adopt = sub.add_parser(
+        "adopt-remote-run",
+        help="record a remote measurement (committed artifact, no local store) as an "
+             "adopted-remote-run evidence stamp on runs[].provenance (issue #90) — writes study.yaml")
+    p_adopt.add_argument("--study", required=True, help="study slug")
+    p_adopt.add_argument("--run", required=True, help="run name (created if absent)")
+    p_adopt.add_argument("--artifact", required=True,
+                         help="committed artifact path, relative to the study dir (e.g. results/colonies.json)")
+    p_adopt.add_argument("--origin-host", required=True, help="where it was measured (e.g. dt-0924408)")
+    p_adopt.add_argument("--remote-run-id", required=True, help="the remote run id")
+    p_adopt.add_argument("--measured-at", required=True,
+                         help="ISO-8601 time the remote host measured (≠ when it is adopted now)")
+    p_adopt.add_argument("--dry-run", action="store_true",
+                         help="validate + print the stamp, do not write study.yaml")
+
     p_romig = sub.add_parser("readout-migrate",
                              help="migrate a study's legacy readouts to canonical form (dry-run by default)")
     p_romig.add_argument("study", help="study slug")
@@ -1904,6 +1919,41 @@ def main(argv: list[str] | None = None) -> int:
         fo_argv = ["--workspace", str(ws)]
         fo_argv += ["--all"] if args.all else ["--study", args.study]
         return _fo_main(fo_argv)
+
+    if args.cmd == "adopt-remote-run":
+        import json as _json
+
+        from discovery_engine.study import adopted_runs as _ar
+        sp = _resolve_study_yaml(ws, args.study)
+        if not sp.exists():
+            parser.error(f"no study.yaml at {sp}")
+        study_dir = sp.parent
+        try:
+            prov = _ar.build_adopted_provenance(
+                source_artifact=args.artifact,
+                study_dir=study_dir,
+                origin_host=args.origin_host,
+                remote_run_id=args.remote_run_id,
+                measured_at=args.measured_at,
+            )
+        except FileNotFoundError as exc:
+            parser.error(str(exc))
+        issues = _ar.validate_adopted_run({"name": args.run, "provenance": prov}, study_dir)
+        if issues:
+            print("refusing to adopt — honesty guard failed:")
+            for i in issues:
+                print(f"  - {i}")
+            return 1
+        if args.dry_run:
+            print(_json.dumps(prov, indent=2))
+            return 0
+        _ar.write_adopted_run(sp, args.run, prov)
+        print(
+            f"adopted remote run {args.run!r} ← {args.artifact} "
+            f"(series_reconstructable={prov['series_reconstructable']}, "
+            f"sha256 {prov['source_sha256'][:12]}…)"
+        )
+        return 0
 
     if args.cmd == "readout-migrate":
         from discovery_engine.study.readout_migration import main as _rm_main
