@@ -72,6 +72,101 @@ _AUTHORED_ANCHOR_FIELDS: frozenset[str] = frozenset({"literature_target"})
 
 
 # ---------------------------------------------------------------------------
+# Slot provenance classification (issue #89)
+# ---------------------------------------------------------------------------
+# Three honest labels for a finding's slots, distinguishing who owns each:
+#
+#   [agent]        authored narrative prose a human/agent wrote — NOT code-owned.
+#   [auto]         a quantitative slot actually filled by
+#                  ``populate_finding_observations`` from a resolved run.
+#   [needs-filler] a core measurement slot still absent on a finding that
+#                  expects a run-backed measurement (no resolvable run yet).
+#
+# Collapsing these into one ``[auto]`` tag (the pre-#89 mental model, which in
+# fact never existed as a rendered label) over-claims code-ownership of agent
+# prose and hides the real "this number is not yet run-backed" state.
+
+SLOT_AGENT = "agent"
+SLOT_AUTO = "auto"
+SLOT_NEEDS_FILLER = "needs-filler"
+
+# The finding's narrative fields — agent-authored by design (viva-biology-forward).
+_AGENT_PROSE_FIELDS: tuple[str, ...] = (
+    "statement", "summary", "explanation", "status", "kind", "next_action",
+)
+
+# The quantitative slots ``_fill_finding`` writes — code-owned, fill-absent-only.
+_CODE_OWNED_SLOTS: tuple[tuple[str, str], ...] = (
+    ("evidence", "observed"),
+    ("evidence", "units"),
+    ("evidence", "divergence_factor"),
+    ("expected", "range"),
+    ("expected", "threshold"),
+    ("expected", "cites"),
+    ("provenance", "run_ids"),
+    ("provenance", "model_version"),
+    ("calibration_anchor", "observed_value"),
+    ("calibration_anchor", "divergence_factor"),
+)
+
+# The core measurement slots whose absence, on a run-derived finding, is a real
+# "awaiting a run" gap worth surfacing as [needs-filler] — not every optional slot.
+_NEEDS_FILLER_CORE: tuple[tuple[str, str], ...] = (
+    ("evidence", "observed"),
+    ("provenance", "run_ids"),
+)
+
+
+def _slot_present(finding: dict, section: str, field: str) -> bool:
+    """True when ``finding[section][field]`` holds a non-empty value."""
+    sec = finding.get(section)
+    if not isinstance(sec, dict):
+        return False
+    v = sec.get(field)
+    return v is not None and v != "" and v != [] and v != {}
+
+
+def classify_finding_slots(
+    finding: dict, *, expects_measurement: bool = True
+) -> dict[str, list[str]]:
+    """Classify a finding's slots by provenance (issue #89). Pure, read-only.
+
+    Returns ``{"agent": [...], "auto": [...], "needs-filler": [...]}`` where each
+    value is a list of slot paths:
+
+    - **agent** — authored narrative fields present on the finding.
+    - **auto** — code-owned quantitative slots actually filled.
+    - **needs-filler** — core measurement slots still absent. Only reported when
+      ``expects_measurement`` is true (a run-derived finding): a registered /
+      literature or planned finding does not expect a run, so an absent
+      ``evidence.observed`` is not a gap for it.
+    """
+    out: dict[str, list[str]] = {SLOT_AGENT: [], SLOT_AUTO: [], SLOT_NEEDS_FILLER: []}
+    if not isinstance(finding, dict):
+        return out
+    for fld in _AGENT_PROSE_FIELDS:
+        v = finding.get(fld)
+        if isinstance(v, str) and v.strip():
+            out[SLOT_AGENT].append(fld)
+    for section, field in _CODE_OWNED_SLOTS:
+        if _slot_present(finding, section, field):
+            out[SLOT_AUTO].append(f"{section}.{field}")
+    if expects_measurement:
+        for section, field in _NEEDS_FILLER_CORE:
+            if not _slot_present(finding, section, field):
+                out[SLOT_NEEDS_FILLER].append(f"{section}.{field}")
+    return out
+
+
+def finding_slot_label_counts(
+    finding: dict, *, expects_measurement: bool = True
+) -> dict[str, int]:
+    """Compact ``{label: count}`` over :func:`classify_finding_slots`, for a badge."""
+    c = classify_finding_slots(finding, expects_measurement=expects_measurement)
+    return {label: len(paths) for label, paths in c.items()}
+
+
+# ---------------------------------------------------------------------------
 # Units resolution helpers
 # ---------------------------------------------------------------------------
 
