@@ -1766,7 +1766,8 @@ def main(argv: list[str] | None = None) -> int:
         from discovery_engine.discover.campaign import run_discovery_campaign
         from discovery_engine.phases.generation import GateConfig
         from discovery_engine.phases.generation_apply import (
-            subprocess_cli_applier, subprocess_filler, subprocess_smoke_runner)
+            subprocess_cli_applier, subprocess_filler, subprocess_regenerate_plan,
+            subprocess_smoke_runner)
         budget = Budget(generation_calls=args.generation_calls,
                         simulation_runs=args.simulation_runs,
                         model_builds=args.model_builds)
@@ -1774,12 +1775,17 @@ def main(argv: list[str] | None = None) -> int:
         autonomous = bool(getattr(args, "autonomous", False))
         pol = AutonomyPolicy(mode=AUTONOMOUS) if autonomous else None
         from discovery_engine.discover.fill_isolation import load_resources
+        # The regenerate loop stays DORMANT unless a workbench exports $VIVA_REGENERATE_PLAN_CMD:
+        # subprocess_regenerate_plan() returns None when it is unset, so run_discovery_campaign's
+        # Increment-6 seam is a byte-identical no-op (the production default). Set, it drives the
+        # realize -> select -> evaluate -> synthesize cycle on real workspace composites.
         summary = run_discovery_campaign(ws, args.investigation, autonomous=autonomous,
                                          budget=budget, policy=pol, gates=gates,
                                          max_iterations=args.max_iterations,
                                          fill=subprocess_filler(),
                                          apply_cli_verb=subprocess_cli_applier(),
                                          smoke_run=subprocess_smoke_runner(),
+                                         regenerate_plan=subprocess_regenerate_plan(),
                                          resources=load_resources(getattr(args, "resources", None)),
                                          transcript=getattr(args, "transcript", None))
         # Surface the five explicit closure states (R4) + their reasons from the persisted

@@ -906,3 +906,93 @@ def subprocess_cli_applier(cmd: str | None = None, *, timeout: float = 1800):
         }
 
     return apply_cli_verb
+
+
+def _bind_regenerate_job(job: dict) -> dict:
+    """Turn ONE declarative regenerate job (JSON, from the plan subprocess) into the keyword dict
+    :func:`~discovery_engine.phases.regenerate.regenerate_model` consumes — reconstructing the three
+    seams as pure lookups over the data the command already measured.
+
+    A subprocess can carry data but not Python callables, so the command emits ``predictions`` and
+    ``observations`` as static maps keyed by condition (and, per condition, hypothesis). The engine
+    binds ``predict`` / ``observe`` closures over them here; the real composite run that produced the
+    numbers happened in the command, so this stays a pure reconstruction. The candidate's own smoke
+    output is optional: with ``smoke`` present it is bound; without it the key is omitted so the
+    campaign's injected ``smoke_run`` ($VIVA_SMOKE_CMD) is used — exactly as the benchmark plan does.
+    """
+    predictions = job.get("predictions") or {}       # {cond_name: {hyp_id: {observable, low, high}}}
+    observations = job.get("observations") or {}      # {cond_name: {id, observable, value, status, authority}}
+
+    def predict(h: dict, condition: dict) -> dict:
+        cname, hid = condition.get("name"), (h or {}).get("id")
+        band = (predictions.get(cname) or {}).get(hid)
+        if band is None:
+            raise ValueError(f"$VIVA_REGENERATE_PLAN_CMD: no prediction for hypothesis {hid!r} "
+                             f"under condition {cname!r}")
+        return {"observable": band.get("observable"), "low": band.get("low"),
+                "high": band.get("high"), "hypothesis": hid}
+
+    def observe(condition: dict) -> dict:
+        cname = condition.get("name")
+        obs = observations.get(cname)
+        if obs is None:
+            raise ValueError(f"$VIVA_REGENERATE_PLAN_CMD: no observation for condition {cname!r}")
+        return dict(obs)
+
+    kw = {"candidate_proposal": job.get("candidate_proposal"), "baseline": job.get("baseline"),
+          "competing": job.get("competing") or [], "conditions": job.get("conditions") or [],
+          "predict": predict, "observe": observe}
+    if "smoke" in job and job["smoke"] is not None:
+        smoke = dict(job["smoke"])
+        kw["smoke_run"] = lambda _candidate: smoke
+    for passthrough in ("candidate_version", "min_score", "min_separation"):
+        if passthrough in job:
+            kw[passthrough] = job[passthrough]
+    return kw
+
+
+def subprocess_regenerate_plan(cmd: str | None = None, *, timeout: float = 1800):
+    """A ``regenerate_plan`` seam that shells out to ``$VIVA_REGENERATE_PLAN_CMD`` (or an explicit
+    ``cmd``), so a workbench can drive the Increment-6 regenerate loop on real workspace composites.
+
+    The counterpart to :func:`subprocess_smoke_runner` for the regenerative half of the loop. The
+    command receives ``{"ws_root", "inv_slug"}`` as JSON on stdin, inspects the workspace, runs the
+    real composite under each condition (the workbench's job — the engine never imports it), and
+    prints ``{"jobs": [<declarative job>, ...]}`` on stdout, where each job carries
+    ``candidate_proposal`` / ``baseline`` / ``competing`` / ``conditions`` plus the measured
+    ``predictions`` and ``observations`` maps (see :func:`_bind_regenerate_job`). Returns a
+    ``regenerate_plan(ws_root, inv_slug, inv_spec, cyc) -> list[dict]`` for
+    :func:`~discovery_engine.discover.campaign.run_discovery_campaign`.
+
+    With no command configured it returns ``None`` (no seam → the campaign's regenerate loop stays a
+    byte-identical no-op, the production default). A spawn failure, non-zero exit, empty output, or
+    unparseable output yields NO jobs (the honest "nothing to regenerate this cycle"), never a crash;
+    a per-job composition error is then a typed record inside the campaign, as today."""
+    import json
+    import os
+    import subprocess
+
+    command = cmd or os.environ.get("VIVA_REGENERATE_PLAN_CMD")
+    if not command:
+        return None
+
+    def regenerate_plan(ws_root, inv_slug, _inv_spec, _cyc) -> list:
+        payload = json.dumps({"ws_root": str(ws_root), "inv_slug": inv_slug})
+        try:
+            proc = subprocess.run(command, shell=True, check=False, input=payload,
+                                  capture_output=True, text=True, timeout=timeout)
+        except Exception:  # noqa: BLE001 — a spawn failure is "no jobs", never a crash
+            return []
+        out = (proc.stdout or "").strip()
+        if proc.returncode != 0 or not out:
+            return []
+        try:
+            doc = _filler_json(out, context="$VIVA_REGENERATE_PLAN_CMD")
+        except ValueError:
+            return []
+        jobs = doc.get("jobs")
+        if not isinstance(jobs, list):
+            return []
+        return [_bind_regenerate_job(j) for j in jobs if isinstance(j, dict)]
+
+    return regenerate_plan
