@@ -602,6 +602,10 @@ def main(argv: list[str] | None = None) -> int:
     p_bm.add_argument("--json", action="store_true", help="emit config -> metrics as JSON")
     p_bm.add_argument("--recovery", action="store_true",
                       help="run the recovery track (mechanism recovery + held-out error) instead")
+    p_bm.add_argument("--regenerate", action="store_true",
+                      help="run the regenerate track: drive the live Increment-6 regenerate loop on "
+                           "the sealed scenario (concealed mechanism committed / negative control "
+                           "abstains) instead of the proposal ablation")
     p_bm.add_argument("--real-llm", action="store_true",
                       help="use $VIVA_FILLER_CMD (a real model) instead of the deterministic "
                            "oracle/hook: fills proposals, or with --recovery authors the recovery "
@@ -1178,6 +1182,7 @@ def main(argv: list[str] | None = None) -> int:
 
             def _run_manifest(ws):
                 return run_manifest_benchmark(man, _P(ws), recovery=args.recovery,
+                                              regenerate=getattr(args, "regenerate", False),
                                               real_llm=bool(real_cmd), filler_cmd=real_cmd)
 
             if args.bench_workspace:
@@ -1193,7 +1198,8 @@ def main(argv: list[str] | None = None) -> int:
             return 0
 
         from discovery_engine.benchmark.report import (
-            render_matrix, render_recovery_matrix, run_matrix, run_recovery_matrix)
+            render_matrix, render_recovery_matrix, render_regenerate_matrix,
+            run_matrix, run_recovery_matrix, run_regenerate_matrix)
 
         class _Factory:
             def __init__(self, base):
@@ -1229,6 +1235,10 @@ def main(argv: list[str] | None = None) -> int:
                 r = run_recovery_benchmark(sc, RECOVERY_CONFIGS["full"],
                                            build_hook=real_build_hook(real_cmd))
                 matrix = {"full": score_recovery(r, sc.ground_truth)}
+            elif getattr(args, "regenerate", False):
+                # Deterministic: the regenerate track drives the sealed scenario through the live
+                # Increment-6 loop; no real model is involved (the mechanism is sealed, not proposed).
+                matrix = run_regenerate_matrix(tmp_path_factory=_Factory(td))
             elif args.recovery:
                 matrix = run_recovery_matrix(tmp_path_factory=_Factory(td))
             else:
@@ -1237,7 +1247,12 @@ def main(argv: list[str] | None = None) -> int:
                     from discovery_engine.phases.generation_apply import subprocess_filler
                     fill = subprocess_filler(real_cmd)
                 matrix = run_matrix(tmp_path_factory=_Factory(td), fill=fill)
-        render = render_recovery_matrix if args.recovery else render_matrix
+        if getattr(args, "regenerate", False):
+            render = render_regenerate_matrix
+        elif args.recovery:
+            render = render_recovery_matrix
+        else:
+            render = render_matrix
         if args.json:
             print(_json.dumps({k: _asdict(v) for k, v in matrix.items()}, indent=2))
         else:

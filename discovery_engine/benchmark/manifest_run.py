@@ -18,14 +18,25 @@ from discovery_engine.benchmark.provider import load_provider_bundle
 
 
 def run_manifest_benchmark(manifest: Manifest, ws_root, *, recovery: bool = False,
+                           regenerate: bool = False,
                            real_llm: bool = False, filler_cmd: Optional[str] = None) -> dict:
-    """Drive the proposal or recovery track for ``manifest`` using its workspace provider.
+    """Drive the proposal, recovery, or regenerate track for ``manifest`` using its workspace
+    provider.
 
-    Returns ``{manifest.name: Metrics | RecoveryMetrics}`` --- the same row shape the
-    ablation matrix produces, so existing renderers apply.
+    Returns ``{manifest.name: Metrics | RecoveryMetrics | RegenerateMetrics}`` --- the same row
+    shape the ablation matrix produces, so existing renderers apply.
     """
     bundle = load_provider_bundle(manifest, ws_root)
     ground_truth = bundle.scenario.ground_truth
+
+    if regenerate:
+        # The generative sibling of the recovery track: inject a real regenerate_plan (derived from
+        # the provider's sealed Scenario) into the live campaign and score what it committed. The
+        # engine stays pure — the plan's seams are the benchmark's measurement of record.
+        from discovery_engine.benchmark.regenerate_metrics import score_regenerate
+        from discovery_engine.benchmark.regenerate_run import run_regenerate_benchmark
+        result = run_regenerate_benchmark(bundle.scenario)
+        return {manifest.name: score_regenerate(result, ground_truth)}
 
     if recovery:
         from discovery_engine.benchmark.recovery_metrics import score_recovery
