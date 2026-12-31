@@ -738,7 +738,11 @@ def _check_viz_stale_vs_latest_run(ctx: _LintContext) -> None:
     from discovery_engine.viz.freshness import chart_freshness, manifest_diff
     from discovery_engine.study.run_registry import latest_run
     spec = ctx.spec
-    study_dir = ctx.ws_root / "studies" / ctx.slug
+    # Resolve through the layout map (like _runs_db_path and the run-provenance
+    # helper below) — a workspace with `layout.studies:` has no literal
+    # ``studies/<slug>`` dir, so hard-coding it made every figure resolve to a
+    # missing file and marked fresh charts unrendered (issue #405, cause 1).
+    study_dir = WorkspacePaths.load(ctx.ws_root).study_dir(ctx.slug)
     latest = latest_run(study_dir / "runs.db")
     entries = spec.get("visualizations") or []
 
