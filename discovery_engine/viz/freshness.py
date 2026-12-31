@@ -56,13 +56,20 @@ def normalize_entry(entry: dict) -> dict:
     address = entry.get("address") or None
     render = entry.get("render") or None
     scheme, ref = _split_address(address)
-    chart = entry.get("chart") or entry.get("output") or None
+    # A pointer field names the rendered file ONLY when it looks like one (a
+    # figure suffix). ``chart:`` is widely authored as the chart TYPE
+    # (``chart: line``), not a path; reading that as the output made the entry
+    # permanently unrendered even with a real ``address: image:...`` file
+    # (issue #405, cause 2). Gate ``chart`` the same way as file/path/src.
+    chart = None
+    for f in _POINTER_FIELDS:  # ("chart", "file", "path", "src")
+        v = entry.get(f)
+        if isinstance(v, str) and v.lower().endswith(_FIGURE_SUFFIXES):
+            chart = v
+            break
     if not chart:
-        for f in _POINTER_FIELDS[1:]:
-            v = entry.get(f)
-            if isinstance(v, str) and v.lower().endswith(_FIGURE_SUFFIXES):
-                chart = v
-                break
+        out = entry.get("output")
+        chart = out if isinstance(out, str) and out else None
     default_out = f"viz/{name}.html" if name else None
     if scheme in _CLASS_SCHEMES and not render:
         kind, output = "class", chart or default_out
@@ -170,8 +177,15 @@ def manifest_diff(study_dir: Path, entries: list[dict]) -> dict:
     """Compare declared entries against charts/*.svg|png on disk.
 
     Returns {"declared": [...], "untracked": [...]} where untracked are chart
-    files present on disk but absent from visualizations[]."""
-    declared = {e.get("chart") for e in entries if e.get("chart")}
+    files present on disk but absent from visualizations[]. ``declared`` is the
+    NORMALIZED output path, not the raw ``chart`` field, so a real figure named
+    only through ``address: image:...`` (with ``chart`` holding a chart type) is
+    still recognized as tracked (issue #405, cause 2)."""
+    declared = set()
+    for e in entries:
+        out = normalize_entry(e).get("output")
+        if isinstance(out, str) and out:
+            declared.add(out)
     charts_dir = Path(study_dir) / "charts"
     on_disk = set()
     if charts_dir.is_dir():

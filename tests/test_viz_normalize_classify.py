@@ -1,5 +1,6 @@
 from discovery_engine.viz.freshness import (
-    normalize_entry, classify_viz, chart_freshness, stamp_meta, read_meta)
+    normalize_entry, classify_viz, chart_freshness, stamp_meta, read_meta,
+    manifest_diff)
 import os
 
 LATEST = {"run_id": "r2", "completed_at": 1000.0}
@@ -31,6 +32,30 @@ def test_figure_kinds():
     assert (s["kind"], s["output"]) == ("figure", "charts/b.svg")
     s = normalize_entry({"name": "c", "chart": "charts/c.png"})
     assert (s["kind"], s["output"]) == ("figure", "charts/c.png")
+
+
+def test_chart_type_is_not_an_output_path():
+    # issue #405 cause 2: `chart:` holds a chart TYPE, the real file is the
+    # address — output must resolve to the file, not the type string.
+    s = normalize_entry({"name": "lineage", "address": "image:charts/lineage.png",
+                         "chart": "line"})
+    assert (s["kind"], s["output"]) == ("figure", "charts/lineage.png")
+
+
+def test_chart_freshness_with_chart_type_and_real_file(tmp_path):
+    (tmp_path / "charts").mkdir()
+    (tmp_path / "charts" / "a.png").write_text("x")
+    e = {"name": "a", "address": "image:charts/a.png", "chart": "line"}
+    # the real file exists -> fresh (no stale meta), never unrendered
+    assert chart_freshness(tmp_path, e, None) == "fresh"
+
+
+def test_manifest_diff_recognizes_address_only_file(tmp_path):
+    (tmp_path / "charts").mkdir()
+    (tmp_path / "charts" / "a.png").write_text("x")
+    entries = [{"name": "a", "address": "image:charts/a.png", "chart": "line"}]
+    # charts/a.png is declared (via the address) even though `chart` is a type
+    assert manifest_diff(tmp_path, entries)["untracked"] == []
 
 
 def test_command():

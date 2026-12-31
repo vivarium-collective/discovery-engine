@@ -899,6 +899,34 @@ def test_viz_stale_error_under_strict(tmp_path):
     _check_viz_stale_vs_latest_run(ctx)
     stale = [f for f in ctx.findings if f.check == "viz_stale_vs_latest_run"]
     assert len(stale) == 1 and stale[0].level == "error"
+
+
+def test_viz_stale_honors_layout_studies(tmp_path):
+    """issue #405 cause 1: with `layout.studies:` the study dir is not a literal
+    ``studies/<slug>`` — the check must resolve through the layout map, or a
+    freshly rendered chart is reported unrendered."""
+    import sqlite3
+    from discovery_engine.study.run_registry import RUNS_META_DDL
+    from discovery_engine.viz.freshness import stamp_meta
+    from discovery_engine.reporting.linter import _LintContext, _check_viz_stale_vs_latest_run
+    (tmp_path / "workspace.yaml").write_text("layout:\n  studies: workspace/studies\n")
+    sd = tmp_path / "workspace" / "studies" / "s1"
+    (sd / "charts").mkdir(parents=True)
+    (sd / "charts" / "c.svg").write_text("x")
+    # chart rendered AFTER the run, from the latest run -> fresh
+    stamp_meta(sd / "charts" / "c.svg", source_run_id="NEW",
+               generation_id=None, rendered_at=100.0, command="cmd")
+    db = sd / "runs.db"; conn = sqlite3.connect(db); conn.executescript(RUNS_META_DDL)
+    conn.execute("INSERT INTO runs_meta(run_id,spec_id,started_at,completed_at,status)"
+                 " VALUES('NEW','s1',1,2,'complete')"); conn.commit(); conn.close()
+    spec = {"evaluation_status": "evaluated",
+            "visualizations": [{"name": "v", "chart": "charts/c.svg", "render": "cmd"}]}
+    ctx = _LintContext(ws_root=tmp_path, slug="s1", spec=spec)
+    _check_viz_stale_vs_latest_run(ctx)
+    stale = [f for f in ctx.findings if f.check == "viz_stale_vs_latest_run"]
+    assert stale == [], f"fresh chart under layout.studies misreported: {stale}"
+
+
 def test_finding_without_statement_fires_for_empty_or_missing(tmp_path):
     """finding_without_statement is error-level for empty/missing statements."""
     from pathlib import Path
