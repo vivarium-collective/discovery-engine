@@ -610,6 +610,10 @@ def main(argv: list[str] | None = None) -> int:
                       help="run the empirically-open track: drive the live regenerate loop and CERTIFY "
                            "its provenance (committed_sound / abstained_honest) with the answer key "
                            "withheld — the trace-integrity certifier, not a recovery score")
+    p_bm.add_argument("--compositional", dest="compositional_track", action="store_true",
+                      help="run the compositional-integrity track: certify that the live loop's "
+                           "committed model is a sound, traceable whole (composed_sound / "
+                           "decomposed_honest) with the answer key withheld — no recovery score")
     p_bm.add_argument("--real-llm", action="store_true",
                       help="use $VIVA_FILLER_CMD (a real model) instead of the deterministic "
                            "oracle/hook: fills proposals, or with --recovery authors the recovery "
@@ -1202,8 +1206,9 @@ def main(argv: list[str] | None = None) -> int:
             return 0
 
         from discovery_engine.benchmark.report import (
-            render_matrix, render_open_matrix, render_recovery_matrix, render_regenerate_matrix,
-            run_matrix, run_open_matrix, run_recovery_matrix, run_regenerate_matrix)
+            render_compositional_matrix, render_matrix, render_open_matrix, render_recovery_matrix,
+            render_regenerate_matrix, run_compositional_matrix, run_matrix, run_open_matrix,
+            run_recovery_matrix, run_regenerate_matrix)
 
         class _Factory:
             def __init__(self, base):
@@ -1247,6 +1252,10 @@ def main(argv: list[str] | None = None) -> int:
                 # The open track drives the same live loop and CERTIFIES its provenance with the
                 # answer key withheld from scoring (the trace-integrity certifier).
                 matrix = run_open_matrix(tmp_path_factory=_Factory(td))
+            elif getattr(args, "compositional_track", False):
+                # The compositional track drives the same live loop and certifies that its committed
+                # model is a sound, traceable whole (compositional-integrity certifier).
+                matrix = run_compositional_matrix(tmp_path_factory=_Factory(td))
             elif args.recovery:
                 matrix = run_recovery_matrix(tmp_path_factory=_Factory(td))
             else:
@@ -1259,6 +1268,8 @@ def main(argv: list[str] | None = None) -> int:
             render = render_regenerate_matrix
         elif getattr(args, "open_track", False):
             render = render_open_matrix
+        elif getattr(args, "compositional_track", False):
+            render = render_compositional_matrix
         elif args.recovery:
             render = render_recovery_matrix
         else:
