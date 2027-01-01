@@ -79,18 +79,23 @@ def _is_clean_tie(comparison: dict) -> bool:
 
 
 def assess_sufficiency(comparisons: list, *, min_decisive: float,
-                       no_moves_left: bool = False) -> Sufficiency:
+                       no_moves_left: bool = False, open_targets_unmet: bool = False) -> Sufficiency:
     """Decide whether the pursued evidence is sufficient, improvable, exhausted, or undetermined.
 
     ``comparisons`` are the ``compare_alternatives``-shaped dicts for the investigation's open
-    targets. Fixed precedence, first match wins:
+    targets. ``open_targets_unmet`` says the investigation still has an open acceptance criterion
+    that has produced no comparison yet — the measured comparisons are then only a subset of the
+    pursued claims, so the set cannot be declared decisively settled however good that subset looks
+    (the central anti-goal: never stop early while a pursued claim is still unaddressed). Fixed
+    precedence, first match wins:
 
     - ``undetermined`` — no comparisons, or any one is neither a clean tie nor decisively computable
       (missing tolerance, uncontested ``inf``, or a non-favored/non-tie outcome). The loop is left
       unchanged.
     - ``insufficient_abstain`` — ``no_moves_left`` and at least one pursued comparison is a clean
       tie. (An honest label for a halt the loop is already taking.)
-    - ``sufficient`` — every pursued comparison is decisively computable at or above ``min_decisive``.
+    - ``sufficient`` — ``open_targets_unmet`` is false AND every pursued comparison is decisively
+      computable at or above ``min_decisive``.
     - ``insufficient_get_more`` — otherwise.
     """
     comps = list(comparisons or [])
@@ -119,9 +124,10 @@ def assess_sufficiency(comparisons: list, *, min_decisive: float,
         return Sufficiency(INSUFFICIENT_ABSTAIN, None, len(comps),
                            "a pursued comparison is a tie and no informative experiment remains — abstaining")
 
-    # Conservative aggregation: every pursued target must be decisive to stop early. One tie, or one
-    # favored-but-below-bar target, keeps the loop going.
-    if scores and not saw_tie and min(scores) >= min_decisive:
+    # Conservative aggregation: every pursued target must be decisive to stop early. One tie, one
+    # favored-but-below-bar target, or an open criterion with no comparison yet (``open_targets_unmet``
+    # — the measured set is only a subset of the pursued claims) keeps the loop going.
+    if scores and not saw_tie and not open_targets_unmet and min(scores) >= min_decisive:
         worst = min(scores)
         return Sufficiency(SUFFICIENT, worst, len(comps),
                            f"every pursued claim is decisively separated (min {worst:.2f} tolerances)")

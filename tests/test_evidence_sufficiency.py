@@ -75,3 +75,17 @@ def test_aggregate_decisiveness_is_the_minimum():
 
 def test_anomaly_outcome_is_undetermined():
     assert assess_sufficiency([{"outcome": "anomaly"}], min_decisive=3.0).decision == "undetermined"
+
+
+def test_open_targets_unmet_blocks_sufficient():  # I1: a decisive measured subset is not the whole set
+    # Every comparison the rule SEES is decisive, but the investigation still has an open acceptance
+    # criterion with no comparison yet -> must not stop early.
+    s = assess_sufficiency([FAV(9.0, 2.0)], min_decisive=3.0, open_targets_unmet=True)
+    assert s.decision == "insufficient_get_more"
+    # and without the flag the same evidence IS sufficient (the flag is the only difference)
+    assert assess_sufficiency([FAV(9.0, 2.0)], min_decisive=3.0, open_targets_unmet=False).decision == "sufficient"
+
+
+def test_open_targets_unmet_does_not_disturb_abstain():
+    s = assess_sufficiency([TIE], min_decisive=3.0, no_moves_left=True, open_targets_unmet=True)
+    assert s.decision == "insufficient_abstain"

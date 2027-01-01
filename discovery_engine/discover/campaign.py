@@ -141,11 +141,32 @@ def _pursued_comparisons(cyc) -> list:
             if isinstance(e, dict) and isinstance(e.get("comparison"), dict)]
 
 
-def _assess_cycle_sufficiency(cyc, *, no_moves_left: bool = False):
-    """Apply the pure evidence-sufficiency rule to a cycle's pursued comparisons. Pure read of ``cyc``."""
+def _criteria_all_addressed(cyc, inv_spec) -> bool:
+    """True only when the investigation has no open acceptance criterion left unaddressed.
+
+    The evidence view carries a comparison only for observations that EXIST, so a decisive measured
+    subset is not the whole pursued set: an open criterion that has produced no comparison yet is
+    invisible to :func:`_pursued_comparisons`. This consults the engine's own closure accounting
+    (``de.closure``'s ``unaddressed_criteria``), which sees every open criterion, so the early stop
+    can never fire while one is still outstanding. Fail-safe: if closure cannot be read, return
+    ``False`` (treat as unmet) so the early stop stays inert rather than risk a premature halt."""
+    if not inv_spec:
+        return True  # no criteria declared -> nothing outstanding (also the test-seam default)
+    try:
+        from discovery_engine.projection import engine as de
+        cr = de.closure(cyc or {}, inv_spec) or {}
+    except Exception:  # noqa: BLE001 — an unreadable closure must never cause a premature stop
+        return False
+    return not (cr.get("unaddressed_criteria") or [])
+
+
+def _assess_cycle_sufficiency(cyc, inv_spec=None, *, no_moves_left: bool = False):
+    """Apply the pure evidence-sufficiency rule to a cycle's pursued comparisons, gated by whether
+    every open acceptance criterion is addressed. Pure read of ``cyc`` / ``inv_spec``."""
     from discovery_engine.phases.evidence_sufficiency import MIN_DECISIVE_DEFAULT, assess_sufficiency
-    return assess_sufficiency(_pursued_comparisons(cyc),
-                              min_decisive=MIN_DECISIVE_DEFAULT, no_moves_left=no_moves_left)
+    return assess_sufficiency(_pursued_comparisons(cyc), min_decisive=MIN_DECISIVE_DEFAULT,
+                              no_moves_left=no_moves_left,
+                              open_targets_unmet=not _criteria_all_addressed(cyc, inv_spec))
 
 
 def _run_execution_state(status, ws_root, inv_slug, target) -> str:
@@ -459,9 +480,13 @@ def run_discovery_campaign(ws_root: Path | str, inv_slug: str, *, autonomous: bo
         # continue — so it is a real early stop, not a relabel of a halt that would happen anyway.
         # Inert (`undetermined`) when the evidence cannot support a decision: the stops below then
         # fire exactly as they did before. Advisory telemetry either way.
-        _suff = _assess_cycle_sufficiency(cyc)
-        evidence_sufficiency_records.append(dataclasses.asdict(_suff))
-        if _suff.decision == "sufficient":
+        try:
+            _suff = _assess_cycle_sufficiency(cyc, inv_spec)
+            evidence_sufficiency_records.append(dataclasses.asdict(_suff))
+            _early_stop = _suff.decision == "sufficient"
+        except Exception:  # noqa: BLE001 — an advisory seam must never break the drive
+            _early_stop = False
+        if _early_stop:
             stop_reason = "evidence_sufficient"
             break
         if not progressed:
@@ -476,9 +501,12 @@ def run_discovery_campaign(ws_root: Path | str, inv_slug: str, *, autonomous: bo
             # M3: when we halt with no informative move and a pursued claim is still a tie, name that
             # an honest abstention. Advisory — it does not change the stop, only labels it truthfully.
             if stop_reason == "no_informative_experiment":
-                _ab = _assess_cycle_sufficiency(cyc, no_moves_left=True)
-                if _ab.decision == "insufficient_abstain":
-                    evidence_sufficiency_records.append({**dataclasses.asdict(_ab), "abstained": True})
+                try:
+                    _ab = _assess_cycle_sufficiency(cyc, inv_spec, no_moves_left=True)
+                    if _ab.decision == "insufficient_abstain":
+                        evidence_sufficiency_records.append({**dataclasses.asdict(_ab), "abstained": True})
+                except Exception:  # noqa: BLE001 — an advisory label must never break the drive
+                    pass
             break
 
     if stop_reason is None:

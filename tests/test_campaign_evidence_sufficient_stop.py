@@ -90,9 +90,13 @@ def _run(tmp_path, view, **kw):
             max_iterations=5, **kw)
 
 
+_CAA = "discovery_engine.discover.campaign._criteria_all_addressed"
+
+
 def test_stops_evidence_sufficient_while_progressing(tmp_path):
     _ws(tmp_path)
-    res = _run(tmp_path, DECISIVE)
+    with patch(_CAA, return_value=True):  # every open criterion addressed
+        res = _run(tmp_path, DECISIVE)
     # stopped for sufficiency, not because it ran out of budget or iterations
     assert res["stop_reason"] == "evidence_sufficient"
     assert res["iterations"] == 1 and res["runs"] < 4
@@ -113,11 +117,34 @@ def test_undetermined_is_inert(tmp_path):
     assert not any(r.get("abstained") for r in res["evidence_sufficiency"])
 
 
+def test_early_stop_blocked_when_open_criteria_remain(tmp_path):
+    # I1: a decisive measured comparison must NOT stop the loop while the investigation still has an
+    # open acceptance criterion with no comparison yet (closure reports it as unaddressed).
+    _ws(tmp_path)
+    with patch(_CAA, return_value=False):  # an open criterion remains unaddressed
+        res = _run(tmp_path, DECISIVE)
+    assert res["stop_reason"] != "evidence_sufficient"
+    assert res["evidence_sufficiency"][-1]["decision"] == "insufficient_get_more"
+
+
+def test_criteria_all_addressed_reads_closure():
+    # the gate reads the engine's own unaddressed-criteria accounting; fail-safe on None/error.
+    from discovery_engine.discover.campaign import _criteria_all_addressed
+    with patch("discovery_engine.projection.engine.closure", return_value={"unaddressed_criteria": ["c"]}):
+        assert _criteria_all_addressed({}, {"x": 1}) is False
+    with patch("discovery_engine.projection.engine.closure", return_value={"unaddressed_criteria": []}):
+        assert _criteria_all_addressed({}, {"x": 1}) is True
+    assert _criteria_all_addressed({}, None) is True  # no criteria declared
+    with patch("discovery_engine.projection.engine.closure", side_effect=RuntimeError):
+        assert _criteria_all_addressed({}, {"x": 1}) is False  # fail-safe: treat as unmet
+
+
 def test_commit_path_unchanged(tmp_path):
     # M3 records advisory telemetry on the result and sets the stop reason; it emits no action and
     # writes no verdict. The decisive early-stop run carries no evidence-sufficiency *action*.
     _ws(tmp_path)
-    res = _run(tmp_path, DECISIVE)
+    with patch(_CAA, return_value=True):
+        res = _run(tmp_path, DECISIVE)
     assert isinstance(res.get("evidence_sufficiency"), list) and res["evidence_sufficiency"]
     assert all(not a.get("kind", "").startswith("evidence_suffic") for a in res["actions"])
     assert res["applied_total"] == 0  # nothing was committed by the sufficiency seam
