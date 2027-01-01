@@ -58,7 +58,7 @@ def test_campaign_plan_commits_and_counts_progress(tmp_path):
     scenario = build_scenario(tmp_path)
     plan = benchmark_regenerate_plan(scenario, discriminating=True)
     recs, record = _collector()
-    n = _run_regenerate_plan(plan, scenario.ws_root, scenario.inv_slug, {}, {},
+    n, _ = _run_regenerate_plan(plan, scenario.ws_root, scenario.inv_slug, {}, {},
                              smoke_run=None, record=record, cycle_index=0)
     assert n == 1                                                   # one committed regenerate cycle
     assert len(recs) == 1 and recs[0].execution_status == "executed"
@@ -69,7 +69,7 @@ def test_campaign_plan_abstains_on_negative_control(tmp_path):
     scenario = build_scenario(tmp_path)
     plan = benchmark_regenerate_plan(scenario, discriminating=False)
     recs, record = _collector()
-    n = _run_regenerate_plan(plan, scenario.ws_root, scenario.inv_slug, {}, {},
+    n, _ = _run_regenerate_plan(plan, scenario.ws_root, scenario.inv_slug, {}, {},
                              smoke_run=None, record=record, cycle_index=0)
     assert n == 0                                                   # abstained — no commit
     assert len(recs) == 1 and recs[0].execution_status == "no_experiment"
