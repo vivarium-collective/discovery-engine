@@ -71,28 +71,31 @@ _UNCOMPUTED = object()
 
 
 def _run_regenerate_plan(regenerate_plan, ws_root, inv_slug, inv_spec, cyc, *, smoke_run, record,
-                         cycle_index) -> int:
+                         cycle_index) -> "tuple[int, list[dict]]":
     """Increment 6 runtime, WIRED into the live loop. When a ``regenerate_plan`` seam is injected, it
     yields regenerative-model-search jobs for this cycle — each a real ``{candidate_proposal, baseline,
     competing, conditions, predict, observe, ...}`` built from the caller's composites and runner — and
     this composes one :func:`regenerate_model` cycle (realize -> select -> evaluate -> synthesize) per
     job, using the campaign's injected ``smoke_run`` where the job does not override it, and records each
-    as a typed ``regenerate`` ActionRecord. Returns the number of cycles that COMMITTED a scoped
-    conclusion (the drive's progress signal).
+    as a typed ``regenerate`` ActionRecord. Returns ``(committed, records)``: the number of cycles
+    that COMMITTED a scoped conclusion (the drive's progress signal), plus the full per-cycle
+    ``regenerate_model`` records (M5 §1b — surfaced so a trace-integrity certifier can read the
+    provenance the loop computes; the durable ledger / ActionRecord are unchanged).
 
     Gated by the seam itself: ``regenerate_plan is None`` -> no-op, byte-identical. Wrapped so model
     search can never break the drive; a plan error yields no jobs, a per-job error is a typed
     ``failed_execution`` record. The real composite-runner / observe seams live in the injected plan —
     the engine stays pure, exactly as ``runner`` / ``fill`` / ``smoke_run`` are injected today."""
     if regenerate_plan is None:
-        return 0
+        return 0, []
     try:
         jobs = regenerate_plan(ws_root, inv_slug, inv_spec, cyc) or []
     except Exception:  # noqa: BLE001 — a broken plan must never break the loop
-        return 0
+        return 0, []
     from discovery_engine.phases.regenerate import regenerate_model
 
     committed = 0
+    records: list[dict] = []
     for job in jobs:
         cand_id = str(((job or {}).get("candidate_proposal") or {}).get("id") or "")
         try:
@@ -103,6 +106,7 @@ def _run_regenerate_plan(regenerate_plan, ws_root, inv_slug, inv_spec, cyc, *, s
             record(_action("regenerate", cand_id, "failed_execution", cycle_index,
                            id_extra=("error",), detail=str(e)))
             continue
+        records.append(out)
         status = out.get("status")
         landed = [c.get("hypothesis") for c in ((out.get("synthesis") or {}).get("committed") or [])]
         # complete -> executed; otherwise the typed early stop (invalid / smoke_failed / no_experiment)
@@ -111,7 +115,7 @@ def _run_regenerate_plan(regenerate_plan, ws_root, inv_slug, inv_spec, cyc, *, s
                        artifacts=landed, detail=out.get("stage")))
         if landed:
             committed += 1
-    return committed
+    return committed, records
 
 
 _COMMIT_LEDGER = "commit_ledger.jsonl"   # the one ledger: campaign action rows + advance effect receipts
@@ -222,6 +226,7 @@ def run_discovery_campaign(ws_root: Path | str, inv_slug: str, *, autonomous: bo
     applied_total = 0
     mechanisms_learned = 0       # Increment 6: confirmed mechanisms posted to the KB this run
     models_regenerated = 0       # Increment 6: regenerative-model-search cycles that committed a change
+    regenerate_records: list = []  # M5 §1b: the full per-cycle regenerate_model records, for the certifier
     # Generation requests already APPLIED this run, by request id. A generation act (e.g.
     # interpret_finding) writes prose but does not RESOLVE the frontier item it answers (an open
     # challenge / divergence stays open for real adjudication — interpretation is never evidence),
@@ -393,8 +398,9 @@ def run_discovery_campaign(ws_root: Path | str, inv_slug: str, *, autonomous: bo
 
         # Increment 6 runtime, wired: compose a regenerative-model-search cycle per job the injected
         # plan yields (realize -> select -> evaluate -> synthesize), recording each. No seam -> no-op.
-        _regen = _run_regenerate_plan(regenerate_plan, ws_root, inv_slug, inv_spec, cyc,
-                                      smoke_run=smoke_run, record=_record, cycle_index=i)
+        _regen, _regen_recs = _run_regenerate_plan(regenerate_plan, ws_root, inv_slug, inv_spec, cyc,
+                                                   smoke_run=smoke_run, record=_record, cycle_index=i)
+        regenerate_records.extend(_regen_recs)
         if _regen:
             models_regenerated += _regen
             progressed = True
@@ -460,5 +466,6 @@ def run_discovery_campaign(ws_root: Path | str, inv_slug: str, *, autonomous: bo
             "commit_ledger_path": str(ledger_file),   # one ledger: the two keys name the same file
             "mechanisms_learned": mechanisms_learned,     # confirmed mechanisms posted to the KB
             "models_regenerated": models_regenerated,     # regenerative-search cycles that committed
+            "regenerate_records": regenerate_records,      # M5 §1b: per-cycle regenerate_model records
             "transcript": str(transcript) if transcript else None,
             "resources": len(resources) if resources else 0}

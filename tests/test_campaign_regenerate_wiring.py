@@ -52,7 +52,7 @@ def _collector():
 def test_no_plan_is_a_noop():
     recs, record = _collector()
     # the campaign uses its own smoke_run; a None plan records nothing and reports no progress
-    n = _run_regenerate_plan(None, "ws", "inv", {}, {}, smoke_run=lambda c: {}, record=record,
+    n, _ = _run_regenerate_plan(None, "ws", "inv", {}, {}, smoke_run=lambda c: {}, record=record,
                              cycle_index=1)
     assert n == 0 and recs == []
 
@@ -61,7 +61,7 @@ def test_committed_cycle_is_recorded_executed_and_counts():
     recs, record = _collector()
     # the job overrides smoke_run; the candidate runs to 2.5 -> supports H_up, refutes H_down
     plan = lambda ws, inv, spec, cyc: [_job(smoke_run=lambda c: {"acetate_flux": 2.5})]
-    n = _run_regenerate_plan(plan, "ws", "inv", {}, {}, smoke_run=None, record=record, cycle_index=1)
+    n, _ = _run_regenerate_plan(plan, "ws", "inv", {}, {}, smoke_run=None, record=record, cycle_index=1)
     assert n == 1
     assert len(recs) == 1 and recs[0].kind == "regenerate" and recs[0].target == "H_up"
     assert recs[0].execution_status == "executed"
@@ -72,7 +72,7 @@ def test_campaign_smoke_run_is_used_when_the_job_omits_one():
     recs, record = _collector()
     # the job has no smoke_run; the campaign's injected smoke_run drives the realization
     plan = lambda ws, inv, spec, cyc: [_job()]
-    n = _run_regenerate_plan(plan, "ws", "inv", {}, {}, smoke_run=lambda c: {"acetate_flux": 2.5},
+    n, _ = _run_regenerate_plan(plan, "ws", "inv", {}, {}, smoke_run=lambda c: {"acetate_flux": 2.5},
                              record=record, cycle_index=2)
     assert n == 1 and recs[0].execution_status == "executed"
 
@@ -82,7 +82,7 @@ def test_typed_early_stop_is_recorded_without_counting():
     # only the non-discriminating condition -> no_experiment stop at the select stage
     plan = lambda ws, inv, spec, cyc: [_job(conditions=[{"name": "rich"}],
                                             smoke_run=lambda c: {"acetate_flux": 2.5})]
-    n = _run_regenerate_plan(plan, "ws", "inv", {}, {}, smoke_run=None, record=record, cycle_index=1)
+    n, _ = _run_regenerate_plan(plan, "ws", "inv", {}, {}, smoke_run=None, record=record, cycle_index=1)
     assert n == 0                                        # nothing committed
     assert recs[0].execution_status == "no_experiment" and recs[0].artifacts == []
 
@@ -92,7 +92,7 @@ def test_a_broken_job_is_a_typed_failed_execution():
     def _broken(_c):
         raise RuntimeError("runner died")
     plan = lambda ws, inv, spec, cyc: [_job(smoke_run=_broken)]
-    n = _run_regenerate_plan(plan, "ws", "inv", {}, {}, smoke_run=None, record=record, cycle_index=1)
+    n, _ = _run_regenerate_plan(plan, "ws", "inv", {}, {}, smoke_run=None, record=record, cycle_index=1)
     # a smoke-run failure inside regenerate_model is the typed status smoke_failed, still recorded
     assert n == 0 and recs[0].execution_status == "smoke_failed"
 
@@ -101,5 +101,5 @@ def test_a_broken_plan_never_breaks_the_loop():
     recs, record = _collector()
     def _plan(*a):
         raise RuntimeError("plan blew up")
-    n = _run_regenerate_plan(_plan, "ws", "inv", {}, {}, smoke_run=None, record=record, cycle_index=1)
+    n, _ = _run_regenerate_plan(_plan, "ws", "inv", {}, {}, smoke_run=None, record=record, cycle_index=1)
     assert n == 0 and recs == []
