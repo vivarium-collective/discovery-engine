@@ -16,7 +16,27 @@ from discovery_engine.phases.assessment import (ANOMALY, FAVORED, INDISTINGUISHA
                                                 MISSING_OR_PROVISIONAL, NOT_COMPARABLE,
                                                 OUTSIDE_TOLERANCE, SUPPORTED, TECHNICAL_PASS,
                                                 compare_alternatives, assess)
+from discovery_engine.phases.hypotheses import _expected_band
 from discovery_engine.phases.prediction_registry import register_hypothesis_predictions
+
+
+def _band_half_width(band: dict | None) -> float | None:
+    """The tolerance half-width of an expected band, or ``None`` when it has no natural one.
+
+    ``{low, high}`` -> ``(high - low) / 2``; an explicit symmetric ``{tolerance}`` / ``{epsilon}`` ->
+    that value. A bare ``{threshold}`` / ``{value}`` / operator band names a point, not a width, so
+    it has no half-width (the sufficiency rule then stays ``undetermined``, which is safe). Pure."""
+    if not isinstance(band, dict):
+        return None
+    lo, hi = band.get("low"), band.get("high")
+    if isinstance(lo, (int, float)) and not isinstance(lo, bool) \
+            and isinstance(hi, (int, float)) and not isinstance(hi, bool):
+        return (float(hi) - float(lo)) / 2.0
+    for k in ("tolerance", "epsilon"):
+        v = band.get(k)
+        if isinstance(v, (int, float)) and not isinstance(v, bool):
+            return float(v)
+    return None
 
 #: Legacy verdict/status tokens the rest of the engine already consumes.
 L_SUPPORTED = "supported"
@@ -65,8 +85,18 @@ def assess_against_observation(predictions: list, observation: dict, *,
         a["legacy_verdict"] = legacy_verdict(a)
         a["hypothesis"] = (p or {}).get("hypothesis")
         a_list.append(a)
-    return {"assessments": a_list,
-            "comparison": compare_alternatives(a_list, min_separation=min_separation)}
+    comparison = compare_alternatives(a_list, min_separation=min_separation)
+    # M3: attach the favored prediction's band tolerance so the evidence-sufficiency rule can
+    # normalize decisiveness (separation / tolerance). Purely additive; only on a favored outcome,
+    # only when the band has a resolvable half-width.
+    if comparison.get("outcome") == FAVORED:
+        fav_ref = comparison.get("favored")
+        fav_pred = next((p for p in predictions or []
+                         if ((p or {}).get("ref") or (p or {}).get("id")) == fav_ref), None)
+        half = _band_half_width(_expected_band((fav_pred or {}).get("expected")))
+        if half is not None:
+            comparison["tolerance"] = half
+    return {"assessments": a_list, "comparison": comparison}
 
 
 def build_assessment_view(hypotheses: list, observations: list, *,
