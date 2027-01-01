@@ -132,7 +132,11 @@ def regenerate_jobs(scenario: Scenario, *, discriminating: bool = True) -> list[
         # The benchmark's measurement of record: the sealed held-out value a real runner would
         # produce under the condition — a verified trace (what a production plan's real composite
         # run supplies). Only a verified-trace authority is admissible as held-out evidence.
-        return dict(observation)
+        # Stamp the observed condition so a trace-integrity certifier can check that the held-out
+        # observation was taken under the selected condition (inert for the regenerate scorer).
+        obs = dict(observation)
+        obs["condition"] = (_condition or {}).get("name")
+        return obs
 
     return [{"candidate_proposal": spec["candidate_proposal"], "baseline": spec["baseline"],
              "competing": spec["competing"], "conditions": [{"name": cond}],

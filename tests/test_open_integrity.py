@@ -11,8 +11,9 @@ def _sound():
                       "control": {"role": "control"}},
         "observation": {"observable": "regulated_flux", "value": 0.55,
                         "authority": "verified_trace", "condition": "perturbation"},
-        "evaluation": {"integrity_ok": True, "comparison": "favored",
-                       "assessments": [{"id": "A:1"}]},
+        "evaluation": {"integrity_ok": True,
+                       "assessments": [{"id": "A:1", "verdict": "supported"},
+                                       {"id": "A:riv", "verdict": "outside_tolerance"}]},
         "synthesis": {"committed": [{"hypothesis": "h-cand", "verdict": "supported",
                                      "assessment": "A:1", "scope": "held_out",
                                      "model_version": "v2"}],
@@ -38,7 +39,10 @@ def test_integrity_not_ok_untrustworthy():
 
 
 def test_committed_but_indistinguishable_untrustworthy():
-    r = _sound(); r["evaluation"]["comparison"] = "indistinguishable"
+    # no rival excluded (every held-out assessment supported) — nothing was discriminated
+    r = _sound()
+    r["evaluation"]["assessments"] = [{"id": "A:1", "verdict": "supported"},
+                                      {"id": "A:riv", "verdict": "supported"}]
     assert "discriminated" in certify_discovery_provenance(r).failures
 
 

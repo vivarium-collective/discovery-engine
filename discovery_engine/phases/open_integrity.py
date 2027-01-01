@@ -48,11 +48,16 @@ def _certify_committed(record: dict) -> dict:
                      and bool(realization.get("version"))
                      and bool(preds)
                      and all(bool((p or {}).get("ref")) for p in preds)),
-        # one condition decisively separated the rivals, with a control arm
+        # one condition decisively separated the rivals, with a control arm: the selection found a
+        # discriminating condition, the held-out evidence SUPPORTED the committed conclusion(s), and
+        # at least one rival was EXCLUDED (a non-supported assessment) — not an indistinguishable tie.
         "discriminated": (selection.get("selected") is True
                           and bool(selection.get("condition"))
                           and selection.get("control") is not None
-                          and evaluation.get("comparison") == "favored"),
+                          and bool(committed)
+                          and all(c.get("verdict") == "supported" for c in committed)
+                          and any((a or {}).get("verdict") not in (None, "supported")
+                                  for a in (evaluation.get("assessments") or []))),
         # predictions were precommitted (no post-hoc edit) and the observed condition is the selected one
         "precommitted_held_out": (evaluation.get("integrity_ok") is True
                                   and (obs_condition is None or obs_condition == sel_condition)),

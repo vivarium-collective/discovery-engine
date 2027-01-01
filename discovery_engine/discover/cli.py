@@ -606,6 +606,10 @@ def main(argv: list[str] | None = None) -> int:
                       help="run the regenerate track: drive the live Increment-6 regenerate loop on "
                            "the sealed scenario (concealed mechanism committed / negative control "
                            "abstains) instead of the proposal ablation")
+    p_bm.add_argument("--open", dest="open_track", action="store_true",
+                      help="run the empirically-open track: drive the live regenerate loop and CERTIFY "
+                           "its provenance (committed_sound / abstained_honest) with the answer key "
+                           "withheld — the trace-integrity certifier, not a recovery score")
     p_bm.add_argument("--real-llm", action="store_true",
                       help="use $VIVA_FILLER_CMD (a real model) instead of the deterministic "
                            "oracle/hook: fills proposals, or with --recovery authors the recovery "
@@ -1198,8 +1202,8 @@ def main(argv: list[str] | None = None) -> int:
             return 0
 
         from discovery_engine.benchmark.report import (
-            render_matrix, render_recovery_matrix, render_regenerate_matrix,
-            run_matrix, run_recovery_matrix, run_regenerate_matrix)
+            render_matrix, render_open_matrix, render_recovery_matrix, render_regenerate_matrix,
+            run_matrix, run_open_matrix, run_recovery_matrix, run_regenerate_matrix)
 
         class _Factory:
             def __init__(self, base):
@@ -1239,6 +1243,10 @@ def main(argv: list[str] | None = None) -> int:
                 # Deterministic: the regenerate track drives the sealed scenario through the live
                 # Increment-6 loop; no real model is involved (the mechanism is sealed, not proposed).
                 matrix = run_regenerate_matrix(tmp_path_factory=_Factory(td))
+            elif getattr(args, "open_track", False):
+                # The open track drives the same live loop and CERTIFIES its provenance with the
+                # answer key withheld from scoring (the trace-integrity certifier).
+                matrix = run_open_matrix(tmp_path_factory=_Factory(td))
             elif args.recovery:
                 matrix = run_recovery_matrix(tmp_path_factory=_Factory(td))
             else:
@@ -1249,6 +1257,8 @@ def main(argv: list[str] | None = None) -> int:
                 matrix = run_matrix(tmp_path_factory=_Factory(td), fill=fill)
         if getattr(args, "regenerate", False):
             render = render_regenerate_matrix
+        elif getattr(args, "open_track", False):
+            render = render_open_matrix
         elif args.recovery:
             render = render_recovery_matrix
         else:

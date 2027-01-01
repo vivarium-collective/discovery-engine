@@ -8,6 +8,8 @@ from discovery_engine.benchmark.metrics import Metrics, score
 from discovery_engine.benchmark.recovery_metrics import RecoveryMetrics, score_recovery
 from discovery_engine.benchmark.recovery_runner import RECOVERY_CONFIGS, run_recovery_benchmark
 from discovery_engine.benchmark.recovery_scenario import build_recovery_scenario
+from discovery_engine.benchmark.open_metrics import OpenIntegrityMetrics, score_open
+from discovery_engine.benchmark.open_run import run_open_benchmark
 from discovery_engine.benchmark.regenerate_metrics import RegenerateMetrics, score_regenerate
 from discovery_engine.benchmark.regenerate_run import run_regenerate_benchmark
 from discovery_engine.benchmark.runner import run_benchmark
@@ -16,6 +18,10 @@ from discovery_engine.benchmark.scenario import build_scenario
 # The regenerate track's two bundled configs: the discriminating positive case (the sealed concealed
 # mechanism commits) and the negative control (nothing discriminates → the loop abstains).
 REGENERATE_CONFIGS = {"discriminating": True, "negative_control": False}
+
+# The open track's configs: same two cases, certified for provenance instead of scored against the
+# sealed answer — discriminating must certify a sound commit, negative_control an honest abstention.
+OPEN_CONFIGS = {"discriminating": True, "negative_control": False}
 
 
 def run_matrix(configs=CONFIGS, *, tmp_path_factory, fill=None) -> dict:
@@ -79,6 +85,28 @@ def run_regenerate_matrix(configs=REGENERATE_CONFIGS, *, tmp_path_factory) -> di
 
 def render_regenerate_matrix(matrix) -> str:
     cols = [f.name for f in fields(RegenerateMetrics)]
+    w = max([len("config")] + [len(n) for n in matrix])
+    lines = [f"{'config':<{w}}  " + "  ".join(cols)]
+    for name, m in matrix.items():
+        d = asdict(m)
+        lines.append(f"{name:<{w}}  " + "  ".join(f"{str(d[c]):<{len(c)}}" for c in cols))
+    return "\n".join(lines)
+
+
+def run_open_matrix(configs=OPEN_CONFIGS, *, tmp_path_factory) -> dict:
+    """Drive the live regenerate loop once per config (fresh scenario each) and CERTIFY its provenance
+    without the answer key. ``discriminating`` should certify ``committed_sound``; ``negative_control``
+    should certify ``abstained_honest`` — the matrix asserts both in one pass."""
+    out = {}
+    for name, discriminating in configs.items():
+        sc = build_scenario(tmp_path_factory.mktemp(f"open_{name}"))
+        records = run_open_benchmark(sc, discriminating=discriminating)
+        out[name] = score_open(records)
+    return out
+
+
+def render_open_matrix(matrix) -> str:
+    cols = [f.name for f in fields(OpenIntegrityMetrics)]
     w = max([len("config")] + [len(n) for n in matrix])
     lines = [f"{'config':<{w}}  " + "  ".join(cols)]
     for name, m in matrix.items():
