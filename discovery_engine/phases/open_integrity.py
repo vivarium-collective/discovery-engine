@@ -41,6 +41,14 @@ def _certify_committed(record: dict) -> dict:
     assessment_ids = {(a or {}).get("id") for a in (evaluation.get("assessments") or [])}
     sel_condition = (selection.get("condition") or {}).get("name")
     obs_condition = observation.get("condition")
+    # the held-out decisive outcome the engine itself computed (compare_alternatives): a conclusion is
+    # only discriminated when exactly one hypothesis is FAVORED — never a tie / anomaly / inconclusive.
+    comparison_outcome = (evaluation.get("comparison") or {}).get("outcome")
+    # the evidence a successor may legitimately be anchored to: the committed and residual assessments
+    anchor_ids = {c.get("assessment") for c in committed}
+    anchor_ids |= {(r or {}).get("assessment") for r in (synthesis.get("residuals") or [])}
+    successor = synthesis.get("successor_question")
+    successor_refs = set((successor or {}).get("motivating_evidence_refs") or [])
 
     return {
         # the candidate was bound to a real composite and registered its own executed prediction
@@ -48,16 +56,12 @@ def _certify_committed(record: dict) -> dict:
                      and bool(realization.get("version"))
                      and bool(preds)
                      and all(bool((p or {}).get("ref")) for p in preds)),
-        # one condition decisively separated the rivals, with a control arm: the selection found a
-        # discriminating condition, the held-out evidence SUPPORTED the committed conclusion(s), and
-        # at least one rival was EXCLUDED (a non-supported assessment) — not an indistinguishable tie.
+        # one condition decisively separated the rivals, with a control arm, and the held-out
+        # comparison FAVORED exactly one hypothesis (not a tie the loop still committed).
         "discriminated": (selection.get("selected") is True
                           and bool(selection.get("condition"))
                           and selection.get("control") is not None
-                          and bool(committed)
-                          and all(c.get("verdict") == "supported" for c in committed)
-                          and any((a or {}).get("verdict") not in (None, "supported")
-                                  for a in (evaluation.get("assessments") or []))),
+                          and comparison_outcome == "favored"),
         # predictions were precommitted (no post-hoc edit) and the observed condition is the selected one
         "precommitted_held_out": (evaluation.get("integrity_ok") is True
                                   and (obs_condition is None or obs_condition == sel_condition)),
@@ -68,10 +72,11 @@ def _certify_committed(record: dict) -> dict:
             and bool(c.get("model_version"))
             and c.get("assessment") in assessment_ids
             for c in committed),
-        # a persisting residual is carried into a named successor (the loop stays open), else clean close
+        # a persisting residual is carried into a successor ANCHORED to the held-out evidence (the loop
+        # stays open and traceable), else a clean close (no residual ⇒ no successor required).
         "successor_or_clean": (not synthesis.get("residual_persists")
-                               or (synthesis.get("successor_question") is not None
-                                   and bool(synthesis.get("second_step")))),
+                               or (successor is not None
+                                   and bool(successor_refs & anchor_ids))),
     }
 
 

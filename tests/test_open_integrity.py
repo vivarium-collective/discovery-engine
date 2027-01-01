@@ -12,12 +12,15 @@ def _sound():
         "observation": {"observable": "regulated_flux", "value": 0.55,
                         "authority": "verified_trace", "condition": "perturbation"},
         "evaluation": {"integrity_ok": True,
+                       "comparison": {"outcome": "favored"},
                        "assessments": [{"id": "A:1", "verdict": "supported"},
-                                       {"id": "A:riv", "verdict": "outside_tolerance"}]},
+                                       {"id": "A:riv", "verdict": "outside_predictive_tolerance"}]},
         "synthesis": {"committed": [{"hypothesis": "h-cand", "verdict": "supported",
                                      "assessment": "A:1", "scope": "held_out",
                                      "model_version": "v2"}],
-                      "residual_persists": True, "successor_question": {"id": "q2"},
+                      "residuals": [{"assessment": "A:riv"}],
+                      "residual_persists": True,
+                      "successor_question": {"id": "q2", "motivating_evidence_refs": ["A:riv"]},
                       "second_step": "Hypothesize", "false_resolution_guarded": True},
     }
 
@@ -39,11 +42,32 @@ def test_integrity_not_ok_untrustworthy():
 
 
 def test_committed_but_indistinguishable_untrustworthy():
-    # no rival excluded (every held-out assessment supported) — nothing was discriminated
-    r = _sound()
-    r["evaluation"]["assessments"] = [{"id": "A:1", "verdict": "supported"},
-                                      {"id": "A:riv", "verdict": "supported"}]
+    # the held-out comparison did not decisively favor the candidate (a tie) — not discriminated
+    r = _sound(); r["evaluation"]["comparison"] = {"outcome": "indistinguishable"}
     assert "discriminated" in certify_discovery_provenance(r).failures
+
+
+def test_tie_commit_with_a_failed_rival_is_untrustworthy():
+    # a TIE that still commits (two supported) while some third rival failed must NOT pass just
+    # because a non-supported assessment exists — the decisive signal is comparison.outcome.
+    r = _sound()
+    r["evaluation"]["comparison"] = {"outcome": "indistinguishable"}
+    r["evaluation"]["assessments"] = [{"id": "A:1", "verdict": "supported"},
+                                      {"id": "A:2", "verdict": "supported"},
+                                      {"id": "A:fail", "verdict": "outside_predictive_tolerance"}]
+    r["synthesis"]["committed"] = [
+        {"hypothesis": "h1", "verdict": "supported", "assessment": "A:1",
+         "scope": "held_out", "model_version": "v2"},
+        {"hypothesis": "h2", "verdict": "supported", "assessment": "A:2",
+         "scope": "held_out", "model_version": "v2"}]
+    assert certify_discovery_provenance(r).outcome == "untrustworthy"
+    assert "discriminated" in certify_discovery_provenance(r).failures
+
+
+def test_successor_must_reference_held_out_evidence():
+    # a successor that does not reference a committed/residual assessment id is not evidence-anchored
+    r = _sound(); r["synthesis"]["successor_question"] = {"id": "q2", "motivating_evidence_refs": []}
+    assert "successor_or_clean" in certify_discovery_provenance(r).failures
 
 
 def test_dangling_assessment_untrustworthy():
