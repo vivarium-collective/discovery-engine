@@ -129,6 +129,25 @@ EXECUTION_STATES = ("completed", "refuted", "inconclusive", "failed_execution",
                     "blocked", "applied", "skipped", "gated", "executed")
 
 
+def _pursued_comparisons(cyc) -> list:
+    """The comparisons for the investigation's pursued observations, from the cycle's assessment view.
+
+    Conservative by design: every observation that carries a built comparison is treated as a pursued
+    target. Over-inclusion only *delays* an early stop (one undecided target keeps the loop going),
+    it can never cause a premature one — exactly the safety the aggregation in
+    :func:`~discovery_engine.phases.evidence_sufficiency.assess_sufficiency` relies on."""
+    by_obs = ((cyc or {}).get("assessment_view") or {}).get("by_observation") or {}
+    return [e["comparison"] for e in by_obs.values()
+            if isinstance(e, dict) and isinstance(e.get("comparison"), dict)]
+
+
+def _assess_cycle_sufficiency(cyc, *, no_moves_left: bool = False):
+    """Apply the pure evidence-sufficiency rule to a cycle's pursued comparisons. Pure read of ``cyc``."""
+    from discovery_engine.phases.evidence_sufficiency import MIN_DECISIVE_DEFAULT, assess_sufficiency
+    return assess_sufficiency(_pursued_comparisons(cyc),
+                              min_decisive=MIN_DECISIVE_DEFAULT, no_moves_left=no_moves_left)
+
+
 def _run_execution_state(status, ws_root, inv_slug, target) -> str:
     """Map an advance run rec (+ its just-graded outcomes) onto EXECUTION_STATES."""
     if status == "needs_build":
@@ -200,7 +219,8 @@ def run_discovery_campaign(ws_root: Path | str, inv_slug: str, *, autonomous: bo
     inv_path}`` where ``applied`` is model-revision applies, ``applied_generations`` the generated
     artifacts applied, ``applied_total`` their sum, and ``actions`` is the
     list of :class:`ActionRecord` dicts. A ``stop_reason`` of ``closed`` /
-    ``budget_exhausted`` / ``no_informative_experiment`` / ``max_iterations`` is a legitimate
+    ``budget_exhausted`` / ``no_informative_experiment`` / ``evidence_sufficient`` (M3: every
+    pursued claim is decisively settled) / ``max_iterations`` is a legitimate
     halt, not a failure."""
     from discovery_engine.discover._policy import AutonomyPolicy
     from discovery_engine.discover.actions import apply_revision, review_revision
@@ -227,6 +247,7 @@ def run_discovery_campaign(ws_root: Path | str, inv_slug: str, *, autonomous: bo
     mechanisms_learned = 0       # Increment 6: confirmed mechanisms posted to the KB this run
     models_regenerated = 0       # Increment 6: regenerative-model-search cycles that committed a change
     regenerate_records: list = []  # M5 §1b: the full per-cycle regenerate_model records, for the certifier
+    evidence_sufficiency_records: list = []  # M3: per-iteration Sufficiency readouts (advisory telemetry)
     # Generation requests already APPLIED this run, by request id. A generation act (e.g.
     # interpret_finding) writes prose but does not RESOLVE the frontier item it answers (an open
     # challenge / divergence stays open for real adjudication — interpretation is never evidence),
@@ -433,6 +454,16 @@ def run_discovery_campaign(ws_root: Path | str, inv_slug: str, *, autonomous: bo
         if sim_budget is not None and runs_done >= sim_budget and runs_done > 0:
             stop_reason = "budget_exhausted"
             break
+        # M3 quantitative autonomy: stop early when every pursued claim is already decisively
+        # settled, sparing the rest of the budget. Checked here — while the loop is still free to
+        # continue — so it is a real early stop, not a relabel of a halt that would happen anyway.
+        # Inert (`undetermined`) when the evidence cannot support a decision: the stops below then
+        # fire exactly as they did before. Advisory telemetry either way.
+        _suff = _assess_cycle_sufficiency(cyc)
+        evidence_sufficiency_records.append(dataclasses.asdict(_suff))
+        if _suff.decision == "sufficient":
+            stop_reason = "evidence_sufficient"
+            break
         if not progressed:
             # Honour the five closure states, not just the boolean. engine.closure() can read
             # "closed" (no unmet criterion/gap/challenge) while a claim still rests on
@@ -442,6 +473,12 @@ def run_discovery_campaign(ws_root: Path | str, inv_slug: str, *, autonomous: bo
             if resolved is _UNCOMPUTED:
                 resolved = resolved_now(ws_root, inv_slug, cyc, inv_spec, studies)
             stop_reason = "closed" if resolved else "no_informative_experiment"
+            # M3: when we halt with no informative move and a pursued claim is still a tie, name that
+            # an honest abstention. Advisory — it does not change the stop, only labels it truthfully.
+            if stop_reason == "no_informative_experiment":
+                _ab = _assess_cycle_sufficiency(cyc, no_moves_left=True)
+                if _ab.decision == "insufficient_abstain":
+                    evidence_sufficiency_records.append({**dataclasses.asdict(_ab), "abstained": True})
             break
 
     if stop_reason is None:
@@ -467,5 +504,6 @@ def run_discovery_campaign(ws_root: Path | str, inv_slug: str, *, autonomous: bo
             "mechanisms_learned": mechanisms_learned,     # confirmed mechanisms posted to the KB
             "models_regenerated": models_regenerated,     # regenerative-search cycles that committed
             "regenerate_records": regenerate_records,      # M5 §1b: per-cycle regenerate_model records
+            "evidence_sufficiency": evidence_sufficiency_records,  # M3: per-iteration Sufficiency readouts
             "transcript": str(transcript) if transcript else None,
             "resources": len(resources) if resources else 0}
