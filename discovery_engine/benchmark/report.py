@@ -12,6 +12,8 @@ from discovery_engine.benchmark.compositional_metrics import (
     CompositionalIntegrityMetrics, score_compositional)
 from discovery_engine.benchmark.open_metrics import OpenIntegrityMetrics, score_open
 from discovery_engine.benchmark.open_run import run_open_benchmark
+from discovery_engine.benchmark.autonomy_metrics import AutonomyMetrics
+from discovery_engine.benchmark.autonomy_run import AUTONOMY_CONFIGS, run_autonomy_benchmark
 from discovery_engine.benchmark.regenerate_metrics import RegenerateMetrics, score_regenerate
 from discovery_engine.benchmark.regenerate_run import run_regenerate_benchmark
 from discovery_engine.benchmark.runner import run_benchmark
@@ -133,6 +135,23 @@ def run_compositional_matrix(configs=COMPOSITIONAL_CONFIGS, *, tmp_path_factory)
 
 def render_compositional_matrix(matrix) -> str:
     cols = [f.name for f in fields(CompositionalIntegrityMetrics)]
+    w = max([len("config")] + [len(n) for n in matrix])
+    lines = [f"{'config':<{w}}  " + "  ".join(cols)]
+    for name, m in matrix.items():
+        d = asdict(m)
+        lines.append(f"{name:<{w}}  " + "  ".join(f"{str(d[c]):<{len(c)}}" for c in cols))
+    return "\n".join(lines)
+
+
+def run_autonomy_matrix(configs=AUTONOMY_CONFIGS) -> dict:
+    """Score the evidence-sufficiency rule once per config (M3 quantitative autonomy). ``decisive``
+    should early-stop, ``null`` should abstain, ``borderline`` should keep going — asserted in one
+    pass. Pure: no workspace, no ground truth."""
+    return {name: run_autonomy_benchmark(cfg) for name, cfg in configs.items()}
+
+
+def render_autonomy_matrix(matrix) -> str:
+    cols = [f.name for f in fields(AutonomyMetrics)]
     w = max([len("config")] + [len(n) for n in matrix])
     lines = [f"{'config':<{w}}  " + "  ".join(cols)]
     for name, m in matrix.items():
